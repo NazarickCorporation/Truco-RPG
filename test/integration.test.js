@@ -1,0 +1,323 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const os = require('os');
+const fs = require('fs');
+const path = require('path');
+const baseConfig = require('../server/config');
+const { createServer } = require('../server/index');
+const { TestClient } = require('./client');
+
+const PASSWORD = 'TavernA!M3stre#9K4v27P';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function startServer(extra = {}) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'taverna-'));
+  const cfg = { ...baseConfig, dataDir, persist: true, botDelayMs: 40, handPauseMs: 60, masterPasswordHash: '', masterPasswordPlain: '', ...extra };
+  const { server, game, wss } = createServer(cfg);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `ws://127.0.0.1:${server.address().port}/ws`;
+  return {
+    cfg, game, url,
+    async client() { const c = new TestClient(url); await c.open(); return c; },
+    async stop() { game.shutdown(); wss.close(); await new Promise((r) => server.close(r)); },
+  };
+}
+
+async function player(srv, name, avatar = 'elfo') {
+  const c = await srv.client();
+  await c.hello();
+  const r = await c.req({ t: 'profile', name, avatar });
+  assert.ok(r.ok, r.error);
+  return c;
+}
+
+async function master(srv) {
+  const c = await srv.client();
+  await c.hello();
+  const r = await c.req({ t: 'masterLogin', password: PASSWORD });
+  assert.ok(r.ok, r.error);
+  c.masterToken = r.data.masterToken;
+  return c;
+}
+
+test('somente o Mestre cria mesas e acessa funções administrativas', async () => {
+  const srv = await startServer();
+  try {
+    const p = await player(srv, 'Aragorn');
+    let r = await p.req({ t: 'admin', op: 'createTable', name: 'Hack', mode: '1v1' });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /Mestre/);
+    assert.equal(srv.game.tables.size, 0);
+
+    r = await p.req({ t: 'masterLogin', password: 'senha-errada' });
+    assert.equal(r.ok, false);
+    r = await p.req({ t: 'admin', op: 'createTable', name: 'Hack' });
+    assert.equal(r.ok, false);
+
+    // token de Mestre inventado não vale
+    const fake = await srv.client();
+    await fake.hello(null, 'x'.repeat(43));
+    r = await fake.req({ t: 'admin', op: 'overview' });
+    assert.equal(r.ok, false);
+
+    const m = await master(srv);
+    r = await m.req({ t: 'admin', op: 'createTable', name: 'Mesa do Dragão', mode: '2v2' });
+    assert.ok(r.ok, r.error);
+    assert.equal(srv.game.tables.size, 1);
+    const tableId = r.data.tableId;
+
+    for (const op of ['deleteTable', 'start', 'pause', 'addBot', 'kick', 'takeControl']) {
+      r = await p.req({ t: 'admin', op, tableId, botId: 'brena', seat: 0, playerId: m.welcome.playerId });
+      assert.equal(r.ok, false, `jogador comum executou ${op}`);
+    }
+    assert.ok(srv.game.tables.has(tableId));
+    p.close(); m.close(); fake.close();
+  } finally { await srv.stop(); }
+});
+
+test('login do Mestre limita tentativas por IP', async () => {
+  const srv = await startServer();
+  try {
+    const c = await srv.client();
+    await c.hello();
+    for (let i = 0; i < 5; i++) assert.equal((await c.req({ t: 'masterLogin', password: 'nope' + i })).ok, false);
+    const r = await c.req({ t: 'masterLogin', password: PASSWORD });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /Muitas tentativas/);
+    c.close();
+  } finally { await srv.stop(); }
+});
+
+test('entrada de participantes: assentos exclusivos, mesa cheia, espectadores e senha', async () => {
+  const srv = await startServer();
+  try {
+    const m = await master(srv);
+    let r = await m.req({ t: 'admin', op: 'createTable', name: 'Privada', mode: '1v1', isPrivate: true, password: 'segredo', autoStart: false });
+    const tableId = r.data.tableId;
+    const a = await player(srv, 'Ana');
+    const b = await player(srv, 'Beto', 'lupina');
+    const c = await player(srv, 'Caio', 'guerreiro');
+
+    assert.equal((await a.req({ t: 'join', tableId, password: 'errada' })).ok, false);
+    // dois jogadores pedindo o mesmo assento ao mesmo tempo: só um consegue
+    const [ra, rb] = await Promise.all([
+      a.req({ t: 'join', tableId, password: 'segredo', seat: 0 }),
+      b.req({ t: 'join', tableId, password: 'segredo', seat: 0 }),
+    ]);
+    assert.equal([ra.ok, rb.ok].filter(Boolean).length, 1);
+    const loser = ra.ok ? b : a;
+    r = await loser.req({ t: 'join', tableId, password: 'segredo' });
+    assert.ok(r.ok);
+    assert.equal(r.data.seat, 1);
+    r = await c.req({ t: 'join', tableId, password: 'segredo' });
+    assert.equal(r.ok, false, 'mesa cheia');
+    r = await c.req({ t: 'watch', tableId, password: 'segredo' });
+    assert.ok(r.ok);
+    const v = await c.waitView((vv) => vv.id === tableId);
+    assert.equal(v.you.role, 'spectator');
+
+    // bloqueio de entrada
+    await m.req({ t: 'admin', op: 'updateTable', tableId, locked: true });
+    const d = await player(srv, 'Dani');
+    r = await d.req({ t: 'watch', tableId, password: 'segredo' });
+    assert.equal(r.ok, false);
+    for (const x of [m, a, b, c, d]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('partida 1v1 entre humanos: turnos validados no servidor e cartas ocultas', async () => {
+  const srv = await startServer();
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Duelo', mode: '1v1', autoStart: false, turnTime: 0 });
+    const a = await player(srv, 'Ana');
+    const b = await player(srv, 'Beto', 'cartomante');
+    await a.req({ t: 'join', tableId, seat: 0 });
+    await b.req({ t: 'join', tableId, seat: 1 });
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const va = await a.waitView((v) => v.game && v.game.hand && v.game.phase === 'playing');
+    const vb = await b.waitView((v) => v.game && v.game.hand && v.game.phase === 'playing');
+    assert.equal(va.game.hand.myCards.length, 3);
+    // nenhuma mensagem recebida por A contém as cartas de B (exceto a vira)
+    const vira = va.game.hand.vira;
+    const all = JSON.stringify(a.inbox);
+    for (const card of vb.game.hand.myCards) if (card !== vira) assert.ok(!all.includes(`"${card}"`), `A viu ${card}`);
+
+    const turn = va.game.hand.turn;
+    const [mover, other] = turn === 0 ? [a, b] : [b, a];
+    const moverView = turn === 0 ? va : vb;
+    const otherView = turn === 0 ? vb : va;
+    let r = await other.req({ t: 'play', cardId: otherView.game.hand.myCards[0] });
+    assert.equal(r.ok, false, 'jogou fora da vez');
+    r = await mover.req({ t: 'play', cardId: otherView.game.hand.myCards[0] });
+    assert.equal(r.ok, false, 'jogou carta do adversário');
+    const card = moverView.game.hand.myCards[0];
+    r = await mover.req({ t: 'play', cardId: card, aid: 'acao-1' });
+    assert.ok(r.ok, r.error);
+    // reenvio da mesma ação (aid repetido) não é aplicado duas vezes
+    r = await mover.req({ t: 'play', cardId: moverView.game.hand.myCards[1], aid: 'acao-1' });
+    assert.ok(r.ok && r.data.duplicate);
+    const seen = await other.waitView((v) => v.game.hand.tricks[0].plays.length === 1);
+    assert.equal(seen.game.hand.tricks[0].plays[0].card, card);
+    assert.equal(seen.game.hand.counts[turn], 2);
+
+    // truco pelo jogador da vez
+    r = await other.req({ t: 'bet' });
+    assert.ok(r.ok, r.error);
+    const pend = await mover.waitView((v) => v.game.hand.pending);
+    assert.equal(pend.game.hand.pending.proposed, 3);
+    assert.ok(pend.game.legal.respond);
+    r = await other.req({ t: 'respond', answer: 'accept' });
+    assert.equal(r.ok, false, 'respondeu o próprio pedido');
+    r = await mover.req({ t: 'respond', answer: 'accept' });
+    assert.ok(r.ok);
+    await other.waitView((v) => v.game.hand.value === 3);
+    for (const x of [m, a, b]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('partida 2v2 com humanos e bots chega ao fim jogada no servidor', async () => {
+  const srv = await startServer({ botDelayMs: 5, handPauseMs: 10 });
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Quarteto', mode: '2v2', autoStart: false, turnTime: 1,
+      bots: [{ botId: 'brena', seat: 1, difficulty: 'easy' }, { botId: 'oren', seat: 2, difficulty: 'normal' }, { botId: 'leni', seat: 3, difficulty: 'hard' }] });
+    const a = await player(srv, 'Ana');
+    const r = await a.req({ t: 'join', tableId });
+    assert.equal(r.data.seat, 0);
+    // o humano não joga: o cronômetro (1s) faz a IA jogar por ele — partida não trava
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const t = srv.game.tables.get(tableId);
+    await a.waitView((v) => v.game && v.game.handNo >= 2, 30000, 'segunda mão');
+    // acelera: coloca o humano no piloto automático
+    await m.req({ t: 'admin', op: 'autopilot', tableId, seat: 0, on: true });
+    const end = await a.waitView((v) => v.status === 'finished', 60000, 'fim');
+    assert.ok(end.game.score.includes(12));
+    assert.equal(t.results.length, 1);
+    for (const x of [m, a]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('reconexão: assento preservado e estado restaurado com o mesmo token', async () => {
+  const srv = await startServer();
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Volta', mode: '1v1', autoStart: true, turnTime: 0,
+      bots: [{ botId: 'leni', seat: 1 }] });
+    const a = await player(srv, 'Ana');
+    await a.req({ t: 'join', tableId, seat: 0 });
+    const v1 = await a.waitView((v) => v.game && v.game.hand, 6000, 'mão iniciada');
+    const token = a.token;
+    a.close();
+    await m.waitFor((msg) => msg.t === 'admin' && msg.tables[0].seats[0].online === false, 3000, 'offline');
+    const t = srv.game.tables.get(tableId);
+    assert.equal(t.seats[0].kind, 'human', 'assento preservado');
+    assert.equal(t.status, 'playing', 'partida não foi encerrada');
+
+    const a2 = await srv.client();
+    const w = await a2.hello(token);
+    assert.equal(w.playerId, v1.you.playerId);
+    assert.equal(w.tableId, tableId);
+    const v2 = await a2.waitView((v) => v.id === tableId);
+    assert.equal(v2.you.seat, 0);
+    assert.ok(v2.seats[0].online);
+    assert.equal(v2.game.handNo >= 1, true);
+    for (const x of [m, a2]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('Mestre controla um bot manualmente; IA não joga por ele; devolução retoma a IA', async () => {
+  const srv = await startServer({ botDelayMs: 30 });
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Bots', mode: '1v1', autoStart: false, turnTime: 0,
+      bots: [{ botId: 'brena', seat: 0 }, { botId: 'oren', seat: 1 }] });
+    const t = srv.game.tables.get(tableId);
+    let r = await m.req({ t: 'admin', op: 'takeControl', tableId, seat: 0 });
+    assert.ok(r.ok, r.error);
+    const outsider = await player(srv, 'Intruso');
+    await outsider.req({ t: 'watch', tableId });
+    r = await m.req({ t: 'admin', op: 'start', tableId });
+    assert.ok(r.ok, r.error);
+
+    // espera chegar a vez do assento 0 (controlado pelo Mestre)
+    const v = await m.waitView((vv) => vv.game && vv.game.phase === 'playing' && vv.actors && vv.actors.seats.includes(0) && vv.game.legal && (vv.game.legal.play || vv.game.legal.respond), 6000, 'vez do mestre');
+    assert.equal(v.you.controlledSeat, 0);
+    assert.ok(Array.isArray(v.game.hand.myCards), 'Mestre vê as cartas do bot que controla');
+    const before = JSON.stringify(t.match.hand.tricks);
+    await sleep(300); // 10x o atraso da IA
+    assert.equal(JSON.stringify(t.match.hand.tricks), before, 'a IA jogou no lugar do Mestre');
+
+    // espectador comum não pode jogar pelo bot
+    r = await outsider.req({ t: 'play', index: 0, seat: 0 });
+    assert.equal(r.ok, false);
+
+    if (v.game.legal.respond) r = await m.req({ t: 'respond', answer: 'accept' });
+    else r = await m.req({ t: 'play', cardId: v.game.hand.myCards[0] });
+    assert.ok(r.ok, r.error);
+
+    r = await m.req({ t: 'admin', op: 'releaseControl', tableId, seat: 0 });
+    assert.ok(r.ok);
+    const hand = t.match.handNo;
+    const played = t.match.hand.tricks.flatMap((x) => x.plays).length;
+    await sleep(600);
+    const progressed = t.match.handNo > hand || t.match.hand.tricks.flatMap((x) => x.plays).length > played;
+    assert.ok(progressed, 'IA voltou a jogar');
+    for (const x of [m, outsider]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('chat: mensagens rápidas, anti-spam e silenciamento pelo Mestre', async () => {
+  const srv = await startServer();
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Prosa', mode: '1v1', autoStart: false });
+    const a = await player(srv, 'Ana');
+    const b = await player(srv, 'Beto');
+    await a.req({ t: 'join', tableId });
+    await b.req({ t: 'join', tableId });
+    let r = await a.req({ t: 'quick', key: 'truco' });
+    assert.ok(r.ok);
+    const got = await b.waitFor((x) => x.t === 'chat' && x.message.text === 'TRUCO!');
+    assert.equal(got.message.name, 'Ana');
+    r = await a.req({ t: 'chat', text: '<script>alert(1)</script>   oi\u0000' });
+    assert.ok(r.ok);
+    let fails = 0;
+    for (let i = 0; i < 8; i++) if (!(await a.req({ t: 'chat', text: 'spam ' + i })).ok) fails++;
+    assert.ok(fails >= 3, 'anti-spam');
+    r = await m.req({ t: 'admin', op: 'mute', tableId, playerId: b.welcome.playerId, muted: true });
+    assert.ok(r.ok);
+    r = await b.req({ t: 'chat', text: 'olá' });
+    assert.equal(r.ok, false);
+    for (const x of [m, a, b]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('mesas e partidas são recuperadas após reinício do servidor', async () => {
+  const srv = await startServer();
+  const m = await master(srv);
+  const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Persistente', mode: '1v1', autoStart: false, turnTime: 0,
+    bots: [{ botId: 'leni', seat: 1 }] });
+  const a = await player(srv, 'Ana');
+  await a.req({ t: 'join', tableId, seat: 0 });
+  await m.req({ t: 'admin', op: 'start', tableId });
+  await a.waitView((v) => v.game && v.game.hand);
+  const token = a.token;
+  const score = srv.game.tables.get(tableId).match.score.slice();
+  a.close(); m.close();
+  await sleep(50);
+  await srv.stop();
+
+  const { GameServer } = require('../server/game-server');
+  const g2 = new GameServer(srv.cfg);
+  const t2 = g2.tables.get(tableId);
+  assert.ok(t2, 'mesa restaurada');
+  assert.equal(t2.status, 'paused');
+  assert.deepEqual(t2.match.score, score);
+  assert.equal(t2.seats[0].name, 'Ana');
+  // o token do jogador continua válido
+  const { sha256 } = require('../server/auth');
+  assert.ok(g2.tokenIndex.has(sha256(token)));
+  g2.shutdown();
+});

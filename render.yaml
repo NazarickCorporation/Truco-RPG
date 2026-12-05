@@ -1,0 +1,20 @@
+# Blueprint do Render (https://render.com) — "New > Blueprint" e aponte para o repositório.
+services:
+  - type: web
+    name: truco-da-taverna
+    runtime: node
+    plan: starter            # o disco persistente exige plano pago; veja o README para o plano grátis
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+      - key: MASTER_PASSWORD_HASH
+        sync: false          # cole o hash gerado com "npm run hash-password"
+    disk:
+      name: taverna-dados
+      mountPath: /var/data
+      sizeGB: 1

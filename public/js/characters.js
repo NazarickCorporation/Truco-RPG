@@ -1,0 +1,96 @@
+// Catálogo dos personagens (arte original enviada) e dados de animação.
+// Frações relativas ao sprite "sentado" (meio-corpo).
+
+export const CHARACTERS = {
+  brena: {
+    id: 'brena', kind: 'bot', name: 'Brena', title: 'A Taverneira',
+    desc: 'Ruiva, sardenta e provocadora. Adora blefar e pedir truco com teatro.',
+    head: [0.53, 0.17], body: 0.48, facing: 1, scale: 1.0, eyes: [], color: '#c2452d',
+  },
+  oren: {
+    id: 'oren', kind: 'bot', name: 'Oren', title: 'O Garçom',
+    desc: 'Brincalhão e imprevisível. Alterna jogadas ousadas e conservadoras.',
+    head: [0.43, 0.16], body: 0.42, facing: 1, scale: 1.0, eyes: [], color: '#b5651d', wide: 'right',
+  },
+  leni: {
+    id: 'leni', kind: 'bot', name: 'Leni', title: 'O Taverneiro',
+    desc: 'Experiente e calculista. Observa a mesa e blefa com cautela.',
+    head: [0.5, 0.15], body: 0.5, facing: 0, scale: 1.04,
+    eyes: [[0.455, 0.142, 0.05], [0.56, 0.155, 0.05]], color: '#8a5a2b',
+  },
+  elfo: {
+    id: 'elfo', kind: 'avatar', name: 'Meia Noite', title: 'Mago Élfico',
+    desc: 'Jovem elfo de cabelos prateados e cajado de cristais.',
+    head: [0.72, 0.13], body: 0.68, facing: 1, scale: 1.0,
+    eyes: [[0.683, 0.176, 0.04]], color: '#7c5cc4',
+  },
+  guerreiro: {
+    id: 'guerreiro', kind: 'avatar', name: 'Seirios', title: 'Guerreiro Blindado',
+    desc: 'Cavaleiro de armadura prateada, elmo de crista vermelha e escudo redondo.',
+    head: [0.52, 0.27], body: 0.5, facing: 1, scale: 1.02, eyes: [], color: '#b8bcc8',
+  },
+  lupina: {
+    id: 'lupina', kind: 'avatar', name: 'Luci', title: 'Guerreira Lupina',
+    desc: 'Orelhas de loba, olhos vermelhos e uma espada gigantesca.',
+    head: [0.5, 0.13], body: 0.5, facing: 0, scale: 1.06, wide: 'right',
+    eyes: [[0.472, 0.181, 0.035], [0.53, 0.181, 0.035]], color: '#c22d3a',
+  },
+  cartomante: {
+    id: 'cartomante', kind: 'avatar', name: 'Kennay', title: 'Mago das Cartas',
+    desc: 'Sorriso malicioso, capa verde e dourada e cartas mágicas flutuantes.',
+    head: [0.53, 0.15], body: 0.53, facing: 0, scale: 1.0,
+    eyes: [[0.515, 0.208, 0.04], [0.578, 0.204, 0.032]], color: '#3f8a5a',
+  },
+};
+
+export const AVATAR_IDS = ['elfo', 'guerreiro', 'lupina', 'cartomante'];
+export const BOT_IDS = ['brena', 'oren', 'leni'];
+
+const base = 'assets/characters/';
+const images = {};
+
+function load(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/** Carrega todos os sprites. Retorna { id: { seated, full, portrait } }. */
+export async function loadCharacterImages() {
+  await Promise.all(Object.keys(CHARACTERS).map(async (id) => {
+    const [seated, full, portrait] = await Promise.all([
+      load(`${base}${id}_seated.png`), load(`${base}${id}_full.png`), load(`${base}${id}_portrait.png`),
+    ]);
+    images[id] = { seated, full, portrait };
+    // cor da pálpebra: amostra logo acima de cada olho (para piscar)
+    const ch = CHARACTERS[id];
+    if (seated && ch.eyes.length) {
+      try {
+        const c = document.createElement('canvas');
+        c.width = seated.width; c.height = seated.height;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(seated, 0, 0);
+        ch.lids = ch.eyes.map(([x, y]) => {
+          const px = ctx.getImageData(Math.round(x * c.width), Math.round((y - 0.028) * c.height), 1, 1).data;
+          return `rgb(${px[0]},${px[1]},${px[2]})`;
+        });
+      } catch { ch.lids = null; }
+    }
+  }));
+  return images;
+}
+
+export function charImages(id) {
+  return images[id] || null;
+}
+
+export function portraitURL(id) {
+  return `${base}${id}_portrait.png`;
+}
+
+export function fullURL(id) {
+  return `${base}${id}_full.png`;
+}

@@ -1,0 +1,829 @@
+'use strict';
+/**
+ * Mesas da taverna: assentos, espectadores, fluxo da partida, bots, cronômetro,
+ * chat e histórico. Toda regra de jogo passa pelo motor (truco/engine.js) e
+ * toda decisão de bot pela IA (ai/bot.js) — sempre no servidor.
+ */
+const crypto = require('crypto');
+const E = require('./truco/engine');
+const AI = require('./ai/bot');
+const { BOTS, DIFFICULTIES, PHRASES } = require('./ai/personalities');
+const { getRules } = require('./truco/rules');
+const { hashPassword, verifyPassword } = require('./auth');
+const { makeMessage } = require('./chat');
+
+const AVATARS = ['elfo', 'guerreiro', 'lupina', 'cartomante'];
+const BOT_IDS = Object.keys(BOTS);
+const MAX_CHAT = 80;
+const ok = (data = {}) => ({ ok: true, ...data });
+const fail = (error) => ({ ok: false, error });
+const emptySeat = () => ({ kind: 'empty' });
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+class Table {
+  /**
+   * @param {object} opts configuração
+   * @param {object} hooks { onChange(table), onEvents(table, events), isOnline(playerId), getPlayer(id), log }
+   */
+  constructor(opts, hooks, config) {
+    this.hooks = hooks;
+    this.cfg = config;
+    this.id = opts.id || crypto.randomBytes(5).toString('hex');
+    this.name = String(opts.name || 'Mesa').slice(0, 32);
+    this.mode = opts.mode === '2v2' ? '2v2' : '1v1';
+    this.n = this.mode === '2v2' ? 4 : 2;
+    this.isPrivate = !!opts.isPrivate;
+    this.passwordHash = opts.passwordHash || null;
+    this.maxHumans = Math.max(0, Math.min(this.n, Number.isInteger(opts.maxHumans) ? opts.maxHumans : this.n));
+    this.turnTime = Math.max(0, Math.min(300, Number.isInteger(opts.turnTime) ? opts.turnTime : 30));
+    this.rulesId = getRules(opts.rulesId).id;
+    this.autoStart = opts.autoStart !== false;
+    this.locked = !!opts.locked;
+    this.seats = opts.seats || Array.from({ length: this.n }, emptySeat);
+    this.spectators = new Set(opts.spectators || []);
+    this.banned = new Set(opts.banned || []);
+    this.muted = new Set(opts.muted || []);
+    this.status = opts.status || 'waiting'; // waiting | playing | paused | finished
+    this.pauseReason = opts.pauseReason || null;
+    this.match = opts.match || null;
+    this.chat = opts.chat || [];
+    this.log = opts.log || [];
+    this.results = opts.results || [];
+    this.botMemory = opts.botMemory || { opp: {} };
+    this.handAskers = opts.handAskers || [];
+    this.createdAt = opts.createdAt || Date.now();
+    this.version = 0;
+    this.deadline = null;
+    this.timers = { ai: null, turn: null, next: null, start: null, idle: null };
+    this.lastSpeech = { any: 0 };
+    if (opts.password) this.passwordHash = hashPassword(opts.password);
+  }
+
+  // ------------------------------------------------------------------ util
+  teamOf(i) { return i % 2; }
+  seatOf(playerId) { return this.seats.findIndex((s) => s.kind === 'human' && s.playerId === playerId); }
+  humans() { return this.seats.filter((s) => s.kind === 'human').length; }
+  isFull() { return this.seats.every((s) => s.kind !== 'empty'); }
+  isOnline(playerId) { return this.hooks.isOnline ? this.hooks.isOnline(playerId) : true; }
+
+  addLog(text) {
+    this.log.push({ ts: Date.now(), text });
+    if (this.log.length > 150) this.log.shift();
+  }
+
+  /** O assento é controlado por um humano agora? */
+  humanControlled(i) {
+    const s = this.seats[i];
+    if (!s) return false;
+    if (s.kind === 'human') return !s.autopilot;
+    if (s.kind === 'bot') return s.controller === 'master';
+    return false;
+  }
+
+  /** Esse jogador (humano ou Mestre) pode agir pelo assento i? */
+  canActFor(i, player, isMaster) {
+    const s = this.seats[i];
+    if (!s || !player) return false;
+    if (s.kind === 'human') return s.playerId === player.id && !s.autopilot;
+    if (s.kind === 'bot') return !!isMaster && s.controller === 'master' && s.controllerId === player.id;
+    return false;
+  }
+
+  controlledSeatOf(playerId) {
+    return this.seats.findIndex((s) => s.kind === 'bot' && s.controller === 'master' && s.controllerId === playerId);
+  }
+
+  displayName(i) {
+    const s = this.seats[i];
+    if (!s || s.kind === 'empty') return 'Vazio';
+    if (s.kind === 'human') return s.name;
+    return s.displayName || BOTS[s.botId].name;
+  }
+
+  changed() {
+    this.version += 1;
+    if (this.hooks.onChange) this.hooks.onChange(this);
+  }
+
+  emit(events) {
+    if (events && events.length && this.hooks.onEvents) this.hooks.onEvents(this, events);
+  }
+
+  clearTimers() {
+    for (const k of Object.keys(this.timers)) {
+      if (this.timers[k]) clearTimeout(this.timers[k]);
+      this.timers[k] = null;
+    }
+    this.deadline = null;
+  }
+
+  // ---------------------------------------------------------- entrada/saída
+  checkPassword(password) {
+    if (!this.isPrivate || !this.passwordHash) return true;
+    return verifyPassword(String(password || ''), this.passwordHash);
+  }
+
+  join(player, { seat = null, password = '' } = {}, isMaster = false) {
+    if (!player.name || !AVATARS.includes(player.avatar)) return fail('Escolha nome e personagem antes de entrar.');
+    if (this.banned.has(player.id)) return fail('Você foi expulso desta mesa.');
+    const existing = this.seatOf(player.id);
+    if (existing >= 0) {
+      const s = this.seats[existing];
+      s.left = false;
+      s.name = player.name;
+      if (s.autopilot && s.autopilotReason !== 'master') s.autopilot = false; // voltou: retoma o controle
+      this.spectators.delete(player.id);
+      this.changed();
+      this.schedule();
+      return ok({ seat: existing, spectator: false });
+    }
+    if (this.locked && !isMaster) return fail('A entrada nesta mesa está bloqueada pelo Mestre.');
+    if (!isMaster && !this.checkPassword(password)) return fail('Senha da mesa incorreta.');
+    if (this.status === 'playing' || this.status === 'paused') {
+      this.spectators.add(player.id);
+      this.changed();
+      return ok({ seat: null, spectator: true, message: 'Partida em andamento: você entrou como espectador.' });
+    }
+    if (this.humans() >= this.maxHumans) return fail('Não há vagas para jogadores humanos nesta mesa.');
+    let idx = Number.isInteger(seat) ? seat : this.seats.findIndex((s) => s.kind === 'empty');
+    if (idx < 0 || idx >= this.n) return fail('A mesa está cheia.');
+    if (this.seats[idx].kind !== 'empty') return fail('Esse assento já está ocupado.');
+    this.seats[idx] = { kind: 'human', playerId: player.id, name: player.name, avatar: player.avatar, autopilot: false };
+    this.spectators.delete(player.id);
+    this.addLog(`${player.name} sentou-se no assento ${idx + 1}.`);
+    this.changed();
+    this.maybeAutoStart();
+    return ok({ seat: idx, spectator: false });
+  }
+
+  watch(player, password = '', isMaster = false) {
+    if (this.banned.has(player.id) && !isMaster) return fail('Você foi expulso desta mesa.');
+    if (this.locked && !isMaster) return fail('A entrada nesta mesa está bloqueada pelo Mestre.');
+    if (!isMaster && !this.checkPassword(password)) return fail('Senha da mesa incorreta.');
+    if (this.seatOf(player.id) < 0) this.spectators.add(player.id);
+    this.changed();
+    return ok({ spectator: true });
+  }
+
+  sit(player, idx) {
+    const cur = this.seatOf(player.id);
+    if (this.status === 'playing' || this.status === 'paused') return fail('Não é possível trocar de lugar durante a partida.');
+    if (!Number.isInteger(idx) || idx < 0 || idx >= this.n) return fail('Assento inválido.');
+    if (this.seats[idx].kind !== 'empty') return fail('Esse assento já está ocupado.');
+    if (cur < 0) return this.join(player, { seat: idx, password: null }, true);
+    this.seats[idx] = this.seats[cur];
+    this.seats[cur] = emptySeat();
+    this.changed();
+    return ok({ seat: idx });
+  }
+
+  leave(player) {
+    this.spectators.delete(player.id);
+    const i = this.seatOf(player.id);
+    if (i >= 0) {
+      if (this.status === 'playing' || this.status === 'paused') {
+        // preserva o lugar: a IA joga enquanto o jogador estiver fora
+        const s = this.seats[i];
+        s.left = true;
+        s.autopilot = true;
+        s.autopilotReason = 'left';
+        this.addLog(`${s.name} saiu da mesa; a IA segura o lugar até a volta.`);
+        this.schedule();
+      } else {
+        this.addLog(`${this.seats[i].name} levantou-se.`);
+        this.seats[i] = emptySeat();
+      }
+    }
+    const ctrl = this.controlledSeatOf(player.id);
+    if (ctrl >= 0) this.releaseControl(ctrl);
+    this.changed();
+    return ok();
+  }
+
+  /** Jogador caiu/voltou: apenas atualiza visões e cronômetros. */
+  presenceChanged(playerId) {
+    if (this.seatOf(playerId) >= 0 || this.spectators.has(playerId)) {
+      this.changed();
+      this.schedule();
+    }
+  }
+
+  // ------------------------------------------------------- ações do Mestre
+  update(o) {
+    if (o.name !== undefined) this.name = String(o.name).slice(0, 32) || this.name;
+    if (o.isPrivate !== undefined) this.isPrivate = !!o.isPrivate;
+    if (o.password) this.passwordHash = hashPassword(String(o.password).slice(0, 64));
+    if (o.isPrivate === false) this.passwordHash = null;
+    if (Number.isInteger(o.maxHumans)) this.maxHumans = Math.max(0, Math.min(this.n, o.maxHumans));
+    if (Number.isInteger(o.turnTime)) this.turnTime = Math.max(0, Math.min(300, o.turnTime));
+    if (o.locked !== undefined) this.locked = !!o.locked;
+    if (o.autoStart !== undefined) this.autoStart = !!o.autoStart;
+    if (o.rulesId) this.rulesId = getRules(o.rulesId).id; // vale a partir da próxima partida
+    this.changed();
+    this.schedule();
+    return ok();
+  }
+
+  addBot(botId, difficulty = 'normal', seat = null) {
+    if (!BOT_IDS.includes(botId)) return fail('Bot desconhecido.');
+    if (!DIFFICULTIES[difficulty]) return fail('Dificuldade inválida.');
+    const idx = Number.isInteger(seat) ? seat : this.seats.findIndex((s) => s.kind === 'empty');
+    if (idx < 0 || idx >= this.n) return fail('Não há assento livre.');
+    const cur = this.seats[idx];
+    if (cur.kind === 'human' && (this.status === 'playing' || this.status === 'paused')) {
+      return fail('Use "substituir" para trocar um jogador durante a partida.');
+    }
+    if (cur.kind === 'human') this.spectators.add(cur.playerId); // jogador vira espectador
+    const same = this.seats.filter((s, i) => i !== idx && s.kind === 'bot' && s.botId === botId).length;
+    this.seats[idx] = {
+      kind: 'bot', botId, difficulty, controller: 'ai', controllerId: null,
+      displayName: same ? `${BOTS[botId].name} ${['II', 'III', 'IV'][same - 1]}` : BOTS[botId].name,
+    };
+    this.addLog(`${this.seats[idx].displayName} (${DIFFICULTIES[difficulty].label}) sentou-se no assento ${idx + 1}.`);
+    this.changed();
+    this.maybeAutoStart();
+    this.schedule();
+    return ok({ seat: idx });
+  }
+
+  removeBot(idx) {
+    const s = this.seats[idx];
+    if (!s || s.kind !== 'bot') return fail('Não há bot nesse assento.');
+    if (this.status === 'playing' || this.status === 'paused') return fail('Pause/encerre a partida ou substitua o bot por outro.');
+    this.addLog(`${s.displayName} deixou a mesa.`);
+    this.seats[idx] = emptySeat();
+    this.changed();
+    return ok();
+  }
+
+  setDifficulty(idx, difficulty) {
+    const s = this.seats[idx];
+    if (!DIFFICULTIES[difficulty]) return fail('Dificuldade inválida.');
+    if (s && s.kind === 'bot') s.difficulty = difficulty;
+    else if (s && s.kind === 'human') s.autopilotDifficulty = difficulty;
+    else return fail('Assento sem bot.');
+    this.changed();
+    return ok();
+  }
+
+  takeControl(idx, masterPlayerId) {
+    const s = this.seats[idx];
+    if (!s || s.kind !== 'bot') return fail('Somente bots podem ser controlados pelo Mestre.');
+    const prev = this.controlledSeatOf(masterPlayerId);
+    if (prev >= 0 && prev !== idx) this.releaseControl(prev, true);
+    s.controller = 'master';
+    s.controllerId = masterPlayerId;
+    this.addLog(`O Mestre assumiu ${s.displayName}.`);
+    this.version += 1; // invalida jogadas de IA já agendadas
+    this.emit([{ type: 'control', seat: idx, controller: 'master' }]);
+    this.changed();
+    this.schedule();
+    return ok({ seat: idx });
+  }
+
+  releaseControl(idx, silent = false) {
+    const s = this.seats[idx];
+    if (!s || s.kind !== 'bot') return fail('Assento sem bot.');
+    s.controller = 'ai';
+    s.controllerId = null;
+    if (!silent) {
+      this.addLog(`${s.displayName} voltou a jogar sozinho.`);
+      this.emit([{ type: 'control', seat: idx, controller: 'ai' }]);
+    }
+    this.version += 1;
+    this.changed();
+    this.schedule();
+    return ok();
+  }
+
+  setAutopilot(idx, on, difficulty = 'normal') {
+    const s = this.seats[idx];
+    if (!s || s.kind !== 'human') return fail('Esse assento não tem jogador humano.');
+    s.autopilot = !!on;
+    s.autopilotReason = on ? 'master' : null;
+    s.autopilotDifficulty = DIFFICULTIES[difficulty] ? difficulty : 'normal';
+    this.addLog(on ? `Um bot substitui ${s.name} temporariamente.` : `${s.name} retomou o próprio lugar.`);
+    this.version += 1;
+    this.changed();
+    this.schedule();
+    return ok();
+  }
+
+  swapSeats(a, b) {
+    if (this.status === 'playing' || this.status === 'paused') return fail('Troque os assentos antes de iniciar (ou após encerrar) a partida.');
+    if (![a, b].every((x) => Number.isInteger(x) && x >= 0 && x < this.n) || a === b) return fail('Assentos inválidos.');
+    [this.seats[a], this.seats[b]] = [this.seats[b], this.seats[a]];
+    this.addLog(`O Mestre trocou os assentos ${a + 1} e ${b + 1}.`);
+    this.changed();
+    return ok();
+  }
+
+  /** Coloca um espectador num assento (substituição autorizada pelo Mestre). */
+  assignSeat(idx, player) {
+    if (!player || !AVATARS.includes(player.avatar)) return fail('Jogador inválido.');
+    if (!Number.isInteger(idx) || idx < 0 || idx >= this.n) return fail('Assento inválido.');
+    const cur = this.seats[idx];
+    const old = this.seatOf(player.id);
+    if (old >= 0) return fail('Esse jogador já está sentado nesta mesa.');
+    if (cur.kind === 'human') this.spectators.add(cur.playerId);
+    this.seats[idx] = { kind: 'human', playerId: player.id, name: player.name, avatar: player.avatar, autopilot: false };
+    this.spectators.delete(player.id);
+    this.addLog(`O Mestre colocou ${player.name} no assento ${idx + 1}.`);
+    this.version += 1;
+    this.changed();
+    this.maybeAutoStart();
+    this.schedule();
+    return ok();
+  }
+
+  kick(playerId) {
+    const i = this.seatOf(playerId);
+    let name = null;
+    if (i >= 0) {
+      name = this.seats[i].name;
+      if (this.status === 'playing' || this.status === 'paused') {
+        this.seats[i] = emptySeat();
+        this.pause('Assento vago: o Mestre precisa colocar um bot ou jogador.');
+      } else {
+        this.seats[i] = emptySeat();
+      }
+    }
+    this.spectators.delete(playerId);
+    this.banned.add(playerId);
+    this.muted.delete(playerId);
+    this.addLog(`${name || 'Um espectador'} foi expulso pelo Mestre.`);
+    this.changed();
+    return ok({ name });
+  }
+
+  setMuted(playerId, muted) {
+    if (muted) this.muted.add(playerId); else this.muted.delete(playerId);
+    this.changed();
+    return ok();
+  }
+
+  // ------------------------------------------------------- ciclo da partida
+  maybeAutoStart() {
+    if (!this.autoStart || !this.isFull()) return;
+    if (this.status !== 'waiting' && this.status !== 'finished') return;
+    if (this.timers.start) return;
+    const delay = this.status === 'finished' ? 12000 : 2500;
+    this.emit([{ type: 'countdown', ms: delay }]);
+    this.timers.start = setTimeout(() => {
+      this.timers.start = null;
+      if (this.isFull() && (this.status === 'waiting' || this.status === 'finished')) this.start();
+    }, delay);
+    if (this.timers.start.unref) this.timers.start.unref();
+  }
+
+  start() {
+    if (this.status === 'playing') return fail('A partida já está em andamento.');
+    if (!this.isFull()) return fail('Preencha todos os assentos com jogadores ou bots antes de iniciar.');
+    if (this.status === 'paused' && this.match) return this.resume();
+    this.clearTimers();
+    this.match = E.createMatch({ mode: this.mode, rulesId: this.rulesId, firstDealer: crypto.randomInt(this.n) });
+    this.status = 'playing';
+    this.pauseReason = null;
+    this.handAskers = [];
+    this.addLog('A partida começou!');
+    this.emit([{ type: 'matchStart' }]);
+    this.speakRandom('greet', 0.9);
+    this.nextHand();
+    return ok();
+  }
+
+  pause(reason = 'Partida pausada pelo Mestre.') {
+    if (this.status !== 'playing') return fail('A partida não está em andamento.');
+    this.status = 'paused';
+    this.pauseReason = reason;
+    this.clearTimers();
+    this.version += 1;
+    this.addLog(reason);
+    this.emit([{ type: 'paused', reason }]);
+    this.changed();
+    return ok();
+  }
+
+  resume() {
+    if (this.status !== 'paused' || !this.match) return fail('A partida não está pausada.');
+    if (!this.isFull()) return fail('Há assentos vagos. Adicione um bot ou jogador antes de retomar.');
+    this.status = 'playing';
+    this.pauseReason = null;
+    this.addLog('A partida foi retomada.');
+    this.emit([{ type: 'resumed' }]);
+    this.changed();
+    this.schedule();
+    return ok();
+  }
+
+  restart() {
+    this.clearTimers();
+    this.status = 'waiting';
+    this.match = null;
+    this.addLog('A partida foi reiniciada pelo Mestre.');
+    if (!this.isFull()) { this.changed(); return ok({ waiting: true }); }
+    return this.start();
+  }
+
+  end(reason = 'Partida encerrada pelo Mestre.') {
+    this.clearTimers();
+    if (this.match && this.match.phase !== 'matchOver') E.abortMatch(this.match);
+    this.status = 'finished';
+    this.addLog(reason);
+    this.emit([{ type: 'ended', reason }]);
+    this.changed();
+    return ok();
+  }
+
+  nextHand() {
+    if (this.status !== 'playing' || !this.match) return;
+    if (this.match.phase !== 'idle' && this.match.phase !== 'handOver') return;
+    this.handAskers = [];
+    const r = E.startHand(this.match);
+    if (!r.ok) return;
+    this.emit(r.events);
+    const h = this.match.hand;
+    if (h.special === 'eleven') this.speakTeam(h.elevenTeam, null, 0.4);
+    if (h.special === 'iron') this.speakRandom('iron', 0.8);
+    this.changed();
+    this.schedule();
+  }
+
+  /**
+   * Executa uma ação de jogo em nome de um assento.
+   * action: { type: 'play'|'bet'|'respond'|'eleven', cardId?, index?, covered?, answer?, choice? }
+   */
+  act(seat, action, { byAI = false } = {}) {
+    if (this.status !== 'playing' || !this.match) {
+      return fail(this.status === 'paused' ? 'A partida está pausada.' : 'Nenhuma partida em andamento.');
+    }
+    const m = this.match;
+    let r;
+    switch (action && action.type) {
+      case 'play':
+        r = E.playCard(m, seat, { cardId: action.cardId ?? null, index: action.index ?? null, covered: !!action.covered });
+        break;
+      case 'bet':
+        r = E.askBet(m, seat);
+        break;
+      case 'respond':
+        r = E.respondBet(m, seat, action.answer);
+        break;
+      case 'eleven':
+        r = E.decideEleven(m, seat, action.choice);
+        break;
+      default:
+        return fail('Ação desconhecida.');
+    }
+    if (!r.ok) return r;
+    for (const ev of r.events) {
+      if (ev.type === 'bet') this.handAskers.push(ev.seat);
+      if (ev.type === 'play' && byAI) ev.byAI = true;
+    }
+    this.afterEvents(r.events, seat, action);
+    this.emit(r.events);
+    this.changed();
+    this.schedule();
+    return ok();
+  }
+
+  afterEvents(events, actorSeat, action) {
+    for (const ev of events) {
+      if (ev.type === 'handEnd') {
+        const pubView = E.getView(this.match, null);
+        AI.observeHand(this.botMemory, pubView, this.handAskers);
+        const team = ev.winnerTeam;
+        if (team !== 'none') {
+          const names = this.seats.map((_, i) => i).filter((i) => this.teamOf(i) === team).map((i) => this.displayName(i));
+          const why = ev.reason === 'run' ? ' (adversário correu)' : ev.reason === 'elevenRun' ? ' (correram da Mão de Onze)' : '';
+          this.addLog(`${names.join(' & ')} +${ev.points} ponto(s)${why}. Placar ${ev.score[0]} × ${ev.score[1]}.`);
+        } else {
+          this.addLog('Mão empatada: ninguém pontua.');
+        }
+      }
+      if (ev.type === 'matchEnd') {
+        this.status = 'finished';
+        const teams = [0, 1].map((t) => this.seats.map((_, i) => i).filter((i) => this.teamOf(i) === t).map((i) => this.displayName(i)));
+        this.results.push({ ts: Date.now(), winnerTeam: ev.winnerTeam, score: ev.score, teams, mode: this.mode });
+        if (this.results.length > 50) this.results.shift();
+        this.addLog(`Fim de jogo! Vitória de ${teams[ev.winnerTeam].join(' & ')} (${ev.score[0]} × ${ev.score[1]}).`);
+      }
+    }
+    this.botReactions(events, actorSeat, action);
+    if (this.status === 'finished') {
+      this.clearTimers();
+      this.maybeAutoStart();
+    }
+  }
+
+  // ------------------------------------------------------- bots e cronômetro
+  aiConfigFor(i) {
+    const s = this.seats[i];
+    if (s.kind === 'bot') return { botId: s.botId, difficulty: s.difficulty, memory: this.botMemory };
+    return { botId: 'leni', difficulty: s.autopilotDifficulty || 'normal', memory: this.botMemory };
+  }
+
+  aiAct(i, reason) {
+    const view = E.getView(this.match, i);
+    const d = AI.decide(view, this.aiConfigFor(i));
+    if (!d) return;
+    if (reason === 'timeout') this.emit([{ type: 'timeout', seat: i }]);
+    const r = this.act(i, d, { byAI: true });
+    if (!r.ok && d.type === 'bet') {
+      this.act(i, { type: 'play', index: 0 }, { byAI: true });
+    }
+  }
+
+  schedule() {
+    if (this.timers.ai) { clearTimeout(this.timers.ai); this.timers.ai = null; }
+    if (this.timers.turn) { clearTimeout(this.timers.turn); this.timers.turn = null; }
+    if (this.timers.next) { clearTimeout(this.timers.next); this.timers.next = null; }
+    if (this.timers.idle) { clearTimeout(this.timers.idle); this.timers.idle = null; }
+    this.deadline = null;
+    if (this.status !== 'playing' || !this.match) return;
+    const m = this.match;
+    const version = this.version;
+    if (m.phase === 'handOver' || m.phase === 'idle') {
+      this.timers.next = setTimeout(() => { this.timers.next = null; this.nextHand(); }, this.cfg.handPauseMs);
+      return;
+    }
+    const act = E.pendingActors(m);
+    if (!act) return;
+    const humanSeats = act.seats.filter((i) => this.humanControlled(i));
+    const aiSeats = act.seats.filter((i) => !this.humanControlled(i));
+    if (humanSeats.length === 0 && aiSeats.length) {
+      const i = aiSeats[0];
+      const s = this.seats[i];
+      const persona = s.kind === 'bot' ? BOTS[s.botId] : BOTS.leni;
+      const base = this.cfg.botDelayMs;
+      const delay = act.kind === 'play'
+        ? base * (0.7 + Math.random() * 0.8) * (persona.id === 'leni' ? 1.2 : 1)
+        : base * (1 + Math.random());
+      this.timers.ai = setTimeout(() => {
+        this.timers.ai = null;
+        if (this.version !== version || this.status !== 'playing') return;
+        this.aiAct(i, 'ai');
+      }, delay);
+      return;
+    }
+    // humano demorando: um bot puxa conversa
+    this.timers.idle = setTimeout(() => {
+      this.timers.idle = null;
+      if (this.version === version && this.status === 'playing') this.speakRandom('idle', 0.8);
+    }, 9000 + Math.random() * 6000);
+    if (this.timers.idle.unref) this.timers.idle.unref();
+    // humano decide: cronômetro (se configurado)
+    if (this.turnTime > 0) {
+      const anyOnline = humanSeats.some((i) => {
+        const s = this.seats[i];
+        return s.kind === 'bot' ? true : this.isOnline(s.playerId);
+      });
+      const h = m.hand;
+      const key = `${m.handNo}:${m.phase}:${h.tricks.length}:${h.tricks[h.tricks.length - 1].plays.length}:${h.pending ? h.pending.proposed : 0}`;
+      let ms = (anyOnline ? this.turnTime : Math.min(this.turnTime, 20)) * 1000;
+      const now = Date.now();
+      // reconexões não reiniciam o relógio da mesma decisão
+      if (this.deadlineKey === key && this.deadlineAt > now) ms = Math.min(ms, this.deadlineAt - now);
+      this.deadlineKey = key;
+      this.deadlineAt = now + ms;
+      this.deadline = now + ms;
+      this.timers.turn = setTimeout(() => {
+        this.timers.turn = null;
+        if (this.version !== version || this.status !== 'playing') return;
+        const who = act.kind === 'play' ? act.seats[0] : (aiSeats[0] ?? humanSeats[0]);
+        this.aiAct(who, 'timeout');
+      }, ms);
+    }
+  }
+
+  // ---------------------------------------------------------------- falas
+  say(i, key, mood = null, chance = 1) {
+    const s = this.seats[i];
+    if (!s || s.kind !== 'bot') return false;
+    const persona = BOTS[s.botId];
+    const now = Date.now();
+    const last = this.lastSpeech[i] || 0;
+    const important = ['truco', 'six', 'nine', 'twelve', 'winMatch', 'loseMatch'].includes(key);
+    if (!important && (now - last < 3500 || now - this.lastSpeech.any < 1200)) return false;
+    if (Math.random() > chance * (important ? 1 : persona.chattiness)) return false;
+    const lines = (PHRASES[s.botId] || {})[key];
+    if (!lines || !lines.length) return false;
+    const recent = (s._recent = s._recent || []);
+    const options = lines.filter((l) => !recent.includes(l));
+    const text = pick(options.length ? options : lines);
+    recent.push(text);
+    if (recent.length > 4) recent.shift();
+    this.lastSpeech[i] = now;
+    this.lastSpeech.any = now;
+    this.emit([{ type: 'say', seat: i, text, mood: mood || moodFor(key) }]);
+    return true;
+  }
+
+  speakRandom(key, chance) {
+    const bots = this.seats.map((s, i) => (s.kind === 'bot' ? i : -1)).filter((i) => i >= 0);
+    if (bots.length) this.say(pick(bots), key, null, chance);
+  }
+
+  speakTeam(team, key, chance) {
+    const bots = this.seats.map((s, i) => (s.kind === 'bot' && this.teamOf(i) === team ? i : -1)).filter((i) => i >= 0);
+    if (bots.length && key) this.say(pick(bots), key, null, chance);
+  }
+
+  botReactions(events, actorSeat) {
+    const betKey = { 3: 'truco', 6: 'six', 9: 'nine', 12: 'twelve' };
+    for (const ev of events) {
+      if (ev.type === 'bet') this.say(ev.seat, betKey[ev.value], 'taunt', 1);
+      else if (ev.type === 'respond') {
+        if (ev.answer === 'accept') this.say(ev.seat, 'accept', 'confident', 0.8);
+        else if (ev.answer === 'raise') this.say(ev.seat, 'raise', 'taunt', 1);
+        else if (ev.answer === 'run') {
+          this.say(ev.seat, 'run', 'sad', 0.8);
+          const opp = this.seats.map((s, i) => i).filter((i) => this.teamOf(i) !== this.teamOf(ev.seat) && this.seats[i].kind === 'bot');
+          if (opp.length) this.say(pick(opp), 'opponentRuns', 'laugh', 0.9);
+        }
+      } else if (ev.type === 'play' && ev.card && this.match && this.match.hand && ev.card[0] === this.match.hand.manilhaRank && ev.card[1] === 'p') {
+        this.say(ev.seat, 'manilha', 'taunt', 0.7);
+      } else if (ev.type === 'trick' && ev.winnerSeat != null && Math.random() < 0.45) {
+        this.say(ev.winnerSeat, 'winTrick', 'happy', 0.6);
+      } else if (ev.type === 'eleven') {
+        const bots = this.seats.map((s, i) => i).filter((i) => this.teamOf(i) === ev.team && this.seats[i].kind === 'bot');
+        if (bots.length) this.say(pick(bots), ev.choice === 'play' ? 'elevenPlay' : 'elevenRun', null, 0.9);
+      } else if (ev.type === 'handEnd' && ev.winnerTeam !== 'none' && ev.reason !== 'run') {
+        const winners = this.seats.map((s, i) => i).filter((i) => this.teamOf(i) === ev.winnerTeam && this.seats[i].kind === 'bot');
+        const losers = this.seats.map((s, i) => i).filter((i) => this.teamOf(i) !== ev.winnerTeam && this.seats[i].kind === 'bot');
+        if (this.status !== 'finished' && this.match.phase !== 'matchOver') {
+          if (winners.length && Math.random() < 0.6) this.say(pick(winners), 'winHand', 'happy', 0.8);
+          else if (losers.length) this.say(pick(losers), 'loseHand', 'angry', 0.6);
+        }
+      } else if (ev.type === 'matchEnd') {
+        const winners = this.seats.map((s, i) => i).filter((i) => this.teamOf(i) === ev.winnerTeam && this.seats[i].kind === 'bot');
+        const losers = this.seats.map((s, i) => i).filter((i) => this.teamOf(i) !== ev.winnerTeam && this.seats[i].kind === 'bot');
+        if (winners.length) this.say(pick(winners), 'winMatch', 'cheer', 1);
+        else if (losers.length) this.say(pick(losers), 'loseMatch', 'angry', 1);
+      }
+    }
+    void actorSeat;
+  }
+
+  // ---------------------------------------------------------------- visões
+  seatInfo(i, forMaster) {
+    const s = this.seats[i];
+    const base = { index: i, team: this.teamOf(i), kind: s.kind };
+    if (s.kind === 'human') {
+      Object.assign(base, {
+        name: s.name, avatar: s.avatar, online: this.isOnline(s.playerId), autopilot: !!s.autopilot, left: !!s.left,
+        muted: this.muted.has(s.playerId),
+      });
+      if (forMaster) Object.assign(base, { playerId: s.playerId, autopilotDifficulty: s.autopilotDifficulty || 'normal' });
+    } else if (s.kind === 'bot') {
+      Object.assign(base, {
+        name: s.displayName, botId: s.botId, title: BOTS[s.botId].title, controller: s.controller,
+        difficulty: s.difficulty, online: true,
+      });
+      if (forMaster) base.controllerId = s.controllerId;
+    }
+    return base;
+  }
+
+  lobbySummary() {
+    const free = this.seats.filter((s) => s.kind === 'empty').length;
+    return {
+      id: this.id, name: this.name, mode: this.mode, isPrivate: this.isPrivate, locked: this.locked,
+      status: this.status, humans: this.humans(), maxHumans: this.maxHumans, free,
+      spectators: this.spectators.size,
+      seats: this.seats.map((_, i) => this.seatInfo(i, false)),
+      score: this.match ? this.match.score.slice() : [0, 0],
+      canJoin: !this.locked && (this.status === 'waiting' || this.status === 'finished') && free > 0 && this.humans() < this.maxHumans,
+      canWatch: !this.locked,
+      rulesName: getRules(this.rulesId).name,
+    };
+  }
+
+  /** Visão personalizada da mesa para um jogador. */
+  viewFor(player, isMaster) {
+    const mySeat = this.seatOf(player.id);
+    const ctrl = isMaster ? this.controlledSeatOf(player.id) : -1;
+    const viewSeat = mySeat >= 0 ? mySeat : ctrl >= 0 ? ctrl : null;
+    const canAct = viewSeat !== null && this.canActFor(viewSeat, player, isMaster);
+    const game = this.match ? E.getView(this.match, viewSeat) : null;
+    if (game && !canAct) game.legal = null;
+    const act = this.match && this.status === 'playing' ? E.pendingActors(this.match) : null;
+    return {
+      id: this.id,
+      name: this.name,
+      mode: this.mode,
+      n: this.n,
+      status: this.status,
+      pauseReason: this.pauseReason,
+      locked: this.locked,
+      isPrivate: this.isPrivate,
+      turnTime: this.turnTime,
+      autoStart: this.autoStart,
+      rulesId: this.rulesId,
+      rulesName: getRules(this.rulesId).name,
+      maxHumans: this.maxHumans,
+      version: this.version,
+      seats: this.seats.map((_, i) => this.seatInfo(i, isMaster)),
+      you: {
+        playerId: player.id,
+        seat: mySeat >= 0 ? mySeat : null,
+        controlledSeat: ctrl >= 0 ? ctrl : null,
+        viewSeat,
+        canAct,
+        role: mySeat >= 0 ? 'player' : ctrl >= 0 ? 'master-bot' : isMaster ? 'master' : 'spectator',
+        muted: this.muted.has(player.id),
+        autopilot: mySeat >= 0 ? !!this.seats[mySeat].autopilot : false,
+      },
+      game,
+      actors: act ? { kind: act.kind, seats: act.seats } : null,
+      deadline: this.deadline,
+      serverNow: Date.now(),
+      spectators: this.spectators.size,
+      results: this.results.slice(-5),
+    };
+  }
+
+  adminSummary(getPlayer) {
+    return {
+      ...this.lobbySummary(),
+      turnTime: this.turnTime,
+      autoStart: this.autoStart,
+      rulesId: this.rulesId,
+      pauseReason: this.pauseReason,
+      seats: this.seats.map((_, i) => this.seatInfo(i, true)),
+      spectatorList: [...this.spectators].map((id) => {
+        const p = getPlayer(id);
+        return { playerId: id, name: p ? p.name : '?', online: this.isOnline(id), muted: this.muted.has(id) };
+      }),
+      handNo: this.match ? this.match.handNo : 0,
+      value: this.match && this.match.hand ? this.match.hand.value : 1,
+      history: this.match ? this.match.history.slice(-30) : [],
+      results: this.results.slice(-20),
+      log: this.log.slice(-40),
+      createdAt: this.createdAt,
+    };
+  }
+
+  // ---------------------------------------------------------- persistência
+  toJSON() {
+    return {
+      id: this.id, name: this.name, mode: this.mode, isPrivate: this.isPrivate, passwordHash: this.passwordHash,
+      maxHumans: this.maxHumans, turnTime: this.turnTime, rulesId: this.rulesId, autoStart: this.autoStart,
+      locked: this.locked, seats: this.seats.map((s) => {
+        const c = { ...s };
+        delete c._recent;
+        return c;
+      }),
+      spectators: [...this.spectators], banned: [...this.banned], muted: [...this.muted],
+      status: this.status, pauseReason: this.pauseReason, match: this.match, chat: this.chat.slice(-MAX_CHAT),
+      log: this.log, results: this.results, botMemory: this.botMemory, handAskers: this.handAskers,
+      createdAt: this.createdAt,
+    };
+  }
+
+  static fromJSON(data, hooks, config) {
+    const t = new Table(data, hooks, config);
+    // após reinício do servidor: controle manual volta para a IA e partidas ficam pausadas
+    for (const s of t.seats) if (s.kind === 'bot') { s.controller = 'ai'; s.controllerId = null; }
+    if (t.status === 'playing') {
+      t.status = 'paused';
+      t.pauseReason = 'Servidor reiniciado. A partida continua quando os jogadores voltarem.';
+      t.resumeWhenReady = true;
+    }
+    t.spectators.clear();
+    return t;
+  }
+
+  /** Retoma partidas pausadas por reinício quando todos os humanos voltarem. */
+  tryAutoResume() {
+    if (!this.resumeWhenReady || this.status !== 'paused') return;
+    const allBack = this.seats.every((s) => s.kind !== 'human' || s.autopilot || this.isOnline(s.playerId));
+    if (allBack && this.isFull()) {
+      this.resumeWhenReady = false;
+      this.resume();
+    }
+  }
+
+  // ----------------------------------------------------------------- chat
+  pushChat(msg) {
+    this.chat.push(msg);
+    if (this.chat.length > MAX_CHAT) this.chat.shift();
+  }
+
+  deleteChat(id) {
+    const i = this.chat.findIndex((m) => m.id === id);
+    if (i < 0) return fail('Mensagem não encontrada.');
+    this.chat.splice(i, 1);
+    return ok();
+  }
+}
+
+function moodFor(key) {
+  return {
+    truco: 'taunt', six: 'taunt', nine: 'taunt', twelve: 'taunt', accept: 'confident', raise: 'taunt', run: 'sad',
+    opponentRuns: 'laugh', winTrick: 'happy', loseTrick: 'angry', winHand: 'happy', loseHand: 'angry',
+    winMatch: 'cheer', loseMatch: 'angry', manilha: 'taunt', greet: 'happy', idle: 'idle', iron: 'surprised',
+  }[key] || 'happy';
+}
+
+module.exports = { Table, AVATARS, BOT_IDS };

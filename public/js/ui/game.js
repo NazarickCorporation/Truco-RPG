@@ -1,0 +1,585 @@
+// Interface da mesa (HUD) sobre a cena em primeira pessoa.
+import { h, clear, add, modal, toast, button } from './dom.js';
+import { CHARACTERS, portraitURL } from '../characters.js';
+import { cardDataURL, cardName, nextRank, SUIT_GLYPH, SUIT_GLOW, deckForSeat, isSmoothDeck } from '../cards-art.js';
+import { openRules, openSettings } from './screens.js';
+
+const BET_LABEL = { 3: 'TRUCO!', 6: 'SEIS!', 9: 'NOVE!', 12: 'DOZE!' };
+const RANK_LABEL = { 4: '4', 5: '5', 6: '6', 7: '7', Q: 'Q (Dama)', J: 'J (Valete)', K: 'K (Rei)', A: 'Ás', 2: '2', 3: '3' };
+
+export class GameUI {
+  constructor(app) {
+    this.app = app;
+    this.root = null;
+    this.covered = false;
+    this.selected = null;
+    this.handKey = '';
+    this.unread = 0;
+    this.chatOpen = false;
+    this.bubbles = [];
+    this.countdownUntil = 0;
+    this.lastTick = 0;
+    this.lastTurnKey = '';
+  }
+
+  mount() {
+    const app = this.app;
+    this.root = h('div#hud');
+    this.scoreEl = h('div.panel.scoreboard');
+    this.viraEl = h('div.vira-box');
+    this.statusEl = h('div.status-banner');
+    this.timerEl = h('div.timer-bar', h('div.timer-fill'));
+    this.platesEl = h('div.plates');
+    this.bubblesEl = h('div.bubbles');
+    this.handEl = h('div.hand');
+    this.actionsEl = h('div.actions');
+    this.centerEl = h('div.center-panel');
+    this.decisionEl = h('div.decision');
+    this.masterEl = h('div.master-bar');
+    this.chatBadge = h('span.badge-count');
+    this.chatBtn = h('button.icon-btn.chat-btn', { title: 'Conversa', 'aria-label': 'Abrir conversa', onclick: () => this.toggleChat() }, '💬', this.chatBadge);
+    this.chatEl = this.buildChat();
+    add(this.root,
+      h('div.hud-top',
+        h('div.hud-left', this.scoreEl, this.viraEl),
+        h('div.hud-center', this.statusEl, this.timerEl),
+        h('div.hud-right',
+          this.chatBtn,
+          h('button.icon-btn', { title: 'Regras', 'aria-label': 'Regras', onclick: () => openRules(app) }, '?'),
+          h('button.icon-btn', { title: 'Configurações', 'aria-label': 'Configurações', onclick: () => openSettings(app) }, '⚙'),
+          h('button.icon-btn.leave', { title: 'Sair da mesa', 'aria-label': 'Sair da mesa', onclick: () => this.leave() }, '⏏'))),
+      this.platesEl, this.bubblesEl, this.centerEl, this.decisionEl,
+      h('div.hand-area', this.actionsEl, this.handEl),
+      this.masterEl, this.chatEl);
+    app.hudEl.append(this.root);
+    this.raf = requestAnimationFrame(() => this.tick());
+  }
+
+  unmount() {
+    cancelAnimationFrame(this.raf);
+    if (this.root) this.root.remove();
+    this.root = null;
+    this.handKey = '';
+    this.bubbles = [];
+  }
+
+  // ----------------------------------------------------------------- utilidades
+  seatName(view, i) {
+    const s = view.seats[i];
+    if (!s || s.kind === 'empty') return 'Lugar vago';
+    if (view.you.viewSeat === i && view.you.seat === i) return 'Você';
+    return s.name;
+  }
+
+  teamLabel(view, team) {
+    const vs = view.you.viewSeat;
+    if (vs !== null && vs !== undefined && view.you.role !== 'spectator' && view.you.role !== 'master') return team === vs % 2 ? 'NÓS' : 'ELES';
+    return team === 0 ? 'EQUIPE A' : 'EQUIPE B';
+  }
+
+  teamNames(view, team) {
+    return view.seats.filter((s) => s.team === team).map((s) => (s.kind === 'empty' ? 'vago' : this.seatName(view, s.index))).join(' & ');
+  }
+
+  // --------------------------------------------------------------------- update
+  update(view) {
+    if (!this.root) return;
+    this.view = view;
+    const g = view.game;
+    this.renderScore(view);
+    this.renderVira(view);
+    this.renderStatus(view);
+    this.renderHand(view);
+    this.renderActions(view);
+    this.renderDecision(view);
+    this.renderCenter(view);
+    this.renderPlates(view);
+    this.renderMaster(view);
+    // som de "sua vez"
+    const myTurn = view.you.canAct && g && g.legal && (g.legal.play || g.legal.respond || g.legal.eleven);
+    const key = myTurn ? `${g.handNo}:${g.hand && g.hand.trickNo}:${g.hand && g.hand.tricks[g.hand.trickNo].plays.length}:${g.legal.respond ? 'r' : ''}${g.legal.eleven ? 'e' : ''}` : '';
+    if (myTurn && key !== this.lastTurnKey) this.app.sfx('turn');
+    this.lastTurnKey = key;
+    this.chatEl.classList.toggle('muted', !!view.you.muted);
+  }
+
+  renderScore(view) {
+    const g = view.game;
+    const score = g ? g.score : [0, 0];
+    const vs = view.you.viewSeat ?? 0;
+    const order = view.you.viewSeat !== null && view.you.viewSeat !== undefined ? [vs % 2, 1 - (vs % 2)] : [0, 1];
+    const h1 = g && g.hand;
+    const pips = (n) => h('div.pips', Array.from({ length: 12 }, (_, i) => h('i' + (i < n ? '.on' : ''))));
+    const results = h1 ? h1.results : [];
+    const myTeam = order[0];
+    const tricks = h('div.tricks', h('span.lbl', 'Vazas'), [0, 1, 2].map((i) => {
+      const r = results[i];
+      const cls = r === undefined ? '' : r === 'tie' ? '.tie' : r === myTeam ? '.win' : '.lose';
+      return h('i' + cls, r === 'tie' ? '=' : '');
+    }));
+    const value = h1 ? h1.value : 1;
+    const special = h1 && h1.special === 'eleven' ? 'MÃO DE ONZE' : h1 && h1.special === 'iron' ? 'MÃO DE FERRO' : null;
+    add(clear(this.scoreEl),
+      order.map((team) => h('div.score-row' + (team === myTeam ? '.mine' : ''),
+        h('div.score-team', h('span.tname', this.teamLabel(view, team)), h('span.tmembers', this.teamNames(view, team))),
+        h('div.score-num', String(score[team])), pips(score[team]))),
+      h('div.score-foot', h('span.value-badge.v' + value, special || `VALE ${value}`), tricks));
+  }
+
+  renderVira(view) {
+    const h1 = view.game && view.game.hand;
+    if (!h1 || view.status === 'waiting') { clear(this.viraEl); this.viraEl.classList.add('hidden'); return; }
+    this.viraEl.classList.remove('hidden');
+    const key = h1.vira + h1.manilhaRank;
+    if (this.viraEl.dataset.key === key) return;
+    this.viraEl.dataset.key = key;
+    clear(this.viraEl).append(
+      h('img.vira-card', { src: cardDataURL(h1.vira, { size: 'lg' }), alt: 'Vira: ' + cardName(h1.vira), title: 'Vira: ' + cardName(h1.vira) }),
+      h('div.vira-info', h('div.vira-lbl', 'VIRA'), h('div.manilha-lbl', 'Manilha'), h('div.manilha-val', RANK_LABEL[h1.manilhaRank] || h1.manilhaRank),
+        h('div.manilha-suits', '♣ ♥ ♠ ♦')));
+  }
+
+  statusText(view) {
+    const g = view.game;
+    if (view.status === 'waiting') {
+      if (this.countdownUntil > Date.now()) return `A partida começa em ${Math.ceil((this.countdownUntil - Date.now()) / 1000)}...`;
+      const free = view.seats.filter((s) => s.kind === 'empty').length;
+      return free ? `Aguardando jogadores (${view.seats.length - free}/${view.seats.length})` : 'Aguardando o Mestre iniciar';
+    }
+    if (view.status === 'paused') return `⏸ ${view.pauseReason || 'Partida pausada.'}`;
+    if (view.status === 'finished') {
+      if (g && g.winnerTeam !== null && g.winnerTeam !== undefined) return `Fim de jogo — vitória de ${this.teamLabel(view, g.winnerTeam) === 'NÓS' ? 'vocês!' : this.teamNames(view, g.winnerTeam)}`;
+      return 'Partida encerrada';
+    }
+    if (!g || !g.hand) return 'Embaralhando...';
+    const h1 = g.hand;
+    if (g.phase === 'handOver') return h1.result && h1.result.winnerTeam !== 'none' ? `${this.teamLabel(view, h1.result.winnerTeam)} +${h1.result.points}` : 'Mão empatada';
+    if (g.phase === 'eleven') return `Mão de Onze: ${this.teamLabel(view, h1.elevenTeam)} decide${g.legal && g.legal.eleven ? ' — é com vocês!' : ''}`;
+    if (h1.pending) {
+      const asker = this.seatName(view, h1.pending.bySeat);
+      if (g.legal && g.legal.respond) return `${asker} pediu ${BET_LABEL[h1.pending.proposed]} Responda!`;
+      return `${asker} pediu ${BET_LABEL[h1.pending.proposed]} Aguardando resposta...`;
+    }
+    if (view.you.canAct && g.legal && g.legal.play) return h1.special === 'iron' ? 'Sua vez! Escolha uma carta às cegas' : 'Sua vez!';
+    return `Vez de ${this.seatName(view, h1.turn)}`;
+  }
+
+  renderStatus(view) {
+    this.statusEl.textContent = this.statusText(view);
+    const mine = view.you.canAct && view.game && view.game.legal && (view.game.legal.play || view.game.legal.respond || view.game.legal.eleven);
+    this.statusEl.classList.toggle('mine', !!mine);
+    this.statusEl.classList.toggle('alert', !!(view.game && view.game.hand && view.game.hand.pending));
+  }
+
+  renderHand(view) {
+    const g = view.game;
+    const h1 = g && g.hand;
+    const vs = view.you.viewSeat;
+    const show = h1 && vs !== null && vs !== undefined && view.you.canAct !== undefined && g.phase !== 'matchOver' && view.status !== 'waiting';
+    const legal = (g && g.legal) || {};
+    let cards = [];
+    let blind = false;
+    if (show && view.you.canAct) {
+      if (h1.myCards) cards = h1.myCards;
+      else { blind = true; cards = Array.from({ length: h1.counts[vs] }, () => null); }
+    } else if (show && h1.myCards) cards = h1.myCards; // Mestre assistindo bot que controla
+    const playable = !!(view.you.canAct && legal.play);
+    const deck = vs !== null && vs !== undefined ? deckForSeat(view.seats[vs]) : 'normal';
+    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}`;
+    if (key === this.handKey) return;
+    const isNewHand = !this.handKey.startsWith(`${h1 ? h1.no : 0}|`) && cards.length === 3;
+    this.handKey = key;
+    clear(this.handEl);
+    this.handEl.classList.toggle('playable', playable);
+    this.handEl.classList.toggle('covered-mode', this.covered && legal.cover);
+    cards.forEach((id, i) => {
+      const manilha = id && h1 && id[0] === h1.manilhaRank;
+      const label = id ? cardName(id, h1.manilhaRank) : `Carta oculta ${i + 1}`;
+      const style = {};
+      if (isNewHand) style.animationDelay = `${i * 0.12 + 0.2}s`;
+      if (deck === 'madeira') style['--glow'] = id ? SUIT_GLOW[id[1]].css : SUIT_GLOW.p.css;
+      const el = h('button.hand-card.deck-' + deck + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand ? '.deal-in' : ''),
+        { 'aria-label': label, title: label, disabled: !playable, onclick: () => this.onCardClick(i, id) },
+        h('img', { src: cardDataURL(id, { size: 'lg', manilha, deck }), alt: label, draggable: false }),
+        manilha ? h('span.manilha-tag', id[1] === 'p' ? 'ZAP' : 'MANILHA') : null,
+        blind ? h('span.blind-tag', '?') : null);
+      for (const [k, v] of Object.entries(style)) el.style.setProperty(k.startsWith('--') ? k : k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), v);
+      this.handEl.append(el);
+    });
+  }
+
+  async onCardClick(i, id) {
+    const view = this.view;
+    const legal = (view.game && view.game.legal) || {};
+    if (!legal.play) return;
+    if (this.app.settings.get().confirmPlay && this.selected !== i) {
+      this.selected = i;
+      this.app.sfx('click');
+      this.renderHand(view);
+      return;
+    }
+    this.selected = null;
+    const covered = this.covered && legal.cover;
+    const msg = id ? { t: 'play', cardId: id, covered } : { t: 'play', index: i, covered: false };
+    const el = this.handEl.children[i];
+    if (el) el.classList.add('playing');
+    const r = await this.app.net.action(msg);
+    this.covered = false;
+    if (!r.ok) { toast(r.error, 'error'); this.app.sfx('error'); this.handKey = ''; this.renderHand(this.view); }
+  }
+
+  renderActions(view) {
+    const g = view.game;
+    const legal = (view.you.canAct && g && g.legal) || {};
+    clear(this.actionsEl);
+    if (legal.bet && view.status === 'playing') {
+      this.actionsEl.append(h('button.btn.truco.lvl' + legal.bet, {
+        onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          const r = await this.app.net.action({ t: 'bet' });
+          if (!r.ok) { toast(r.error, 'error'); this.app.sfx('error'); }
+        },
+      }, BET_LABEL[legal.bet]));
+    }
+    if (legal.cover && legal.play) {
+      this.actionsEl.append(h('button.btn.cover-toggle' + (this.covered ? '.on' : ''), {
+        'aria-pressed': this.covered ? 'true' : 'false',
+        onclick: () => { this.covered = !this.covered; this.app.sfx('click'); this.renderActions(view); this.handKey = ''; this.renderHand(view); },
+      }, this.covered ? '🂠 Coberta: SIM' : '🂠 Jogar coberta'));
+    } else if (this.covered && !legal.play) this.covered = false;
+  }
+
+  renderDecision(view) {
+    const g = view.game;
+    const legal = (view.you.canAct && g && g.legal) || {};
+    const h1 = g && g.hand;
+    clear(this.decisionEl);
+    this.decisionEl.classList.remove('show');
+    if (view.status !== 'playing' || !h1) return;
+    if (legal.respond && this.decisionHoldUntil && Date.now() < this.decisionHoldUntil) return;
+    const act = async (msg, btn) => {
+      for (const b of this.decisionEl.querySelectorAll('button')) b.disabled = true;
+      const r = await this.app.net.action(msg);
+      if (!r.ok) { toast(r.error, 'error'); this.app.sfx('error'); for (const b of this.decisionEl.querySelectorAll('button')) b.disabled = false; }
+      void btn;
+    };
+    if (legal.respond) {
+      const p = h1.pending;
+      const asker = this.seatName(view, p.bySeat);
+      this.decisionEl.classList.add('show');
+      this.decisionEl.append(h('div.panel.decision-box.lvl' + p.proposed,
+        h('div.dec-title', `${asker} pediu ${BET_LABEL[p.proposed]}`),
+        h('div.dec-sub', `Aceitando, a mão passa a valer ${p.proposed}. Correndo, ${this.teamLabel(view, p.byTeam) === 'ELES' ? 'eles levam' : 'a outra equipe leva'} ${p.prev} ponto${p.prev > 1 ? 's' : ''}.`),
+        h('div.dec-btns',
+          button('QUERO!', (e) => act({ t: 'respond', answer: 'accept' }, e.target), 'gold'),
+          button('CORRER', (e) => act({ t: 'respond', answer: 'run' }, e.target), 'dark'),
+          legal.respond.raiseTo ? button(BET_LABEL[legal.respond.raiseTo], (e) => act({ t: 'respond', answer: 'raise' }, e.target), 'truco lvl' + legal.respond.raiseTo) : null)));
+    } else if (legal.eleven) {
+      this.decisionEl.classList.add('show');
+      const partner = h1.partnerCards && h1.partnerCards.length
+        ? h('div.partner-cards', h('div.pc-lbl', 'Cartas do seu parceiro:'), h('div.pc-row', h1.partnerCards.map((id) => h(isSmoothDeck(deckForSeat(view.seats[(view.you.viewSeat + 2) % 4])) ? 'img.smooth' : 'img', { src: cardDataURL(id, { size: 'lg', manilha: id[0] === h1.manilhaRank, deck: deckForSeat(view.seats[(view.you.viewSeat + 2) % 4]) }), alt: cardName(id, h1.manilhaRank), title: cardName(id, h1.manilhaRank) }))))
+        : null;
+      this.decisionEl.append(h('div.panel.decision-box.eleven',
+        h('div.dec-title', 'MÃO DE ONZE'),
+        h('div.dec-sub', 'Sua equipe tem 11 pontos. Jogar: a mão vale 3 (sem truco). Correr: os adversários ganham 1 ponto.'),
+        partner,
+        h('div.dec-btns',
+          button('JOGAR (vale 3)', (e) => act({ t: 'eleven', choice: 'play' }, e.target), 'gold'),
+          button('CORRER (+1 pra eles)', (e) => act({ t: 'eleven', choice: 'run' }, e.target), 'dark'))));
+    }
+  }
+
+  renderCenter(view) {
+    clear(this.centerEl);
+    this.centerEl.classList.remove('show');
+    const app = this.app;
+    const g = view.game;
+    if (view.status === 'waiting' || view.status === 'finished') {
+      this.centerEl.classList.add('show');
+      const canSit = view.status !== 'playing' && !view.locked;
+      const seatBox = (s) => h('div.seat-slot.team' + s.team + (view.you.seat === s.index ? '.me' : ''),
+        h('div.slot-team', s.team === 0 ? 'Equipe A' : 'Equipe B'),
+        s.kind === 'empty' ? h('div.slot-empty', '🪑') : h('img.slot-portrait', { src: portraitURL(s.kind === 'bot' ? s.botId : s.avatar), alt: '' }),
+        h('div.slot-name', s.kind === 'empty' ? 'Lugar vago' : this.seatName(view, s.index)),
+        s.kind === 'bot' ? h('div.slot-tag', `Bot • ${difficultyLabel(s.difficulty)}`) : null,
+        s.kind === 'empty' && canSit && view.you.role !== 'master' ? button('Sentar aqui', async () => {
+          const r = view.you.seat === null || view.you.seat === undefined
+            ? await app.net.request({ t: 'join', tableId: view.id, seat: s.index })
+            : await app.net.request({ t: 'sit', seat: s.index });
+          if (!r.ok) { toast(r.error, 'error'); app.sfx('error'); }
+        }, 'small gold') : null);
+      const last = view.results && view.results.length ? view.results[view.results.length - 1] : null;
+      let info;
+      if (view.status === 'finished') {
+        const winners = g && g.winnerTeam !== null && g.winnerTeam !== undefined ? this.teamNames(view, g.winnerTeam) : null;
+        info = h('div.center-info',
+          winners ? h('div.big-result', `🏆 Vitória de ${winners}`) : h('div.big-result', 'Partida encerrada'),
+          g ? h('div', `Placar final: ${g.score[0]} × ${g.score[1]}`) : null,
+          h('div.small', view.autoStart ? 'Uma nova partida começa em instantes se todos continuarem sentados.' : 'Aguardando o Mestre iniciar uma nova partida.'));
+      } else {
+        info = h('div.center-info',
+          h('div', this.countdownUntil > Date.now() ? 'Embaralhando as cartas...' : view.seats.some((s) => s.kind === 'empty') ? 'Esperando aventureiros ocuparem os lugares.' : view.autoStart ? 'Todos sentados! A partida vai começar.' : 'Todos sentados. O Mestre iniciará a partida.'),
+          h('div.small', view.mode === '2v2' ? 'Parceiros sentam frente a frente (assentos alternados).' : 'Duelo de um contra um.'),
+          last ? h('div.small', `Última partida: ${last.teams[last.winnerTeam].join(' & ')} venceram (${last.score[0]} × ${last.score[1]}).`) : null);
+      }
+      this.centerEl.append(h('div.panel.waiting-box',
+        h('div.panel-title', view.name, h('span.badge.mode', view.mode)),
+        h('div.slots.m' + view.n, view.seats.map(seatBox)),
+        info,
+        h('div.small.rules-name', view.rulesName),
+        h('div.row-end', button('◀ Voltar ao lobby', () => this.leave(true), 'small'))));
+    } else if (view.status === 'paused') {
+      this.centerEl.classList.add('show', 'paused');
+      this.centerEl.append(h('div.panel.paused-box', h('div.big-result', '⏸ Partida pausada'), h('div', view.pauseReason || '')));
+    }
+    if (view.you.role === 'spectator' && view.status === 'playing') {
+      this.centerEl.append(h('div.spectator-tag', '👁 Você está assistindo'));
+      this.centerEl.classList.add('spectating');
+    }
+  }
+
+  renderPlates(view) {
+    clear(this.platesEl);
+    this.plates = {};
+    const g = view.game;
+    const h1 = g && g.hand;
+    for (const s of view.seats) {
+      if (s.index === view.you.viewSeat || s.kind === 'empty') continue;
+      const tags = [];
+      if (s.kind === 'bot') tags.push(s.controller === 'master' ? 'Mestre' : `Bot ${difficultyLabel(s.difficulty)}`);
+      if (s.kind === 'human' && !s.online) tags.push('desconectado');
+      if (s.kind === 'human' && s.autopilot) tags.push('IA no lugar');
+      if (h1 && view.status !== 'waiting' && h1.dealer === s.index) tags.push('pé');
+      if (h1 && view.status !== 'waiting' && h1.mao === s.index) tags.push('mão');
+      const el = h('div.plate.team' + s.team + (s.kind === 'human' && !s.online ? '.offline' : ''),
+        h('div.plate-name', s.name),
+        tags.length ? h('div.plate-tags', tags.join(' • ')) : null,
+        h('div.plate-timer', h('i')));
+      this.platesEl.append(el);
+      this.plates[s.index] = el;
+    }
+    // minha plaquinha (canto inferior)
+    if (view.you.viewSeat !== null && view.you.viewSeat !== undefined) {
+      const s = view.seats[view.you.viewSeat];
+      const tags = [];
+      if (h1 && view.status !== 'waiting' && h1.dealer === s.index) tags.push('pé');
+      if (h1 && view.status !== 'waiting' && h1.mao === s.index) tags.push('mão');
+      if (view.you.autopilot) tags.push('IA jogando por você');
+      this.platesEl.append(h('div.plate.me.team' + s.team, h('div.plate-name', view.you.role === 'master-bot' ? `Mestre como ${s.name}` : 'Você'), tags.length ? h('div.plate-tags', tags.join(' • ')) : null));
+    }
+  }
+
+  renderMaster(view) {
+    clear(this.masterEl);
+    const app = this.app;
+    if (!app.isMaster) { this.masterEl.classList.add('hidden'); return; }
+    this.masterEl.classList.remove('hidden');
+    const adm = (op, extra = {}) => async () => {
+      const r = await app.net.request({ t: 'admin', op, tableId: view.id, ...extra });
+      if (!r.ok) { toast(r.error, 'error'); app.sfx('error'); }
+    };
+    const ctrl = view.you.controlledSeat;
+    const bots = view.seats.filter((s) => s.kind === 'bot');
+    const sel = h('select.select', { 'aria-label': 'Assumir bot' }, h('option', { value: '' }, 'Assumir bot...'), bots.map((b) => h('option', { value: b.index }, `${b.name} (assento ${b.index + 1})`)));
+    sel.onchange = () => { if (sel.value !== '') adm('takeControl', { seat: +sel.value })(); };
+    add(this.masterEl,
+      h('span.mb-title', '⚜ Mestre'),
+      ctrl !== null && ctrl !== undefined
+        ? [h('span.mb-info', `Controlando ${view.seats[ctrl].name}`), button('Devolver à IA', adm('releaseControl', { seat: ctrl }), 'small gold'), button('Só assistir', adm('watch'), 'small')]
+        : bots.length ? sel : null,
+      view.status === 'playing' ? button('Pausar', adm('pause'), 'small') : null,
+      view.status === 'paused' ? button('Retomar', adm('resume'), 'small gold') : null,
+      view.status === 'waiting' || view.status === 'finished' ? button('Iniciar', adm('start'), 'small gold') : null,
+      button('Painel', () => app.openAdmin(), 'small'));
+  }
+
+  // ----------------------------------------------------------------- eventos
+  onEvents(events) {
+    const view = this.view;
+    for (const ev of events) {
+      if (ev.type === 'say') this.bubble(ev.seat, ev.text, 'bot');
+      else if (ev.type === 'countdown') { this.countdownUntil = Date.now() + ev.ms; }
+      else if (ev.type === 'timeout' && view) toast(`O tempo acabou para ${this.seatName(view, ev.seat)} — a taverna jogou no lugar.`, 'warn');
+      else if (ev.type === 'control' && view) toast(ev.controller === 'master' ? `O Mestre assumiu ${this.seatName(view, ev.seat)}.` : `${this.seatName(view, ev.seat)} voltou a jogar sozinho.`);
+      else if (ev.type === 'paused') toast('Partida pausada pelo Mestre.', 'warn');
+      else if (ev.type === 'resumed') toast('A partida foi retomada!', 'success');
+      else if (ev.type === 'deal') { this.covered = false; this.selected = null; }
+      else if (ev.type === 'bet') {
+        // deixa o "TRUCO!" aparecer antes de abrir a resposta
+        this.decisionHoldUntil = Date.now() + 1100;
+        clearTimeout(this.decisionTimer);
+        this.decisionTimer = setTimeout(() => { if (this.view) this.renderDecision(this.view); }, 1150);
+      }
+    }
+  }
+
+  bubble(seat, text, kind = 'chat') {
+    const el = h('div.bubble.' + kind, text);
+    this.bubblesEl.append(el);
+    const b = { seat, el, until: Date.now() + Math.min(6000, 2600 + text.length * 45) };
+    // um balão por assento
+    for (const o of this.bubbles.filter((x) => x.seat === seat)) o.el.remove();
+    this.bubbles = this.bubbles.filter((x) => x.seat !== seat);
+    this.bubbles.push(b);
+    if (kind === 'bot') this.app.sfx('say');
+  }
+
+  tick() {
+    this.raf = requestAnimationFrame(() => this.tick());
+    if (!this.root || !this.view) return;
+    const anchors = this.app.scene.anchors();
+    const now = Date.now();
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const toR = (r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    const fixed = [this.scoreEl, this.root.querySelector('.hud-right'), this.statusEl]
+      .filter((el) => el && el.offsetParent !== null && el.textContent !== '' || el === this.scoreEl)
+      .map((el) => toR(el.getBoundingClientRect()));
+    const placed = [];
+    const hit = (r) => [...fixed, ...placed].find((o) => r.top < o.bottom && r.bottom > o.top && r.left < o.right && r.right > o.left);
+    const entries = Object.entries(this.plates || {}).map(([seat, el]) => ({ seat, el, a: anchors[seat] }))
+      .sort((p, q) => (p.a ? p.a.headX : 0) - (q.a ? q.a.headX : 0));
+    for (const { el, a } of entries) {
+      if (!a) { el.style.display = 'none'; continue; }
+      el.style.display = '';
+      const w = el.offsetWidth || 100, ph = el.offsetHeight || 40;
+      let r = { left: Math.max(4, Math.min(vw - w - 4, a.headX - w / 2)), top: a.headTop - 8 - ph };
+      r.right = r.left + w; r.bottom = r.top + ph;
+      for (let k = 0; k < 6; k++) {
+        const o = hit(r);
+        if (!o) break;
+        const cands = [o.right + 6, o.left - w - 6].filter((x) => x >= 4 && x + w <= vw - 4)
+          .map((x) => ({ left: x, right: x + w, top: r.top, bottom: r.bottom }))
+          .filter((c) => !hit(c) && Math.abs(c.left + w / 2 - a.headX) < w * 1.2);
+        if (cands.length) { r = cands[0]; break; }
+        r = { left: r.left, right: r.right, top: o.bottom + 4, bottom: o.bottom + 4 + ph };
+        if (r.bottom > vh * 0.6) break;
+      }
+      placed.push(r);
+      el.style.transform = `translate(${Math.round(r.left)}px, ${Math.round(r.top)}px)`;
+    }
+    for (let i = this.bubbles.length - 1; i >= 0; i--) {
+      const b = this.bubbles[i];
+      if (now > b.until) { b.el.classList.add('out'); setTimeout(() => b.el.remove(), 300); this.bubbles.splice(i, 1); continue; }
+      const a = anchors[b.seat];
+      if (!a) {
+        if (b.seat === this.view.you.viewSeat) { b.el.className = b.el.className.replace(/ ?side-\w+/g, '') + ' side-up'; b.el.style.transform = `translate(${Math.round(vw / 2 - b.el.offsetWidth / 2)}px, ${Math.round(window.innerHeight * 0.6)}px) translate(0, -100%)`; }
+        else b.el.style.display = 'none';
+        continue;
+      }
+      b.el.style.display = '';
+      const bw = b.el.offsetWidth || 200, bh = b.el.offsetHeight || 40;
+      const leftSide = a.rel === 'right';
+      let x = leftSide ? a.headX - a.headW * 0.75 - bw : a.headX + a.headW * 0.75;
+      let side = leftSide ? 'side-right' : 'side-left';
+      if (x < 4) { x = 4; }
+      if (x + bw > vw - 4) { x = vw - 4 - bw; }
+      const y = Math.max(8, Math.min(window.innerHeight - bh - 8, a.headY - bh * 0.75));
+      if (!b.el.classList.contains(side)) { b.el.classList.remove('side-left', 'side-right', 'side-up'); b.el.classList.add(side); }
+      b.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    }
+    // cronômetro
+    const v = this.view;
+    const fill = this.timerEl.firstChild;
+    if (v.deadline && v.status === 'playing') {
+      const left = v.deadline - this.app.net.serverNow();
+      const total = v.turnTime * 1000;
+      const k = Math.max(0, Math.min(1, left / total));
+      this.timerEl.classList.add('show');
+      fill.style.width = (k * 100).toFixed(1) + '%';
+      fill.classList.toggle('low', left < 6000);
+      const mine = v.you.canAct && v.game && v.game.legal && (v.game.legal.play || v.game.legal.respond || v.game.legal.eleven);
+      if (mine && left < 5500 && left > 0 && now - this.lastTick > 1000) { this.lastTick = now; this.app.sfx('tick'); }
+      for (const seat of (v.actors && v.actors.seats) || []) {
+        const p = this.plates && this.plates[seat];
+        if (p) { p.classList.add('acting'); p.querySelector('.plate-timer i').style.width = (k * 100).toFixed(1) + '%'; }
+      }
+    } else this.timerEl.classList.remove('show');
+    if (v.status === 'waiting' && this.countdownUntil > now) this.statusEl.textContent = this.statusText(v);
+  }
+
+  // -------------------------------------------------------------------- chat
+  buildChat() {
+    const app = this.app;
+    this.chatList = h('div.chat-list', { role: 'log', 'aria-live': 'polite' });
+    const input = h('input.input.chat-input', { maxLength: 180, placeholder: 'Diga algo à mesa...', 'aria-label': 'Mensagem' });
+    const send = async () => {
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      const r = await app.net.request({ t: 'chat', text });
+      if (!r.ok) { toast(r.error, 'error'); app.sfx('error'); input.value = text; }
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); e.stopPropagation(); });
+    const quick = Object.entries((app.catalog && app.catalog.quick) || {}).map(([k, label]) =>
+      h('button.quick', { onclick: async () => { const r = await app.net.request({ t: 'quick', key: k }); if (!r.ok) toast(r.error, 'error'); } }, label));
+    return h('div.panel.chat-panel',
+      h('div.chat-head', h('span', 'Conversa da mesa'), h('button.icon-btn.close', { 'aria-label': 'Fechar conversa', onclick: () => this.toggleChat(false) }, '✕')),
+      this.chatList,
+      h('div.quick-row', quick),
+      h('div.chat-form', input, button('Enviar', send, 'small gold')),
+      h('div.muted-note', 'O Mestre silenciou você nesta mesa.'));
+  }
+
+  toggleChat(force) {
+    this.chatOpen = force !== undefined ? force : !this.chatOpen;
+    this.chatEl.classList.toggle('open', this.chatOpen);
+    if (this.chatOpen) { this.unread = 0; this.chatBadge.textContent = ''; this.chatList.scrollTop = this.chatList.scrollHeight; }
+  }
+
+  chatLine(m) {
+    const app = this.app;
+    const mod = app.isMaster && m.kind !== 'system' ? h('span.mod',
+      h('button.mini', { title: 'Apagar mensagem', onclick: () => app.net.request({ t: 'admin', op: 'deleteMessage', tableId: this.view.id, messageId: m.id }) }, '🗑'),
+      m.from && m.from !== app.playerId ? h('button.mini', { title: 'Silenciar jogador', onclick: async () => { const r = await app.net.request({ t: 'admin', op: 'mute', tableId: this.view.id, playerId: m.from, muted: true }); toast(r.ok ? `${m.name} foi silenciado.` : r.error); } }, '🔇') : null) : null;
+    return h('div.chat-line.' + m.kind, { 'data-id': m.id }, h('span.who', m.name + ':'), ' ', h('span.txt', m.text), mod);
+  }
+
+  onChat(m) {
+    if (!this.root) return;
+    this.chatList.append(this.chatLine(m));
+    while (this.chatList.children.length > 80) this.chatList.firstChild.remove();
+    this.chatList.scrollTop = this.chatList.scrollHeight;
+    if (m.seat !== null && m.seat !== undefined) this.bubble(m.seat, m.text, m.kind === 'quick' ? 'quick' : 'chat');
+    if (!this.chatOpen && m.from !== this.app.playerId) {
+      this.unread += 1;
+      this.chatBadge.textContent = String(Math.min(99, this.unread));
+      this.app.sfx('pop');
+    }
+  }
+
+  onChatHistory(list) {
+    if (!this.root) return;
+    clear(this.chatList);
+    for (const m of list) this.chatList.append(this.chatLine(m));
+    this.chatList.scrollTop = this.chatList.scrollHeight;
+  }
+
+  onChatDelete(id) {
+    const el = this.chatList && this.chatList.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (el) el.remove();
+  }
+
+  leave(skipConfirm = false) {
+    const app = this.app;
+    const v = this.view;
+    const doLeave = async () => {
+      await app.net.request({ t: 'leave' });
+      app.go('lobby');
+    };
+    if (!skipConfirm && v && v.you.seat !== null && v.you.seat !== undefined && (v.status === 'playing' || v.status === 'paused')) {
+      const m = modal({
+        title: 'Sair da mesa?',
+        body: h('p', 'Seu lugar fica guardado e a IA joga por você até você voltar.'),
+        actions: [button('Ficar', () => m.close()), button('Sair', () => { m.close(); doLeave(); }, 'gold')],
+      });
+      return;
+    }
+    doLeave();
+  }
+}
+
+export function difficultyLabel(d) {
+  return { easy: 'Fácil', normal: 'Normal', hard: 'Difícil' }[d] || d || '';
+}
+
+export { SUIT_GLYPH, nextRank, CHARACTERS };
