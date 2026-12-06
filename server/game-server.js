@@ -12,6 +12,7 @@ const { MasterAuth, randomToken, sha256 } = require('./auth');
 const { SpamGuard, QUICK_MESSAGES, sanitizeText, sanitizeName, makeMessage } = require('./chat');
 const { BOTS, DIFFICULTIES } = require('./ai/personalities');
 const { listVariants } = require('./truco/rules');
+const AB = require('./truco/abilities');
 const { Store } = require('./persistence');
 
 const PLAYER_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -195,6 +196,7 @@ class GameServer {
       case 'bet': return this.onGame(conn, msg, { type: 'bet' });
       case 'respond': return this.onGame(conn, msg, { type: 'respond', answer: String(msg.answer) });
       case 'eleven': return this.onGame(conn, msg, { type: 'eleven', choice: String(msg.choice) });
+      case 'ability': return this.onAbility(conn, msg);
       case 'chat': return this.onChat(conn, msg.text);
       case 'quick': return this.onChat(conn, QUICK_MESSAGES[msg.key], true);
       case 'masterLogin': return this.onMasterLogin(conn, msg);
@@ -250,10 +252,11 @@ class GameServer {
   catalog() {
     return {
       avatars: AVATARS,
-      bots: BOT_IDS.map((id) => ({ id, name: BOTS[id].name, title: BOTS[id].title })),
+      bots: BOT_IDS.map((id) => ({ id, name: BOTS[id].name, title: BOTS[id].title, ability: BOTS[id].ability || null })),
       difficulties: Object.values(DIFFICULTIES).map((d) => ({ id: d.id, label: d.label })),
       variants: listVariants(),
       quick: QUICK_MESSAGES,
+      abilities: AB.list(),
     };
   }
 
@@ -336,6 +339,22 @@ class GameServer {
     if (Number.isInteger(msg.seat) && msg.seat !== seat) return { ok: false, error: 'Você não controla esse assento.' };
     if (!t.canActFor(seat, p, conn.isMaster)) return { ok: false, error: 'Você não controla esse assento agora.' };
     return t.act(seat, action);
+  }
+
+  /** Habilidade especial: só o dono do assento (humano) pode usar. */
+  onAbility(conn, msg) {
+    const p = conn.player;
+    const t = p.tableId && this.tables.get(p.tableId);
+    if (!t) return { ok: false, error: 'Você não está em uma mesa.' };
+    let seat = t.seatOf(p.id);
+    if (seat < 0 && conn.isMaster) seat = t.controlledSeatOf(p.id);
+    if (seat < 0) return { ok: false, error: 'Só jogadores sentados usam habilidades.' };
+    if (!t.canActFor(seat, p, conn.isMaster)) return { ok: false, error: 'Você não controla esse assento agora.' };
+    return t.useAbility(seat, {
+      target: Number.isInteger(msg.target) ? msg.target : null,
+      cardId: typeof msg.cardId === 'string' ? msg.cardId.slice(0, 4) : null,
+      index: Number.isInteger(msg.index) ? msg.index : null,
+    });
   }
 
   onChat(conn, rawText, quick = false) {

@@ -1,7 +1,8 @@
-"""Gera os sprites do jogo a partir das 7 artes originais (fundo branco).
+"""Gera os sprites do jogo a partir das artes originais (fundo branco).
 
 Uso: python3 scripts/prepare_sprites.py <pasta_com_imagens_originais>
-As imagens devem se chamar 1.png ... 7.png na ordem dos personagens.
+As imagens devem se chamar 1.png ... 10.png na ordem de ORDER (as que
+faltarem são puladas, então dá para refazer só um personagem).
 Gera em public/assets/characters/: <id>_full.png, <id>_seated.png, <id>_portrait.png
 """
 import sys, os, json
@@ -9,15 +10,21 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-ORDER = ["brena", "oren", "leni", "elfo", "guerreiro", "lupina", "cartomante"]
+ORDER = ["brena", "tovin", "oren", "elfo", "guerreiro", "lupina", "cartomante",
+         "leni", "dalia", "dara"]
 # fração da altura (após recorte) onde fica a linha da cintura / corte do meio-corpo
-SEATED_CUT = {"brena": 0.47, "oren": 0.50, "leni": 0.48, "elfo": 0.44,
-              "guerreiro": 0.47, "lupina": 0.43, "cartomante": 0.44}
+SEATED_CUT = {"brena": 0.47, "tovin": 0.50, "oren": 0.48, "elfo": 0.44,
+              "guerreiro": 0.47, "lupina": 0.43, "cartomante": 0.44,
+              "leni": 0.80, "dalia": 0.88, "dara": 0.45}
 # caixa do retrato (x0,y0,x1,y1) em frações do sprite recortado
-PORTRAIT = {"brena": (0.30, 0.0, 0.80, 0.27), "oren": (0.33, 0.0, 0.70, 0.22),
-            "leni": (0.22, 0.0, 0.78, 0.22), "elfo": (0.38, 0.0, 0.82, 0.21),
+PORTRAIT = {"brena": (0.30, 0.0, 0.80, 0.27), "tovin": (0.33, 0.0, 0.70, 0.22),
+            "oren": (0.22, 0.0, 0.78, 0.22), "elfo": (0.38, 0.0, 0.82, 0.21),
             "guerreiro": (0.30, 0.0, 0.75, 0.23), "lupina": (0.30, 0.0, 0.72, 0.21),
-            "cartomante": (0.33, 0.0, 0.72, 0.21)}
+            "cartomante": (0.33, 0.0, 0.72, 0.21),
+            "leni": (0.30, 0.0, 0.85, 0.42), "dalia": (0.30, 0.0, 0.82, 0.44),
+            "dara": (0.28, 0.0, 0.62, 0.17)}
+# só a maior figura (remove objetos soltos, como a lanterna e os livros da Leni)
+MAIN_ONLY = {"leni"}
 
 NO_HOLES = {"guerreiro"}  # brilhos brancos da armadura não são fundo
 
@@ -53,12 +60,28 @@ def remove_bg(im, holes=True):
     out = Image.fromarray(rgba, "RGBA")
     return out.crop(out.getbbox())
 
+def main_figure(im):
+    """Mantém só o maior bloco opaco (a pessoa) e o que encosta nele."""
+    a = np.asarray(im).copy()
+    solid = a[:, :, 3] > 40
+    lab, n = ndimage.label(solid)
+    if n <= 1:
+        return im
+    sizes = ndimage.sum(solid, lab, range(1, n + 1))
+    keep = int(np.argmax(sizes)) + 1
+    mask = ndimage.binary_dilation(lab == keep, iterations=2)
+    a[~mask, 3] = 0
+    return Image.fromarray(a, "RGBA")
+
 def main(src):
     dst = os.path.join(os.path.dirname(__file__), "..", "public", "assets", "characters")
     os.makedirs(dst, exist_ok=True)
     meta = {}
     for i, cid in enumerate(ORDER, start=1):
-        im = Image.open(os.path.join(src, f"{i}.png"))
+        path = os.path.join(src, f"{i}.png")
+        if not os.path.exists(path):
+            continue
+        im = Image.open(path)
         spr = remove_bg(im, holes=cid not in NO_HOLES)
         w, h = spr.size
         # corpo inteiro (seleção / tela inicial)
@@ -68,6 +91,8 @@ def main(src):
         # meio corpo (sentado à mesa)
         cut = int(h * SEATED_CUT[cid])
         seated = spr.crop((0, 0, w, cut))
+        if cid in MAIN_ONLY:
+            seated = main_figure(seated)
         seated = seated.crop(seated.getbbox())
         sh = 400
         sw = round(seated.width * sh / seated.height)

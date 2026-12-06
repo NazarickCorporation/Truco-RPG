@@ -1,0 +1,259 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const E = require('../server/truco/engine');
+const C = require('../server/truco/cards');
+const AB = require('../server/truco/abilities');
+const AI = require('../server/ai/bot');
+const { forcedHand, play } = require('./helpers');
+
+const rng = C.seededRng(11);
+
+test('catálogo: uma habilidade por personagem com recarga definida', () => {
+  assert.equal(AB.abilityForAvatar('elfo').id, 'clarividencia');
+  assert.equal(AB.abilityForAvatar('guerreiro').id, 'reflexao');
+  assert.equal(AB.abilityForAvatar('lupina').id, 'pancada');
+  assert.equal(AB.abilityForAvatar('cartomante').id, 'manga');
+  assert.equal(AB.abilityForAvatar('brena'), null);
+  for (const a of AB.list()) assert.ok(a.cooldown >= 3 && a.cooldown <= 5, a.id);
+});
+
+test('Clarividência: só quem usou vê as cartas do alvo, que seguem atualizadas', () => {
+  const m = forcedHand({ cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
+  const r = AB.useAbility(m, 0, 'clarividencia', {}, rng);
+  assert.ok(r.ok, r.error);
+  assert.deepEqual(r.events, [{ type: 'ability', ability: 'clarividencia', seat: 0, target: 1, handNo: m.handNo }]);
+  let v0 = E.getView(m, 0);
+  assert.deepEqual(v0.hand.vision, { seat: 1, cards: ['2o', 'Qe', '7c'] });
+  // o alvo e os espectadores não recebem nada além do aviso público
+  assert.equal(E.getView(m, 1).hand.vision, null);
+  assert.equal(E.getView(m, null).hand.vision, null);
+  assert.deepEqual(E.getView(m, null).hand.watching, [{ by: 0, target: 1 }]);
+  play(m, 0, '6o');
+  play(m, 1, 'Qe');
+  v0 = E.getView(m, 0);
+  assert.deepEqual(v0.hand.vision.cards, ['2o', '7c']);
+  // recarga: 3 mãos
+  assert.equal(AB.readyIn(m, 0), 3);
+  assert.match(AB.useAbility(m, 0, 'clarividencia', {}, rng).error || '', /recarrega|vez|vendo/);
+});
+
+test('Clarividência em dupla exige escolher UM adversário', () => {
+  const m = forcedHand({ mode: '2v2', cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c'], ['4e', '5e', '6e'], ['Ap', 'Jo', 'Ko']], vira: '4o', mao: 0 });
+  let r = AB.useAbility(m, 0, 'clarividencia', {}, rng);
+  assert.equal(r.ok, false);
+  r = AB.useAbility(m, 0, 'clarividencia', { target: 2 }, rng);
+  assert.equal(r.ok, false, 'parceiro não é alvo');
+  r = AB.useAbility(m, 0, 'clarividencia', { target: 3 }, rng);
+  assert.ok(r.ok, r.error);
+  const v = E.getView(m, 0);
+  assert.deepEqual(v.hand.vision, { seat: 3, cards: ['Ap', 'Jo', 'Ko'] });
+  // o parceiro (assento 2) não ganha visão
+  assert.equal(E.getView(m, 2).hand.vision, null);
+  const json = JSON.stringify(v);
+  for (const c of ['2o', 'Qe', '7c']) assert.ok(!json.includes(`"${c}"`), `vazou carta do outro adversário: ${c}`);
+});
+
+test('habilidade só na própria vez, sem pedido pendente e fora da Mão de Ferro', () => {
+  const m = forcedHand({ cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
+  assert.match(AB.useAbility(m, 1, 'reflexao', {}, rng).error, /sua vez/);
+  E.askBet(m, 0);
+  assert.match(AB.useAbility(m, 0, 'reflexao', {}, rng).error, /Responda/);
+  const iron = forcedHand({ score: [11, 11], cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
+  assert.equal(iron.hand.special, 'iron');
+  assert.match(AB.useAbility(iron, 0, 'pancada', {}, rng).error, /Ferro/);
+});
+
+test('Reflexão: alvo joga às cegas na próxima jogada e depois volta a enxergar', () => {
+  const m = forcedHand({ cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
+  const r = AB.useAbility(m, 0, 'reflexao', {}, rng);
+  assert.ok(r.ok, r.error);
+  assert.equal(r.events[0].target, 1);
+  const v1 = E.getView(m, 1);
+  assert.equal(v1.hand.blind, true);
+  assert.equal(v1.hand.myCards, null, 'ofuscado não vê as próprias cartas');
+  assert.deepEqual(E.getView(m, 0).hand.blinded, [1]);
+  play(m, 0, '6o');
+  // não pode escolher pelo id nem cobrir
+  assert.match(E.playCard(m, 1, { cardId: '2o' }).error, /ofuscado/);
+  assert.equal(E.legalActions(m, 1).cover, false);
+  const before = m.hand.cards[1].slice();
+  const ev = E.playCard(m, 1, { index: 1 });
+  assert.ok(ev.ok, ev.error);
+  assert.equal(ev.events[0].blind, true);
+  assert.equal(ev.events[0].card, before[1], 'a carta jogada é revelada normalmente');
+  assert.equal(E.getView(m, 1).hand.blind, false);
+  assert.equal(E.getView(m, 1).hand.myCards.length, 2);
+});
+
+test('Reflexão que sobra vale para a próxima mão', () => {
+  const m = forcedHand({ cards: [['3p'], ['2o']], vira: '4o', mao: 1 });
+  m.hand.tricks[0].plays = [];
+  // o alvo (1) já jogou a última carta? não: aqui ele joga depois — forçamos que a mão termine antes
+  play(m, 1, '2o');
+  assert.ok(AB.useAbility(m, 0, 'reflexao', {}, rng).ok === false, 'alvo sem cartas não pode ser ofuscado');
+  const m2 = forcedHand({ cards: [['3p', '4c'], ['2o', '5c']], vira: '4o', mao: 0 });
+  m2.hand.results = [0];
+  m2.hand.tricks = [{ leader: 0, plays: [{ seat: 0, card: 'Ac', covered: false }, { seat: 1, card: '5e', covered: false }], winnerTeam: 0, winnerSeat: 0 },
+    { leader: 0, plays: [], winnerTeam: null, winnerSeat: null }];
+  assert.ok(AB.useAbility(m2, 0, 'reflexao', {}, rng).ok);
+  play(m2, 0, '3p');
+  // o alvo continua ofuscado nesta vaza (ainda não jogou)
+  assert.equal(E.getView(m2, 1).hand.myCards, null);
+  const r = E.playCard(m2, 1, { index: 0 });
+  assert.ok(r.ok);
+  if (m2.phase === 'handOver') {
+    // a luz já passou porque ele jogou
+    E.startHand(m2, rng);
+    assert.equal(E.getView(m2, 1).hand.blind, false);
+  }
+  // agora um caso em que a mão acaba antes da jogada do alvo
+  const m3 = forcedHand({ cards: [['3p', '4c'], ['2o', '5c']], vira: '4o', mao: 0 });
+  assert.ok(AB.useAbility(m3, 0, 'reflexao', {}, rng).ok);
+  E.askBet(m3, 0);
+  E.respondBet(m3, 1, 'run');
+  assert.equal(m3.phase, 'handOver');
+  E.startHand(m3, rng);
+  const v = E.getView(m3, 1);
+  assert.equal(v.hand.blind, true, 'continua ofuscado na mão seguinte');
+  assert.equal(v.hand.myCards, null);
+});
+
+test('Pancada: embaralha todas as mãos mantendo quantidades e o conjunto de cartas', () => {
+  const cards = [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c'], ['4e', '5e', '6e'], ['Ap', 'Jo', 'Ko']];
+  const m = forcedHand({ mode: '2v2', cards, vira: '4o', mao: 0 });
+  play(m, 0, '6o');
+  m.hand.turn = 1;
+  const before = m.hand.cards.flat().sort();
+  const r = AB.useAbility(m, 1, 'pancada', {}, C.seededRng(5));
+  assert.ok(r.ok, r.error);
+  assert.deepEqual(m.hand.cards.map((c) => c.length), [2, 3, 3, 3]);
+  assert.deepEqual(m.hand.cards.flat().sort(), before);
+  assert.notDeepEqual(m.hand.cards, [['3p', 'Kc'], ['2o', 'Qe', '7c'], ['4e', '5e', '6e'], ['Ap', 'Jo', 'Ko']]);
+  // evento público não carrega cartas
+  assert.ok(!/"[2-7QJKA][oecp]"/.test(JSON.stringify(r.events)));
+  assert.equal(AB.readyIn(m, 1), 4);
+});
+
+test('Carta na Manga: carta nova sempre mais forte, vinda do monte', () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    const m = forcedHand({ cards: [['4p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
+    const mr = m.hand.manilhaRank;
+    const r = AB.useAbility(m, 0, 'manga', { cardId: 'Kc' }, C.seededRng(seed));
+    assert.ok(r.ok, r.error);
+    const { newCard, oldCard, index } = r.data;
+    assert.equal(oldCard, 'Kc');
+    assert.equal(m.hand.cards[0][index], newCard);
+    assert.ok(C.cardPower(newCard, mr) > C.cardPower('Kc', mr), `${newCard} não é melhor que Kc`);
+    assert.ok(![...m.hand.cards[1], '4o', '4p', '6o'].includes(newCard), 'carta já estava em jogo');
+    assert.equal(r.events[0].newCard, undefined, 'evento público não revela a carta');
+  }
+  // força sorteada: aparecem tanto cartas comuns quanto manilhas
+  const seen = new Set();
+  for (let seed = 1; seed <= 200; seed++) {
+    const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
+    seen.add(C.cardPower(AB.useAbility(m, 0, 'manga', { cardId: '4c' }, C.seededRng(seed)).data.newCard, m.hand.manilhaRank));
+  }
+  assert.ok(seen.size >= 8, `pouca variedade de força: ${[...seen]}`);
+  // o Zap não tem como melhorar
+  const z = forcedHand({ cards: [['5p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
+  assert.match(AB.useAbility(z, 0, 'manga', { cardId: '5p' }, rng).error, /mais forte/);
+  assert.equal(AB.readyIn(z, 0), 0, 'falha não consome a recarga');
+});
+
+test('recarga conta em mãos e a habilidade volta a ficar pronta', () => {
+  const m = E.createMatch({ mode: '1v1' });
+  E.startHand(m, C.seededRng(3));
+  m.hand.turn = 0;
+  assert.ok(AB.useAbility(m, 0, 'pancada', {}, rng).ok);
+  for (let k = AB.ABILITIES.pancada.cooldown; k >= 1; k--) {
+    assert.equal(AB.readyIn(m, 0), k);
+    assert.equal(AB.status(m, 0, 'pancada').usable, false);
+    m.phase = 'handOver';
+    E.startHand(m, C.seededRng(k));
+    m.hand.turn = 0;
+  }
+  assert.equal(AB.readyIn(m, 0), 0);
+  assert.equal(AB.status(m, 0, 'pancada').usable, true);
+});
+
+test('bot ofuscado joga uma carta válida sem conhecê-la', () => {
+  const m = forcedHand({ cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
+  assert.ok(AB.useAbility(m, 0, 'reflexao', {}, rng).ok);
+  play(m, 0, '6o');
+  m.hand.betsAllowed = false; // força a decisão de jogada
+  const view = E.getView(m, 1);
+  const d = AI.decide(view, { botId: 'leni', difficulty: 'hard', memory: { opp: {} } });
+  assert.equal(d.type, 'play');
+  assert.equal(d.cardId, undefined);
+  assert.ok(E.playCard(m, 1, d).ok);
+});
+
+test('ofuscado também perde a Clarividência enquanto durar o clarão', () => {
+  const m = forcedHand({ cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
+  assert.ok(AB.useAbility(m, 0, 'clarividencia', {}, rng).ok);
+  play(m, 0, '6o');
+  assert.ok(AB.useAbility(m, 1, 'reflexao', {}, rng).ok);
+  assert.equal(E.getView(m, 0).hand.vision, null);
+  assert.equal(E.getView(m, 0).hand.myCards, null);
+  play(m, 1, 'Qe');
+  // seat 0 ganhou a vaza? joga às cegas e depois volta a ver tudo
+  const turn = m.hand.turn;
+  if (turn === 0) {
+    assert.ok(E.playCard(m, 0, { index: 0 }).ok);
+    assert.notEqual(E.getView(m, 0).hand.vision, null);
+  }
+});
+
+// ------------------------------------------------------------- Substituição
+test('Substituição: pior carta da Dália pela melhor do adversário, sem vazar cartas', () => {
+  const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 0 });
+  // vira 4 → manilha 5; pior da Dália: 4c (0); melhor do alvo: 3p (9)
+  assert.equal(AB.abilityForBot('dalia').id, 'substituicao');
+  assert.equal(AB.abilityForBot('brena'), null);
+  const r = AB.useAbility(m, 0, 'substituicao', {}, rng);
+  assert.ok(r.ok, r.error);
+  assert.deepEqual(m.hand.cards[0].slice().sort(), ['3p', '6o', 'Kc']);
+  assert.deepEqual(m.hand.cards[1].slice().sort(), ['4c', '7c', 'Qe']);
+  assert.equal(r.data.gave, '4c');
+  assert.equal(r.data.got, '3p');
+  assert.deepEqual(r.events, [{ type: 'ability', ability: 'substituicao', seat: 0, target: 1, swapped: true, handNo: m.handNo }]);
+  assert.equal(AB.readyIn(m, 0), AB.ABILITIES.substituicao.cooldown);
+});
+
+test('Substituição: se o adversário não tem nada melhor, nada muda e a recarga é gasta', () => {
+  const m = forcedHand({ cards: [['3p', '2c', 'Ac'], ['4c', '6e', '7c']], vira: '4o', mao: 0 });
+  const before = JSON.stringify(m.hand.cards);
+  const r = AB.useAbility(m, 0, 'substituicao', {}, rng);
+  assert.ok(r.ok);
+  assert.equal(r.events[0].swapped, false);
+  assert.equal(JSON.stringify(m.hand.cards), before);
+  assert.ok(AB.readyIn(m, 0) > 0);
+});
+
+test('Substituição em dupla: exige escolher um adversário e nunca o parceiro', () => {
+  const m = forcedHand({ mode: '2v2', cards: [['4c', 'Kc', '6o'], ['2o', 'Qe', '7c'], ['5e', '5c', '5o'], ['Ap', 'Jo', 'Ko']], vira: '4o', mao: 0 });
+  assert.equal(AB.useAbility(m, 0, 'substituicao', {}, rng).ok, false);
+  assert.equal(AB.useAbility(m, 0, 'substituicao', { target: 2 }, rng).ok, false);
+  const r = AB.useAbility(m, 0, 'substituicao', { target: 3 }, rng);
+  assert.ok(r.ok, r.error);
+  assert.ok(m.hand.cards[0].includes('Ap'));
+  assert.ok(m.hand.cards[3].includes('4c'));
+  assert.deepEqual(m.hand.cards[2], ['5e', '5c', '5o'], 'parceiro intocado');
+});
+
+test('IA da Dália: decide só com a própria visão e escolhe um alvo válido', () => {
+  const m = forcedHand({ mode: '2v2', cards: [['4c', 'Kc', '6o'], ['2o', 'Qe', '7c'], ['5e', '6c', '7o'], ['Ap', 'Jo', 'Ko']], vira: '4o', mao: 0 });
+  const view = E.getView(m, 0);
+  const json = JSON.stringify(view);
+  for (const c of ['2o', 'Qe', '7c', 'Ap', 'Jo', 'Ko']) assert.ok(!json.includes(`"${c}"`), 'a visão do bot não traz cartas alheias');
+  const st = AB.status(m, 0, 'substituicao');
+  assert.deepEqual(st.targets.sort(), [1, 3]);
+  const d = AI.decideAbility(view, { botId: 'dalia', difficulty: 'hard' }, st);
+  assert.ok(d && st.targets.includes(d.target), 'com um 4 na mão, a difícil usa');
+  // mão forte: a difícil guarda a habilidade
+  const strong = forcedHand({ cards: [['5p', '5c', '3o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
+  assert.equal(AI.decideAbility(E.getView(strong, 0), { botId: 'dalia', difficulty: 'hard' }, AB.status(strong, 0, 'substituicao')), null);
+  // fora da vez ou em recarga: nunca
+  assert.equal(AI.decideAbility(E.getView(m, 0), { difficulty: 'hard' }, { ...st, usable: false }), null);
+});

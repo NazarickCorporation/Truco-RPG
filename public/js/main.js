@@ -137,6 +137,13 @@ function eventSounds(events) {
       case 'handEnd': if (ev.winnerTeam === myTeam) app.sfx('coin', { n: Math.min(6, ev.points + 1) }); break;
       case 'matchEnd': if (myTeam === null || ev.winnerTeam === myTeam) { app.sfx('win'); app.sfx('cheer'); } else app.sfx('lose'); break;
       case 'timeout': app.sfx('error'); break;
+      case 'ability':
+        // a Pancada soa no impacto (gancho da cena); as outras, na hora
+        if (ev.ability === 'clarividencia') app.sfx('ab_clarividencia');
+        else if (ev.ability === 'reflexao') app.sfx('ab_reflexao');
+        else if (ev.ability === 'manga') app.sfx('ab_manga');
+        else if (ev.ability === 'substituicao') app.sfx(ev.swapped ? 'ab_substituicao' : 'ab_subst_fail');
+        break;
       default: break;
     }
   }
@@ -153,6 +160,8 @@ async function boot() {
   app.scene = new Scene(document.getElementById('scene'), {
     onImpact: (value) => { app.sfx('slam', { intensity: value >= 9 ? 1.4 : 1 }); app.sfx('truco', { level: { 3: 1, 6: 2, 9: 3, 12: 4 }[value] || 1 }); },
     onCardLand: () => app.sfx('place'),
+    onPancada: () => app.sfx('ab_pancada'),
+    onBlinded: () => app.sfx('ab_blinded'),
   });
   const s = settings.get();
   app.scene.reducedMotion = !!s.reducedMotion;

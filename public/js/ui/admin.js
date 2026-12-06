@@ -4,6 +4,8 @@ import { h, clear, modal, toast, button } from './dom.js';
 import { portraitURL } from '../characters.js';
 import { difficultyLabel } from './game.js';
 
+const ABILITY_NAMES = { clarividencia: 'Clarividência', reflexao: 'Reflexão', pancada: 'Pancada', manga: 'Carta na Manga', substituicao: 'Substituição' };
+
 const STATUS = { waiting: 'Aguardando', playing: 'Em jogo', paused: 'Pausada', finished: 'Finalizada' };
 const TURN_OPTIONS = [[0, 'Sem limite'], [15, '15 s'], [20, '20 s'], [30, '30 s'], [45, '45 s'], [60, '60 s'], [90, '90 s'], [120, '2 min']];
 
@@ -79,7 +81,7 @@ export class AdminPanel {
     const app = this.app;
     const op = (name, extra) => () => this.req(name, t.id, extra);
     const catalog = app.catalog || { bots: [], difficulties: [] };
-    const botOpts = catalog.bots.map((b) => [b.id, `${b.name} — ${b.title}`]);
+    const botOpts = catalog.bots.map((b) => [b.id, `${b.name} — ${b.title}${b.ability ? ` ✦ ${ABILITY_NAMES[b.ability] || b.ability}` : ''}`]);
     const diffOpts = catalog.difficulties.map((d) => [d.id, d.label]);
     const seatOpts = (except) => t.seats.filter((s) => s.index !== except).map((s) => [s.index, `assento ${s.index + 1}`]);
     const playing = t.status === 'playing' || t.status === 'paused';
@@ -87,7 +89,7 @@ export class AdminPanel {
     const seatRow = (s) => {
       const controls = [];
       if (s.kind === 'empty') {
-        const b = select(botOpts, 'leni', { 'aria-label': 'Bot' });
+        const b = select(botOpts, 'oren', { 'aria-label': 'Bot' });
         const d = select(diffOpts, 'normal', { 'aria-label': 'Dificuldade' });
         controls.push(b, d, button('+ Bot', () => this.req('addBot', t.id, { seat: s.index, botId: b.value, difficulty: d.value }), 'small gold'));
         if (t.spectatorList.length) {
@@ -148,6 +150,7 @@ export class AdminPanel {
       h('div.adm-cols',
         h('div', h('div.adm-sub', 'Registro da mesa'), h('ul.adm-log', t.log.slice().reverse().map((l) => h('li', h('time', new Date(l.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })), ' ', l.text)))),
         h('div', h('div.adm-sub', 'Mãos desta partida'), t.history.length ? h('ul.adm-log', t.history.slice().reverse().map((x) => h('li', `Mão ${x.handNo}: ${x.winnerTeam === 'none' ? 'empate' : `Equipe ${x.winnerTeam === 0 ? 'A' : 'B'} +${x.points}`}${x.reason === 'run' ? ' (correu)' : x.reason === 'elevenRun' ? ' (correu da mão de onze)' : ''} → ${x.score[0]}×${x.score[1]}`))) : h('div.small', '—'),
+          h('div.adm-sub', 'Habilidades usadas'), t.abilityLog && t.abilityLog.length ? h('ul.adm-log', t.abilityLog.slice().reverse().map((x) => h('li', `Mão ${x.handNo}: ${x.name} — ${ABILITY_NAMES[x.ability] || x.ability}${x.targetName ? ` em ${x.targetName}` : ''}`))) : h('div.small', '—'),
           h('div.adm-sub', 'Resultados'), t.results.length ? h('ul.adm-log', t.results.slice().reverse().map((r) => h('li', `${new Date(r.ts).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}: ${r.teams[r.winnerTeam].join(' & ')} venceram ${r.score[0]}×${r.score[1]}`))) : h('div.small', '—'))));
 
     return h('div.panel.adm-table',

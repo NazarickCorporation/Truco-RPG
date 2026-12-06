@@ -628,6 +628,149 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .form-bots { margin-top: 10px; }
 .form-bot-row { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; }
 
+
+/* ------------------------------------------------------------------ habilidades */
+.btn.ability {
+  position: relative;
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 12px 9px 8px;
+  background: #3a2a4a;
+  --ab: #e0a83a;
+  box-shadow: inset 0 -4px 0 rgba(0,0,0,0.35), inset 0 3px 0 rgba(255,255,255,0.18), 0 0 0 3px var(--ink), 0 6px 0 3px rgba(0,0,0,0.35);
+  text-align: left;
+}
+.btn.ability.ab-clarividencia { background: #1f4a2c; --ab: #7cff8a; }
+.btn.ability.ab-reflexao { background: #4a4a5a; --ab: #fff3a0; }
+.btn.ability.ab-pancada { background: #5a2414; --ab: #ff8a5a; }
+.btn.ability.ab-manga { background: #3e1f5a; --ab: #d79bff; }
+.btn.ability .ab-icon { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
+.ab-text { display: flex; flex-direction: column; gap: 3px; }
+.ab-name { line-height: 1; color: var(--parch); }
+.btn.ability.ready .ab-name { color: var(--ab); }
+.ab-pips { display: flex; gap: 3px; }
+.ab-pips i { width: 10px; height: 6px; background: rgba(0,0,0,0.55); box-shadow: 0 0 0 1px var(--ink); }
+.ab-pips i.on { background: var(--ab); }
+.ab-cd {
+  position: absolute; right: -10px; top: -12px;
+  min-width: 26px; padding: 0 5px 2px; text-align: center;
+  background: var(--ink); color: var(--parch); box-shadow: 0 0 0 2px #6b4226;
+}
+.btn.ability:disabled { filter: none; opacity: 0.8; }
+.btn.ability.cooling .ab-icon { opacity: 0.7; }
+.btn.ability.ready { animation: ability-ready 1.4s ease-in-out infinite; }
+@keyframes ability-ready {
+  50% { box-shadow: inset 0 -4px 0 rgba(0,0,0,0.35), inset 0 3px 0 rgba(255,255,255,0.18), 0 0 0 3px var(--ink), 0 0 0 5px var(--ab), 0 0 18px var(--ab); }
+}
+.btn.ability.on { background: #5a1a10; animation: none; }
+.btn.ability.on .ab-name { color: #ffd0b0; }
+
+/* escolha de alvo */
+.ability-choose .dec-title { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.ability-choose .ab-icon { width: 48px; height: 48px; image-rendering: pixelated; }
+.ability-choose.ab-clarividencia .dec-title { color: #9dff9a; }
+.ability-choose.ab-reflexao .dec-title { color: #fff3a0; }
+.target-row { display: flex; justify-content: center; gap: 14px; margin: 4px 0 14px; flex-wrap: wrap; }
+.target-btn {
+  font-family: inherit; font-size: 20px; color: var(--parch);
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  background: rgba(0,0,0,0.35); border: 0; padding: 8px 12px 10px; cursor: pointer;
+  box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 2px #6b4226;
+}
+.target-btn img { width: 84px; height: 84px; object-fit: cover; object-position: top; box-shadow: 0 0 0 3px var(--ink); }
+.target-btn:hover, .target-btn:focus-visible { box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 2px var(--gold), 0 0 14px rgba(255, 210, 90, 0.6); color: var(--gold-l); outline: none; }
+
+/* Carta na Manga: escolhendo a carta */
+.hand.manga-pick .hand-card { animation: manga-pick 0.9s ease-in-out infinite !important; }
+.hand.manga-pick .hand-card:hover { transform: translateY(-30px) rotate(0deg) !important; }
+@keyframes manga-pick { 50% { filter: drop-shadow(0 0 3px #f0d0ff) drop-shadow(0 0 12px #b060ff); } }
+.hand-card.manga-in { animation: manga-in 0.9s cubic-bezier(.2,1.4,.4,1) both !important; z-index: 3; }
+@keyframes manga-in {
+  0% { transform: translate(-160px, 120px) rotate(-80deg) scale(0.3); opacity: 0; filter: drop-shadow(0 0 16px #c77dff) brightness(2); }
+  60% { opacity: 1; filter: drop-shadow(0 0 16px #c77dff) brightness(1.4); }
+  100% { filter: drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
+}
+
+/* Substituição: a carta que chega gira em violeta */
+.hand-card.subst-in { animation: subst-in 1s cubic-bezier(.2,1.3,.4,1) both !important; z-index: 3; }
+@keyframes subst-in {
+  0% { transform: translateY(-260px) rotate(540deg) scale(0.4); opacity: 0; filter: drop-shadow(0 0 18px #c77dff) hue-rotate(40deg) brightness(1.8); }
+  60% { opacity: 1; filter: drop-shadow(0 0 16px #ff7ae0) brightness(1.3); }
+  100% { filter: drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
+}
+.btn.ability.ab-substituicao { background: #3a1450; --ab: #e0a0ff; }
+.ability-choose.ab-substituicao .dec-title { color: #e0a0ff; }
+
+/* Pancada: as cartas da mão saltam e giram */
+.hand.shuffling .hand-card { animation: hand-shuffle 1.3s ease-in-out both !important; }
+@keyframes hand-shuffle {
+  0% { transform: translateY(0); }
+  25% { transform: translateY(-220px) rotate(200deg) scale(0.7); opacity: 0.9; }
+  55% { transform: translate(40px, -260px) rotate(420deg) scale(0.6); opacity: 0.6; }
+  80% { transform: translateY(-40px) rotate(700deg) scale(0.95); opacity: 1; }
+  100% { transform: translateY(0) rotate(720deg); }
+}
+
+/* alguém está vendo minhas cartas */
+.hand.watched .hand-card img { box-shadow: 0 0 0 2px rgba(124,255,138,0.9), 0 0 14px rgba(124,255,138,0.7); }
+
+/* Clarividência ativa: cartas do alvo na plaquinha e vinheta verde */
+.plate.has-vision { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #2f7a3c, 0 0 18px rgba(124,255,138,0.6); z-index: 1; }
+.plate-vision { display: flex; gap: 4px; justify-content: center; margin-top: 4px; }
+.plate-vision img { width: 56px; height: 79px; image-rendering: pixelated; animation: vision-card 2.2s ease-in-out infinite; }
+.plate-vision img:nth-child(2) { animation-delay: 0.3s; } .plate-vision img:nth-child(3) { animation-delay: 0.6s; }
+@keyframes vision-card { 50% { filter: drop-shadow(0 0 5px #7cff8a); transform: translateY(-2px); } }
+.vp-empty { color: var(--muted); }
+#hud.vision-on::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 58%, rgba(60, 220, 100, 0.22) 100%);
+  animation: vision-vignette 3s ease-in-out infinite;
+}
+@keyframes vision-vignette { 50% { opacity: 0.55; } }
+
+/* Reflexão: ofuscado */
+.blind-glare { position: absolute; inset: 0; display: none; pointer-events: none; z-index: 1; }
+.blind-glare.show { display: block; }
+.bg-flare {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(circle at 50% 82%, rgba(255,255,245,0.85) 0, rgba(255,250,215,0.55) 14%, rgba(255,240,180,0.18) 34%, transparent 55%),
+    radial-gradient(circle at 50% 50%, rgba(255,255,240,0.25), transparent 70%);
+  animation: glare 1.6s ease-in-out infinite;
+  mix-blend-mode: screen;
+}
+@keyframes glare { 50% { opacity: 0.7; transform: scale(1.04); } }
+.bg-label {
+  position: absolute; left: 0; right: 0; top: 44%; text-align: center;
+  font-size: 40px; color: #fff; text-shadow: 3px 3px 0 #6a4a06, 0 0 12px #fff3a0;
+  animation: bg-shake 0.5s steps(2) infinite;
+}
+.bg-sub { position: absolute; left: 0; right: 0; top: calc(44% + 52px); text-align: center; color: #3a2a06; text-shadow: 0 0 6px #fff, 0 0 12px #fff; }
+@keyframes bg-shake { 50% { transform: translateX(2px); } }
+.hand.blinded .hand-card img { filter: blur(1.5px) brightness(1.6) saturate(0.4) !important; }
+.hand.blinded .blind-tag { color: #fff; text-shadow: 3px 3px 0 #6a4a06, 0 0 10px #fff3a0; }
+
+/* plaquinhas: habilidade e efeitos */
+.plate-ab { display: inline-flex; align-items: center; gap: 2px; margin-right: 8px; vertical-align: middle; }
+.plate-ab img { width: 24px; height: 24px; image-rendering: pixelated; }
+.plate-ab b { font-weight: normal; font-size: 20px; line-height: 1; color: var(--muted); }
+.plate-ab.ready img { filter: drop-shadow(0 0 3px rgba(255, 230, 150, 0.9)); }
+.plate-status { display: flex; gap: 6px; justify-content: center; }
+.plate-fx { font-size: 20px; padding: 0 4px 2px; box-shadow: 0 0 0 2px var(--ink); }
+.plate-fx.blind { background: #fff3a0; color: #3a2a06; }
+.plate-fx.seen { background: #1f4a2c; color: #9dff9a; }
+.plate.is-blind { box-shadow: 0 0 0 2px var(--ink), 0 0 16px rgba(255, 250, 200, 0.9); }
+
+/* tela de escolha: habilidade do personagem */
+.char-ability { margin-top: 6px; display: flex; gap: 8px; align-items: flex-start; text-align: left; background: rgba(0,0,0,0.28); padding: 6px 8px; box-shadow: 0 0 0 2px var(--ink); }
+.char-ability img { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
+.ca-name { color: var(--gold-l); }
+.ca-cd { color: var(--muted); }
+.ca-desc { color: var(--parch); font-size: 20px; line-height: 1.15; }
+.rules-abilities { display: flex; flex-direction: column; gap: 8px; }
+.rules-ability { display: flex; gap: 10px; align-items: flex-start; }
+.rules-ability b { font-weight: normal; color: var(--gold-l); }
+.rules-ability img { width: 32px; height: 32px; image-rendering: pixelated; flex: none; margin-top: 2px; }
+
 /* ------------------------------------------------------------------ responsivo */
 @media (min-width: 601px) and (min-height: 521px) {
   .actions { position: absolute; left: calc(50% + 230px); bottom: calc(40px + var(--safe-b)); margin: 0; flex-direction: column; align-items: flex-start; }
@@ -693,6 +836,18 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   .center-panel { padding: 150px 8px 20px; }
   .slot-portrait, .slot-empty { width: 52px; height: 52px; }
   .bubble { max-width: 70vw; }
+  .actions { align-self: flex-end; margin-right: 8px; }
+  .btn.ability { padding: 4px 8px 7px 5px; gap: 5px; }
+  .btn.ability .ab-name { display: none; }
+  .btn.ability.on .ab-name { display: inline; }
+  .btn.ability .ab-icon { width: 24px; height: 24px; }
+  .ab-pips i { width: 7px; height: 5px; }
+  .plate-vision img { width: 38px; height: 54px; }
+  .target-btn img { width: 60px; height: 60px; }
+  .bg-label { font-size: 30px; top: 38%; }
+  .bg-sub { top: calc(38% + 40px); }
+  .char-ability { display: none; }
+  .plate-ab img { width: 18px; height: 18px; }
 }
 
 /* celular deitado / telas baixas */
@@ -710,8 +865,12 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   .plate-tags { display: none; }
   .plate { padding: 2px 8px 4px; }
   .status-banner { padding: 4px 10px 6px; }
+  .plate-vision img { width: 40px; height: 56px; }
+  .btn.ability .ab-icon { width: 24px; height: 24px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .hand.playable .hand-card, .btn.truco, .logo-main, .status-banner.mine { animation: none; }
+  .btn.ability.ready, .bg-flare, .bg-label, .plate-vision img, #hud.vision-on::before { animation: none !important; }
+  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in { animation-duration: 0.01s !important; }
 }

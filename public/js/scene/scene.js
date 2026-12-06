@@ -22,7 +22,9 @@ export class Scene {
     this.game = null;
     this.view = null;
     this.flights = [];
+    this.swirls = [];
     this.highlights = [];
+    this.tableJump = 0;
     this.look = { tx: 0, ty: 0, dragging: false };
     this.quality = 1;
     this.reducedMotion = false;
@@ -106,7 +108,8 @@ export class Scene {
     this.n = 4; this.viewSeat = 0;
     this.actors.clear();
     this.seatDecks = {};
-    const cast = { 1: 'oren', 2: 'leni', 3: 'brena' };
+    const pool = ['brena', 'tovin', 'oren', 'leni', 'dalia', 'dara'].sort(() => Math.random() - 0.5);
+    const cast = { 1: pool[0], 2: pool[1], 3: pool[2] };
     for (const [seat, id] of Object.entries(cast)) this.actors.set(+seat, new Actor(id, this.relOf(+seat), +seat));
     this.game = null;
     this.view = null;
@@ -134,9 +137,17 @@ export class Scene {
     this.game = view.game;
     const h = this.game && this.game.hand;
     const acting = view.actors && view.status === 'playing' ? view.actors.seats : [];
+    // efeitos persistentes das habilidades
+    const blinded = (h && h.blinded) || [];
+    const watching = (h && h.watching) || [];
+    const vision = h && h.vision;
     for (const [seat, a] of this.actors) {
       a.cards = h && view.game.phase !== 'matchOver' ? h.counts[seat] : 0;
       a.active = acting.includes(seat) && view.actors.kind === 'play';
+      a.blinded = view.status === 'playing' && blinded.includes(seat);
+      a.watched = watching.some((w) => w.target === seat);
+      a.glowEyes = watching.some((w) => w.by === seat) ? 'rgba(124,255,138,ALPHA)' : null;
+      a.faces = vision && vision.seat === seat ? vision.cards : null;
     }
   }
 
@@ -258,7 +269,198 @@ export class Scene {
       } else if (ev.type === 'timeout') {
         const a = this.actors.get(ev.seat);
         if (a) a.play('surprised');
+      } else if (ev.type === 'ability') {
+        this.abilityFX(ev);
       }
+    }
+  }
+
+  // ------------------------------------------------------------ habilidades
+  /** Ponto do personagem (fração do sprite) ou um ponto de reserva. */
+  actorPoint(seat, frac, fallback) {
+    const a = this.actors.get(seat);
+    if (a && frac) { const p = a.pointAt(frac[0], frac[1]); if (p) return p; }
+    if (a) { const p = a.headPoint(); if (p) return p; }
+    return fallback;
+  }
+
+  abilityFX(ev) {
+    const u = this.u;
+    const W = this.canvas.width, H = this.canvas.height;
+    const me = this.relOf(ev.seat) === 'me';
+    const caster = this.actors.get(ev.seat);
+    const bottom = { x: W / 2, y: H * 0.9 };
+    const later = (ms, fn) => setTimeout(() => { try { fn(); } catch { /* cena trocada */ } }, ms);
+    switch (ev.ability) {
+      case 'clarividencia': {
+        const eye = caster && caster.ch.eyes && caster.ch.eyes[0];
+        const from = me ? { x: W / 2, y: H * 0.62 } : this.actorPoint(ev.seat, eye, this.sourceOf(ev.seat));
+        const to = this.sourceOf(ev.target);
+        if (caster) caster.play('think');
+        this.fx.banner('CLARIVIDÊNCIA', { color: '#9dff9a', outline: '#06200e', inner: '#eaffea', scale: 0.62, hold: 1.2, y: 0.28 });
+        this.fx.flare(from.x, from.y, { color: '124,255,138', radius: 34 * u, dur: 1.0, rays: 6 });
+        this.fx.burst(from.x, from.y, 45, 'nature', u);
+        this.fx.beam(from, to, { kind: 'motes', colors: ['#7cff8a', '#c8ff9a', '#ffe680', '#3fd16b'], dur: 1.0, delay: 0.15, width: 3, u, curve: 0.18, count: 44 });
+        if (me) this.fx.doFlash('rgba(80,255,120,0.22)', 0.9);
+        later(950, () => {
+          this.fx.burst(to.x, to.y, 34, 'nature', u);
+          this.fx.ring(to.x, to.y, { color: '#7cff8a', radius: 26 * u, dur: 0.6, u });
+          const t = this.actors.get(ev.target);
+          if (t) t.play('surprised');
+        });
+        break;
+      }
+      case 'reflexao': {
+        const shield = caster && caster.ch.shield;
+        const from = me ? { x: W * 0.3, y: H * 0.88 } : this.actorPoint(ev.seat, shield, this.sourceOf(ev.seat));
+        const toMe = this.relOf(ev.target) === 'me';
+        const to = toMe ? { x: W / 2, y: H * 0.55 } : this.actorPoint(ev.target, null, this.sourceOf(ev.target));
+        if (caster) caster.play('taunt');
+        this.fx.banner('REFLEXÃO!', { color: '#fff3a0', outline: '#3a2a06', inner: '#ffffff', scale: 0.72, hold: 1.0, y: 0.28 });
+        this.fx.flare(from.x, from.y, { color: '255,250,220', radius: 50 * u, dur: 1.1, rays: 10 });
+        this.fx.burst(from.x, from.y, 36, 'light', u);
+        this.fx.beam(from, to, { kind: 'ray', colors: ['rgb(255,246,208)'], dur: 0.9, delay: 0.22, width: 7 * u, u });
+        later(380, () => {
+          this.fx.flare(to.x, to.y, { color: '255,255,240', radius: (toMe ? 260 : 70) * u, dur: toMe ? 1.8 : 1.1, rays: 12 });
+          this.fx.burst(to.x, to.y, 30, 'star', u);
+          if (toMe) {
+            this.fx.doFlash('rgba(255,255,245,0.97)', 1.5);
+            this.fx.shake(5 * u / 3);
+            if (this.hooks.onBlinded) this.hooks.onBlinded();
+          }
+          const t = this.actors.get(ev.target);
+          if (t) t.play('surprised');
+        });
+        break;
+      }
+      case 'pancada': {
+        if (caster && !this.reducedMotion) {
+          caster.pendingImpact = { kind: 'pancada', ev };
+          caster.play('slam', 1.6);
+        } else this.pancadaImpact(me ? bottom : this.sourceOf(ev.seat), ev);
+        break;
+      }
+      case 'substituicao': {
+        const now = performance.now() / 1000;
+        const toMe = this.relOf(ev.target) === 'me';
+        const hand = caster && caster.ch.hand;
+        const from = me ? { x: W / 2, y: H * 0.86, w: 40 * u } : this.sourceOf(ev.seat);
+        const to = toMe ? { x: W / 2, y: H * 0.86, w: 40 * u } : this.sourceOf(ev.target);
+        const glow = me ? { x: W / 2, y: H * 0.7 } : this.actorPoint(ev.seat, hand, from);
+        if (caster) caster.play('taunt');
+        this.fx.banner('SUBSTITUIÇÃO!', { color: '#d79bff', outline: '#24082e', inner: '#ffe6ff', scale: 0.62, hold: 1.1, y: 0.28 });
+        this.fx.flare(glow.x, glow.y, { color: '199,125,255', radius: 40 * u, dur: 1.0, rays: 8 });
+        this.fx.burst(glow.x, glow.y, 46, 'petal', u);
+        if (ev.swapped) {
+          // as duas cartas cruzam a mesa em arcos opostos, deixando rastro violeta
+          const wa = from.w || 30 * u, wb = to.w || 30 * u;
+          this.flights.push({ quiet: true, from: { ...from, w: wa }, to: { ...to, w: wb }, start: now + 0.25, dur: 0.75, deck: this.deckOf(ev.seat), spin: 4, glow: '#c77dff' });
+          this.flights.push({ quiet: true, from: { ...to, w: wb }, to: { ...from, w: wa }, start: now + 0.25, dur: 0.75, deck: this.deckOf(ev.target), spin: -4, glow: '#ff7ae0' });
+          this.fx.beam(from, to, { kind: 'motes', colors: ['#c77dff', '#e9c8ff', '#8a3fd0'], dur: 0.9, delay: 0.2, width: 2, u, curve: 0.22, count: 34 });
+          this.fx.beam(to, from, { kind: 'motes', colors: ['#ff7ae0', '#ffd0f4', '#b45cff'], dur: 0.9, delay: 0.2, width: 2, u, curve: 0.22, count: 34 });
+          later(1000, () => {
+            for (const p of [from, to]) {
+              this.fx.burst(p.x, p.y, 28, 'petal', u);
+              this.fx.ring(p.x, p.y, { color: '#c77dff', radius: 24 * u, dur: 0.55, u, squash: 0.6 });
+            }
+            const t = this.actors.get(ev.target);
+            if (t) t.play('angry');
+            if (toMe) this.fx.doFlash('rgba(170,80,255,0.25)', 0.6);
+          });
+        } else {
+          // nada melhor para levar: o feitiço vai e volta e se desfaz
+          this.fx.beam(from, to, { kind: 'motes', colors: ['#c77dff', '#e9c8ff'], dur: 0.7, delay: 0.2, width: 2, u, curve: 0.2, count: 26 });
+          this.fx.beam(to, from, { kind: 'motes', colors: ['#8a6a9a', '#6a5a70'], dur: 0.7, delay: 0.9, width: 2, u, curve: 0.2, count: 20 });
+          later(1650, () => {
+            this.fx.burst(from.x, from.y, 22, 'dust', u);
+            if (caster) caster.play('sad');
+          });
+        }
+        break;
+      }
+      case 'manga': {
+        const now = performance.now() / 1000;
+        this.fx.banner('CARTA NA MANGA!', { color: '#e9b8ff', outline: '#1e0a2a', inner: '#ffffff', scale: 0.6, hold: 1.0, y: 0.28 });
+        if (caster) {
+          caster.play('glance');
+          const fan = this.sourceOf(ev.seat);
+          const sleeve = this.actorPoint(ev.seat, caster.ch.sleeve, fan);
+          const deck = this.deckOf(ev.seat);
+          this.flights.push({ quiet: true, from: { ...fan }, to: { ...sleeve, w: fan.w * 0.5 }, start: now, dur: 0.32, deck, spin: 1.5 });
+          this.flights.push({ quiet: true, from: { ...sleeve, w: fan.w * 0.5 }, to: { ...fan }, start: now + 0.5, dur: 0.42, deck, spin: -2.5, glow: '#d79bff' });
+          later(320, () => { this.fx.burst(sleeve.x, sleeve.y, 30, 'arcane', u); this.fx.ring(sleeve.x, sleeve.y, { color: '#c77dff', radius: 20 * u, dur: 0.5, u, squash: 1 }); });
+          later(920, () => this.fx.burst(fan.x, fan.y, 26, 'arcane', u));
+        } else if (me) {
+          // a troca na própria mão é animada pela interface; aqui só o brilho
+          this.fx.burst(W * 0.5, H * 0.86, 40, 'arcane', u);
+          this.fx.doFlash('rgba(190,110,255,0.18)', 0.6);
+        }
+        break;
+      }
+      default: break;
+    }
+  }
+
+  pancadaImpact(at, ev) {
+    const u = this.u;
+    const now = performance.now() / 1000;
+    this.fx.shake(18 * u / 3);
+    this.fx.doFlash('rgba(255,150,90,0.32)', 0.5);
+    this.fx.burst(at.x, at.y, 44, 'dust', u);
+    this.fx.burst(at.x, at.y, 34, 'splinter', u);
+    this.fx.ring(at.x, at.y, { color: '#ffd24a', radius: 80 * u, dur: 0.55, u });
+    this.fx.ring(at.x, at.y, { color: '#ff9a5a', radius: 130 * u, dur: 0.8, u, delay: 0.08 });
+    this.fx.banner('PANCADA!', { color: '#ff8a5a', outline: '#3a0a04', inner: '#ffe0c0', scale: 1.0, hold: 1.0 });
+    this.tableJump = now;
+    for (const a of this.actors.values()) if (!a.pendingImpact) a.play('surprised');
+    if (this.hooks.onPancada) this.hooks.onPancada();
+    // todas as cartas das mãos voam para o centro, giram e voltam embaralhadas
+    const center = this.screenOf(0, WORLD.tableY + 0.22, 1.02);
+    const counts = (ev && ev.counts) || [];
+    const total = counts.reduce((x, y) => x + y, 0) || 1;
+    let j = 0;
+    for (let seat = 0; seat < this.n; seat++) {
+      const n = counts[seat] || 0;
+      if (!n) continue;
+      const src = this.sourceOf(seat);
+      const a = this.actors.get(seat);
+      if (a) a.hideFanUntil = now + 1.55;
+      for (let i = 0; i < n; i++, j++) {
+        this.swirls.push({ from: src, center, start: now + 0.04 + j * 0.025, dur: 1.45, ang: (j / total) * Math.PI * 2, r: 40 * u * (this.portrait ? 0.8 : 1), deck: this.deckOf(seat) });
+      }
+    }
+  }
+
+  drawSwirls(now) {
+    const ctx = this.ctx, u = this.u;
+    for (let i = this.swirls.length - 1; i >= 0; i--) {
+      const sw = this.swirls[i];
+      const k = (now - sw.start) / sw.dur;
+      if (k < 0) continue;
+      if (k >= 1) { this.swirls.splice(i, 1); continue; }
+      const orbit = (t) => ({ x: sw.center.x + Math.cos(sw.ang + t * 9) * sw.r, y: sw.center.y + Math.sin(sw.ang + t * 9) * sw.r * 0.5 });
+      const o = orbit(k);
+      const cw = CARD_W * sw.center.s * u * 0.85;
+      let x, y, w;
+      if (k < 0.28) {
+        const e = 1 - Math.pow(1 - k / 0.28, 3);
+        x = sw.from.x + (o.x - sw.from.x) * e; y = sw.from.y + (o.y - sw.from.y) * e - Math.sin(e * Math.PI) * 20 * u; w = sw.from.w + (cw - sw.from.w) * e;
+      } else if (k < 0.72) {
+        x = o.x; y = o.y - Math.sin((k - 0.28) / 0.44 * Math.PI) * 10 * u; w = cw;
+      } else {
+        const e = Math.pow((k - 0.72) / 0.28, 2);
+        x = o.x + (sw.from.x - o.x) * e; y = o.y + (sw.from.y - o.y) * e; w = cw + (sw.from.w - cw) * e;
+      }
+      const img = cardCanvas(null, { size: 'sm', deck: sw.deck });
+      const hgt = w * (img.height / img.width);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(sw.ang + k * 14);
+      ctx.imageSmoothingEnabled = img.width > 44;
+      ctx.fillStyle = 'rgba(20,8,2,0.3)';
+      ctx.fillRect(-w / 2 + u * 2, -hgt / 2 + u * 3, w, hgt);
+      ctx.drawImage(img, -w / 2, -hgt / 2, w, hgt);
+      ctx.restore();
     }
   }
 
@@ -342,6 +544,8 @@ export class Scene {
     // cartas na mesa
     this.drawTableCards(now);
     this.drawFlights(now);
+    this.drawSwirls(now);
+    for (const a of this.actors.values()) a.drawStatus(ctx, u, now);
     for (const a of this.actors.values()) a.drawEmote(ctx, u, now);
     this.drawGrade(now);
 
@@ -360,6 +564,12 @@ export class Scene {
     if (res && res.impact) {
       const sw = seatWorld(this.cam, a.rel);
       const p = this.screenOf(a.rel === 'far' ? 0 : Math.sign(sw.x) * (this.cam.tableHalfW - 0.08), WORLD.tableY, a.rel === 'far' ? WORLD.tableFar - 0.05 : sw.z - 0.1);
+      if (a.pendingImpact && a.pendingImpact.kind === 'pancada') {
+        const ev = a.pendingImpact.ev;
+        a.pendingImpact = null;
+        this.pancadaImpact(p, ev);
+        return;
+      }
       const value = a.pendingBetValue || 3;
       a.pendingBetValue = null;
       this.betImpact(value, p);
@@ -387,11 +597,11 @@ export class Scene {
   }
 
   /** Desenha uma carta deitada sobre o tampo, em perspectiva. */
-  drawCardFlat(img, X, Z, { rot = 0, alpha = 1, glow = false, scale = 1 } = {}) {
+  drawCardFlat(img, X, Z, { rot = 0, alpha = 1, glow = false, scale = 1, lift = 0 } = {}) {
     const ctx = this.ctx, u = this.u;
     const hw = (CARD_W / 2) * scale, hd = (CARD_H / 2) * scale;
     const c = Math.cos(rot), s = Math.sin(rot);
-    const pt = (lx, lz) => this.screenOf(X + lx * c - lz * s, WORLD.tableY + 0.002, Z + lx * s + lz * c);
+    const pt = (lx, lz) => this.screenOf(X + lx * c - lz * s, WORLD.tableY + 0.002 + lift, Z + lx * s + lz * c);
     const p0 = pt(-hw, hd), p1 = pt(hw, hd), p2 = pt(-hw, -hd);
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -413,11 +623,15 @@ export class Scene {
   drawTableCards(now) {
     const g = this.game;
     const h = g && g.hand;
+    // Pancada: tudo sobre a mesa pula
+    const jk = this.tableJump ? (now - this.tableJump) / 0.55 : 1;
+    const jump = jk < 1 ? Math.abs(Math.sin(jk * Math.PI * 2)) * (1 - jk) * 0.05 : 0;
+    const jrot = (key) => (jk < 1 ? (hashRot(key + 'j') - 0.5) * 0.6 * (1 - jk) : 0);
     // monte e vira
     if (h && g.phase !== 'idle') {
       const back = cardCanvas(null, { size: 'sm' });
-      for (let i = 0; i < 4; i++) this.drawCardFlat(back, -0.1 + i * 0.002, 1.285 - i * 0.002, { rot: 1.45, scale: 0.9 });
-      this.drawCardFlat(cardCanvas(h.vira, { size: 'sm' }), 0.04, 1.285, { rot: 0.08, scale: 0.9 });
+      for (let i = 0; i < 4; i++) this.drawCardFlat(back, -0.1 + i * 0.002, 1.285 - i * 0.002, { rot: 1.45 + jrot('m' + i), scale: 0.9, lift: jump });
+      this.drawCardFlat(cardCanvas(h.vira, { size: 'sm' }), 0.04, 1.285, { rot: 0.08 + jrot('v'), scale: 0.9, lift: jump });
     }
     if (!h) return;
     const flying = new Set(this.flights.filter((f) => f.key).map((f) => f.key));
@@ -433,7 +647,7 @@ export class Scene {
         const win = t.winnerSeat === p.seat && t.winnerTeam !== 'tie' && t.winnerTeam !== null;
         const hl = this.highlights.find((x) => x.key === key);
         const pulse = hl && now - hl.start < 0.6;
-        this.drawCardFlat(img, sp.x, sp.z, { rot: (hashRot(key) - 0.5) * 0.25, alpha: old && !win ? 0.78 : 1, glow: win && (pulse || Math.sin(now * 3) > -0.2) && k <= curTrick });
+        this.drawCardFlat(img, sp.x, sp.z, { lift: jump, rot: (hashRot(key) - 0.5) * 0.25 + jrot(key), alpha: old && !win ? 0.78 : 1, glow: win && (pulse || Math.sin(now * 3) > -0.2) && k <= curTrick });
       }
     });
   }
@@ -446,24 +660,25 @@ export class Scene {
       if (k < 0) continue;
       if (k >= 1) {
         this.flights.splice(i, 1);
-        if (!f.deal && this.hooks.onCardLand) this.hooks.onCardLand();
+        if (!f.deal && !f.quiet && this.hooks.onCardLand) this.hooks.onCardLand();
         continue;
       }
       const e = 1 - Math.pow(1 - k, 3);
       const img = cardCanvas(f.card || null, { size: 'sm', deck: f.deck || 'normal' });
       let to;
-      if (f.deal) to = f.to;
+      if (f.to) to = f.to;
       else {
         const p = this.screenOf(f.target.x, WORLD.tableY, f.target.z);
         to = { x: p.x, y: p.y, w: CARD_W * p.s * u };
       }
       const x = f.from.x + (to.x - f.from.x) * e;
-      const y = f.from.y + (to.y - f.from.y) * e - Math.sin(k * Math.PI) * 30 * u * (f.deal ? 0.2 : 1);
+      const y = f.from.y + (to.y - f.from.y) * e - Math.sin(k * Math.PI) * 30 * u * (f.deal ? 0.2 : f.quiet ? 0.5 : 1);
       const w = (f.from.w + (to.w - f.from.w) * e) || 20;
-      const hgt = w * (img.height / img.width) * (f.deal ? 1 : 1 - 0.35 * e);
+      const hgt = w * (img.height / img.width) * (f.to ? 1 : 1 - 0.35 * e);
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate((1 - e) * (f.deal ? 3 : 0.6) * (f.rel === 'left' ? -1 : 1));
+      ctx.rotate(f.spin ? (1 - e) * f.spin : (1 - e) * (f.deal ? 3 : 0.6) * (f.rel === 'left' ? -1 : 1));
+      if (f.glow) { ctx.fillStyle = f.glow; ctx.globalAlpha = 0.7; ctx.fillRect(-w / 2 - u * 2, -hgt / 2 - u * 2, w + u * 4, hgt + u * 4); ctx.globalAlpha = 1; }
       ctx.imageSmoothingEnabled = img.width > 44;
       ctx.fillStyle = 'rgba(20,8,2,0.35)';
       ctx.fillRect(-w / 2 + u * 2, -hgt / 2 + u * 3, w, hgt);

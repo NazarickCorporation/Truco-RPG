@@ -391,7 +391,175 @@ export class AudioEngine {
         break;
       }
       case 'say': this.syllable(opt.pitch || rnd(160, 260), 0.04, pick(['a', 'e', 'o']), t, out, 0.12); break;
+      // ------------------------------------------------------- habilidades
+      case 'ab_clarividencia': this.abVision(t, out); break;
+      case 'ab_reflexao': this.abReflect(t, out); break;
+      case 'ab_blinded': this.abBlinded(t, out); break;
+      case 'ab_pancada': this.abPancada(t, out); break;
+      case 'ab_manga': this.abManga(t, out); break;
+      case 'ab_substituicao': this.abSubst(t, out, true); break;
+      case 'ab_subst_fail': this.abSubst(t, out, false); break;
+      case 'ab_ready': [76, 83, 88].forEach((m, i) => this.bell(midi(m), t + i * 0.07, 0.05, 0.6, out)); break;
       default: break;
     }
+  }
+
+  /** Sino/campainha com parciais levemente inarmônicos. */
+  bell(freq, t, vol, dur, out, pan = 0) {
+    const c = this.ctx;
+    const p = c.createStereoPanner ? c.createStereoPanner() : null;
+    const dest = p ? p : out;
+    if (p) { p.pan.value = pan; p.connect(out); }
+    for (const [mul, v] of [[1, 1], [2.76, 0.4], [5.4, 0.18]]) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = freq * mul;
+      const g = c.createGain(); this.env(g, t, 0.002, vol * v, dur / mul ** 0.3);
+      o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.1);
+    }
+  }
+
+  /** Vento filtrado que sobe e desce (whoosh). */
+  whoosh(t, dur, from, to, vol, out, q = 1.5) {
+    const c = this.ctx;
+    const n = this.noiseSrc();
+    const b = c.createBiquadFilter(); b.type = 'bandpass'; b.Q.value = q;
+    b.frequency.setValueAtTime(from, t); b.frequency.exponentialRampToValueAtTime(to, t + dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + dur * 0.4); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    n.connect(b); b.connect(g); g.connect(out); n.start(t, Math.random()); n.stop(t + dur + 0.05);
+  }
+
+  // Clarividência: acorde etéreo com coro, folhas ao vento e brilhos subindo.
+  abVision(t, out) {
+    const c = this.ctx;
+    const chord = [64, 68, 71, 76, 80];
+    chord.forEach((m, i) => {
+      for (const det of [-7, 7]) {
+        const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = midi(m); o.detune.value = det;
+        const lfo = c.createOscillator(); lfo.frequency.value = 4 + i * 0.7; const lg = c.createGain(); lg.gain.value = 6;
+        lfo.connect(lg); lg.connect(o.detune);
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.0001, t + i * 0.06);
+        g.gain.linearRampToValueAtTime(0.035, t + 0.4 + i * 0.06);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
+        o.connect(g); g.connect(out);
+        o.start(t + i * 0.06); lfo.start(t); o.stop(t + 2.5); lfo.stop(t + 2.5);
+      }
+    });
+    this.whoosh(t, 1.6, 400, 2600, 0.12, out, 0.8);
+    for (let i = 0; i < 9; i++) this.bell(midi(pick([83, 86, 88, 91, 93, 95])), t + 0.25 + i * 0.12 + rnd(0, 0.05), 0.03, 0.5, out, rnd(-0.7, 0.7));
+  }
+
+  // Reflexão: "shiiing" metálico do escudo + estouro de luz.
+  abReflect(t, out) {
+    const c = this.ctx;
+    // anel metálico (parciais inarmônicos de placa)
+    for (const [f, v] of [[1180, 0.07], [2950, 0.05], [4420, 0.04], [6600, 0.025]]) {
+      const o = c.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(f * 0.97, t); o.frequency.linearRampToValueAtTime(f, t + 0.3);
+      const g = c.createGain(); this.env(g, t, 0.003, v, 1.3);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + 1.5);
+    }
+    this.whoosh(t, 0.35, 1500, 9000, 0.16, out, 0.7);
+    // explosão de luz: varredura brilhante e acorde maior
+    const t2 = t + 0.32;
+    this.whoosh(t2, 0.9, 9000, 1200, 0.18, out, 0.5);
+    [72, 76, 79, 84].forEach((m) => {
+      const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = midi(m);
+      const g = c.createGain(); this.env(g, t2, 0.01, 0.06, 1.2);
+      o.connect(g); g.connect(out); o.start(t2); o.stop(t2 + 1.4);
+    });
+    this.bell(midi(96), t2, 0.06, 1.2, out);
+  }
+
+  // Quem foi ofuscado ouve um zumbido agudo que some aos poucos.
+  abBlinded(t, out) {
+    const c = this.ctx;
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = 6200;
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.035, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + 2.7);
+  }
+
+  // Pancada: soco na madeira, estalo, canecas pulando e cartas embaralhando.
+  abPancada(t, out) {
+    const c = this.ctx;
+    const o = c.createOscillator(); o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.4);
+    const g = c.createGain(); this.env(g, t, 0.002, 1.1, 0.5);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.6);
+    const n = this.noiseSrc(); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+    const gn = c.createGain(); this.env(gn, t, 0.001, 0.8, 0.22);
+    n.connect(lp); lp.connect(gn); gn.connect(out); n.start(t, Math.random()); n.stop(t + 0.3);
+    // estalo da madeira
+    const k = this.noiseSrc(); const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 2400; hp.Q.value = 3;
+    const gk = c.createGain(); this.env(gk, t + 0.01, 0.001, 0.35, 0.06);
+    k.connect(hp); hp.connect(gk); gk.connect(out); k.start(t + 0.01, Math.random()); k.stop(t + 0.1);
+    // canecas
+    this.clink(0.07, out); setTimeout(() => this.ctx && this.clink(0.05, this.sfxBus), 160);
+    // rosnado curto
+    const r = c.createOscillator(); r.type = 'sawtooth';
+    r.frequency.setValueAtTime(95, t + 0.05); r.frequency.linearRampToValueAtTime(70, t + 0.6);
+    const am = c.createOscillator(); am.frequency.value = 28; const ag = c.createGain(); ag.gain.value = 0.5;
+    const rg = c.createGain(); rg.gain.setValueAtTime(0.0001, t + 0.05); rg.gain.linearRampToValueAtTime(0.09, t + 0.15); rg.gain.linearRampToValueAtTime(0.0001, t + 0.65);
+    const rb = c.createBiquadFilter(); rb.type = 'bandpass'; rb.frequency.value = 420; rb.Q.value = 2;
+    am.connect(ag); ag.connect(rg.gain);
+    r.connect(rb); rb.connect(rg); rg.connect(out); r.start(t + 0.05); am.start(t + 0.05); r.stop(t + 0.7); am.stop(t + 0.7);
+    // embaralhada (muitas cartas raspando)
+    for (let i = 0; i < 16; i++) {
+      const t0 = t + 0.35 + i * 0.045 + rnd(0, 0.02);
+      const s = this.noiseSrc(); const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = rnd(2500, 4200); b.Q.value = 1.5;
+      const gs = c.createGain(); this.env(gs, t0, 0.002, 0.09, 0.035);
+      s.connect(b); b.connect(gs); gs.connect(out); s.start(t0, Math.random()); s.stop(t0 + 0.06);
+    }
+    this.whoosh(t + 0.3, 0.9, 700, 2400, 0.08, out, 1);
+  }
+
+  // Substituição: piscadela mágica, duas cartas cruzando (glissandos opostos) e sinos violeta.
+  abSubst(t, out, swapped) {
+    const c = this.ctx;
+    // "piscadela": sino curto e grave + sopro
+    this.bell(midi(69), t, 0.05, 0.8, out);
+    this.whoosh(t, 0.4, 300, 1800, 0.08, out, 1.2);
+    // duas vozes que se cruzam (uma sobe, outra desce)
+    const glide = (f0, f1, pan, start) => {
+      const o = c.createOscillator(); o.type = 'triangle';
+      o.frequency.setValueAtTime(f0, start); o.frequency.exponentialRampToValueAtTime(f1, start + 0.7);
+      const vib = c.createOscillator(); vib.frequency.value = 7; const vg = c.createGain(); vg.gain.value = 9;
+      vib.connect(vg); vg.connect(o.frequency);
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, start); g.gain.linearRampToValueAtTime(0.07, start + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, start + 0.85);
+      const p = c.createStereoPanner ? c.createStereoPanner() : null;
+      if (p) { p.pan.setValueAtTime(pan, start); p.pan.linearRampToValueAtTime(-pan, start + 0.7); o.connect(g); g.connect(p); p.connect(out); } else { o.connect(g); g.connect(out); }
+      o.start(start); vib.start(start); o.stop(start + 0.9); vib.stop(start + 0.9);
+    };
+    if (swapped) {
+      glide(midi(62), midi(81), -0.7, t + 0.25);
+      glide(midi(81), midi(62), 0.7, t + 0.25);
+      this.whoosh(t + 0.3, 0.6, 2400, 700, 0.1, out, 2);
+      this.whoosh(t + 0.35, 0.6, 700, 2400, 0.1, out, 2);
+      // chegada: arpejo em modo frígio, misterioso
+      [74, 75, 79, 82, 86].forEach((m, i) => this.bell(midi(m), t + 1.0 + i * 0.06, 0.04, 0.6, out, (i - 2) * 0.3));
+    } else {
+      glide(midi(74), midi(70), 0, t + 0.25);
+      // o feitiço volta e se desfaz: descida curta e abafada
+      const o = c.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(midi(67), t + 0.95); o.frequency.exponentialRampToValueAtTime(midi(55), t + 1.6);
+      const g = c.createGain(); this.env(g, t + 0.95, 0.03, 0.08, 0.7);
+      o.connect(g); g.connect(out); o.start(t + 0.95); o.stop(t + 1.7);
+    }
+  }
+
+  // Carta na Manga: puxada rápida, lâmina de metal e brilho arcano.
+  abManga(t, out) {
+    const c = this.ctx;
+    this.whoosh(t, 0.22, 2500, 600, 0.18, out, 2);
+    // "shink" da carta de metal
+    for (const [f, v] of [[3100, 0.05], [5200, 0.035], [7900, 0.02]]) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f * 1.04, t + 0.2); o.frequency.exponentialRampToValueAtTime(f, t + 0.5);
+      const g = c.createGain(); this.env(g, t + 0.2, 0.002, v, 0.6);
+      o.connect(g); g.connect(out); o.start(t + 0.2); o.stop(t + 0.9);
+    }
+    const n = this.noiseSrc(); const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 6000;
+    const gn = c.createGain(); this.env(gn, t + 0.2, 0.001, 0.12, 0.25);
+    n.connect(hp); hp.connect(gn); gn.connect(out); n.start(t + 0.2, Math.random()); n.stop(t + 0.5);
+    // arpejo arcano descendente-ascendente
+    [79, 75, 82, 86, 91].forEach((m, i) => this.bell(midi(m), t + 0.32 + i * 0.065, 0.035, 0.5, out, (i - 2) * 0.25));
   }
 }

@@ -6,6 +6,7 @@
  */
 const crypto = require('crypto');
 const E = require('./truco/engine');
+const AB = require('./truco/abilities');
 const AI = require('./ai/bot');
 const { BOTS, DIFFICULTIES, PHRASES } = require('./ai/personalities');
 const { getRules } = require('./truco/rules');
@@ -487,6 +488,48 @@ class Table {
     return ok();
   }
 
+  /** Habilidade do personagem que ocupa o assento (avatar humano ou bot com habilidade). */
+  abilityOf(i) {
+    const s = this.seats[i];
+    if (!s) return null;
+    if (s.kind === 'human') return AB.abilityForAvatar(s.avatar);
+    if (s.kind === 'bot') return AB.abilityForBot(s.botId);
+    return null;
+  }
+
+  /**
+   * Usa a habilidade especial do assento. Validação completa no servidor:
+   * o jogador humano (sem piloto automático), o Mestre que controla o bot
+   * ou a própria IA do bot (byAI), sempre na vez do assento.
+   */
+  useAbility(seat, params = {}, { byAI = false } = {}) {
+    if (this.status !== 'playing' || !this.match) {
+      return fail(this.status === 'paused' ? 'A partida está pausada.' : 'Nenhuma partida em andamento.');
+    }
+    const a = this.abilityOf(seat);
+    if (!a) return fail('Este personagem não tem habilidade especial.');
+    const s = this.seats[seat];
+    if (byAI) {
+      if (s.kind !== 'bot' || this.humanControlled(seat)) return fail('Só a IA do próprio bot decide isso.');
+    } else if (!this.humanControlled(seat)) return fail('O piloto automático não usa habilidades.');
+    const r = AB.useAbility(this.match, seat, a.id, {
+      target: Number.isInteger(params.target) ? params.target : null,
+      cardId: typeof params.cardId === 'string' ? params.cardId : null,
+      index: Number.isInteger(params.index) ? params.index : null,
+    });
+    if (!r.ok) return r;
+    const ev = r.events[0];
+    const who = this.displayName(seat);
+    const target = ev.target != null ? ` em ${this.displayName(ev.target)}` : '';
+    const note = ev.swapped === false ? ' (nada melhor para trocar)' : '';
+    this.addLog(`${who} usou ${a.name}${target}${note}.`);
+    this.afterEvents(r.events, seat, { type: 'ability' });
+    this.emit(r.events);
+    this.changed();
+    this.schedule();
+    return ok({ data: r.data });
+  }
+
   afterEvents(events, actorSeat, action) {
     for (const ev of events) {
       if (ev.type === 'handEnd') {
@@ -520,11 +563,20 @@ class Table {
   aiConfigFor(i) {
     const s = this.seats[i];
     if (s.kind === 'bot') return { botId: s.botId, difficulty: s.difficulty, memory: this.botMemory };
-    return { botId: 'leni', difficulty: s.autopilotDifficulty || 'normal', memory: this.botMemory };
+    return { botId: 'oren', difficulty: s.autopilotDifficulty || 'normal', memory: this.botMemory };
   }
 
   aiAct(i, reason) {
     const view = E.getView(this.match, i);
+    // bots com habilidade (Dália) decidem antes de jogar a carta
+    if (reason === 'ai' && this.seats[i].kind === 'bot') {
+      const a = this.abilityOf(i);
+      const st = a ? AB.status(this.match, i, a.id) : null;
+      if (st && st.usable) {
+        const want = AI.decideAbility(view, this.aiConfigFor(i), st);
+        if (want && this.useAbility(i, want, { byAI: true }).ok) return; // joga depois da animação
+      }
+    }
     const d = AI.decide(view, this.aiConfigFor(i));
     if (!d) return;
     if (reason === 'timeout') this.emit([{ type: 'timeout', seat: i }]);
@@ -554,10 +606,10 @@ class Table {
     if (humanSeats.length === 0 && aiSeats.length) {
       const i = aiSeats[0];
       const s = this.seats[i];
-      const persona = s.kind === 'bot' ? BOTS[s.botId] : BOTS.leni;
+      const persona = s.kind === 'bot' ? BOTS[s.botId] : BOTS.oren;
       const base = this.cfg.botDelayMs;
       const delay = act.kind === 'play'
-        ? base * (0.7 + Math.random() * 0.8) * (persona.id === 'leni' ? 1.2 : 1)
+        ? base * (0.7 + Math.random() * 0.8) * (persona.id === 'oren' || persona.id === 'leni' ? 1.2 : 1)
         : base * (1 + Math.random());
       this.timers.ai = setTimeout(() => {
         this.timers.ai = null;
@@ -655,6 +707,8 @@ class Table {
           if (winners.length && Math.random() < 0.6) this.say(pick(winners), 'winHand', 'happy', 0.8);
           else if (losers.length) this.say(pick(losers), 'loseHand', 'angry', 0.6);
         }
+      } else if (ev.type === 'ability') {
+        this.abilityReaction(ev);
       } else if (ev.type === 'matchEnd') {
         const winners = this.seats.map((s, i) => i).filter((i) => this.teamOf(i) === ev.winnerTeam && this.seats[i].kind === 'bot');
         const losers = this.seats.map((s, i) => i).filter((i) => this.teamOf(i) !== ev.winnerTeam && this.seats[i].kind === 'bot');
@@ -663,6 +717,25 @@ class Table {
       }
     }
     void actorSeat;
+  }
+
+  abilityReaction(ev) {
+    const bots = (pred) => this.seats.map((s, i) => i).filter((i) => this.seats[i].kind === 'bot' && pred(i));
+    const key = { clarividencia: 'abVision', reflexao: 'abBlind', pancada: 'abPancada', manga: 'abManga', substituicao: 'abSubst' }[ev.ability];
+    if (!key) return;
+    if (ev.ability === 'substituicao') {
+      // a própria Dália comenta; o alvo (se for bot) reclama em seguida
+      const caster = this.seats[ev.seat];
+      if (caster && caster.kind === 'bot' && caster.controller === 'ai') this.say(ev.seat, ev.swapped ? 'substUse' : 'substFail', null, 1.4);
+      const t = this.seats[ev.target];
+      if (ev.swapped && t && t.kind === 'bot') setTimeout(() => this.say(ev.target, 'abSubst', null, 1.2), 1500).unref?.();
+      return;
+    }
+    // o alvo reclama; sem alvo, algum adversário de quem usou comenta
+    let who = ev.target != null && this.seats[ev.target] && this.seats[ev.target].kind === 'bot' ? [ev.target] : [];
+    if (!who.length) who = bots((i) => this.teamOf(i) !== this.teamOf(ev.seat));
+    if (!who.length) who = bots(() => true);
+    if (who.length) setTimeout(() => this.say(pick(who), key, null, 0.95), 1300).unref?.();
   }
 
   // ---------------------------------------------------------------- visões
@@ -674,12 +747,22 @@ class Table {
         name: s.name, avatar: s.avatar, online: this.isOnline(s.playerId), autopilot: !!s.autopilot, left: !!s.left,
         muted: this.muted.has(s.playerId),
       });
+      const a = AB.abilityForAvatar(s.avatar);
+      if (a) {
+        base.ability = a.id;
+        base.abilityReadyIn = this.match ? AB.readyIn(this.match, i) : 0;
+      }
       if (forMaster) Object.assign(base, { playerId: s.playerId, autopilotDifficulty: s.autopilotDifficulty || 'normal' });
     } else if (s.kind === 'bot') {
       Object.assign(base, {
         name: s.displayName, botId: s.botId, title: BOTS[s.botId].title, controller: s.controller,
         difficulty: s.difficulty, online: true,
       });
+      const a = AB.abilityForBot(s.botId);
+      if (a) {
+        base.ability = a.id;
+        base.abilityReadyIn = this.match ? AB.readyIn(this.match, i) : 0;
+      }
       if (forMaster) base.controllerId = s.controllerId;
     }
     return base;
@@ -733,6 +816,7 @@ class Table {
         role: mySeat >= 0 ? 'player' : ctrl >= 0 ? 'master-bot' : isMaster ? 'master' : 'spectator',
         muted: this.muted.has(player.id),
         autopilot: mySeat >= 0 ? !!this.seats[mySeat].autopilot : false,
+        ability: canAct ? this.abilityStatusFor(viewSeat) : null,
       },
       game,
       actors: act ? { kind: act.kind, seats: act.seats } : null,
@@ -741,6 +825,17 @@ class Table {
       spectators: this.spectators.size,
       results: this.results.slice(-5),
     };
+  }
+
+  abilityStatusFor(seat) {
+    if (!(seat >= 0)) return null;
+    const a = this.abilityOf(seat);
+    if (!a) return null;
+    if (!this.match) return { id: a.id, name: a.name, cooldown: a.cooldown, readyIn: 0, usable: false, reason: 'Aguardando a partida.', targets: [] };
+    const st = AB.status(this.match, seat, a.id);
+    if (this.status !== 'playing') { st.usable = false; st.reason = 'A partida não está em andamento.'; }
+    else if (!this.humanControlled(seat)) { st.usable = false; st.reason = 'Piloto automático ligado.'; }
+    return st;
   }
 
   adminSummary(getPlayer) {
@@ -758,6 +853,7 @@ class Table {
       handNo: this.match ? this.match.handNo : 0,
       value: this.match && this.match.hand ? this.match.hand.value : 1,
       history: this.match ? this.match.history.slice(-30) : [],
+      abilityLog: this.match && this.match.abilityLog ? this.match.abilityLog.slice(-20).map((e) => ({ ...e, name: this.displayName(e.seat), targetName: e.target != null ? this.displayName(e.target) : null })) : [],
       results: this.results.slice(-20),
       log: this.log.slice(-40),
       createdAt: this.createdAt,
@@ -823,6 +919,8 @@ function moodFor(key) {
     truco: 'taunt', six: 'taunt', nine: 'taunt', twelve: 'taunt', accept: 'confident', raise: 'taunt', run: 'sad',
     opponentRuns: 'laugh', winTrick: 'happy', loseTrick: 'angry', winHand: 'happy', loseHand: 'angry',
     winMatch: 'cheer', loseMatch: 'angry', manilha: 'taunt', greet: 'happy', idle: 'idle', iron: 'surprised',
+    abVision: 'angry', abBlind: 'surprised', abPancada: 'surprised', abManga: 'angry',
+    abSubst: 'angry', substUse: 'taunt', substFail: 'sad',
   }[key] || 'happy';
 }
 

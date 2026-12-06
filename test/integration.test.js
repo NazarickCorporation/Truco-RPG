@@ -321,3 +321,114 @@ test('mesas e partidas são recuperadas após reinício do servidor', async () =
   assert.ok(g2.tokenIndex.has(sha256(token)));
   g2.shutdown();
 });
+
+test('habilidades pela rede: validadas no servidor e sem vazar cartas', async () => {
+  const srv = await startServer();
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Arcana', mode: '1v1', autoStart: false, turnTime: 0 });
+    const k = await player(srv, 'Kennay', 'cartomante');
+    const s = await player(srv, 'Seirios', 'guerreiro');
+    await k.req({ t: 'join', tableId, seat: 0 });
+    await s.req({ t: 'join', tableId, seat: 1 });
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const vk = await k.waitView((v) => v.game && v.game.phase === 'playing');
+    assert.equal(vk.you.ability.id, 'manga');
+    assert.equal(vk.seats[1].ability, 'reflexao');
+    const turn = vk.game.hand.turn;
+    const [first, second] = turn === 0 ? [k, s] : [s, k];
+
+    // fora da vez: recusado
+    let r = await second.req({ t: 'ability', target: turn });
+    assert.equal(r.ok, false);
+    // Mestre como espectador não usa habilidade
+    r = await m.req({ t: 'ability' });
+    assert.equal(r.ok, false);
+
+    if (first === k) {
+      // Kennay troca a carta mais fraca; só ele recebe a carta nova
+      const t = srv.game.tables.get(tableId);
+      const mr = t.match.hand.manilhaRank;
+      const C = require('../server/truco/cards');
+      const mine = t.match.hand.cards[0].slice().sort((x, y) => C.cardPower(x, mr) - C.cardPower(y, mr));
+      s.clear();
+      r = await k.req({ t: 'ability', cardId: mine[0] });
+      assert.ok(r.ok, r.error);
+      assert.ok(C.cardPower(r.data.newCard, mr) > C.cardPower(mine[0], mr));
+      const ev = await s.waitFor((x) => x.t === 'events' && x.events.some((e) => e.type === 'ability'));
+      assert.ok(!JSON.stringify(s.inbox).includes(`"${r.data.newCard}"`), 'adversário soube da carta nova');
+      assert.equal(ev.events.find((e) => e.type === 'ability').ability, 'manga');
+      r = await k.req({ t: 'ability', cardId: mine[1] });
+      assert.equal(r.ok, false, 'recarga ignorada');
+    } else {
+      // Seirios ofusca Kennay: Kennay não recebe as próprias cartas e não escolhe por id
+      r = await s.req({ t: 'ability' });
+      assert.ok(r.ok, r.error);
+      const blindView = await k.waitView((v) => v.game.hand.blind === true);
+      assert.equal(blindView.game.hand.myCards, null);
+      const sv = await s.waitView((v) => v.game.hand.blinded.includes(0));
+      await s.req({ t: 'play', cardId: sv.game.hand.myCards[0] });
+      const kv = await k.waitView((v) => v.game.hand.turn === 0 && v.game.hand.blind);
+      const real = srv.game.tables.get(tableId).match.hand.cards[0][0];
+      r = await k.req({ t: 'play', cardId: real });
+      assert.equal(r.ok, false);
+      r = await k.req({ t: 'play', index: 0 });
+      assert.ok(r.ok, r.error);
+      void kv;
+    }
+    for (const x of [m, k, s]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('Dália: a IA usa a Substituição sozinha e o Mestre pode usá-la ao controlar o bot', async () => {
+  const srv = await startServer({ botDelayMs: 20, handPauseMs: 50 });
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Truques', mode: '1v1', autoStart: false, turnTime: 0,
+      bots: [{ botId: 'dalia', seat: 0, difficulty: 'easy' }, { botId: 'dara', seat: 1, difficulty: 'easy' }] });
+    const t = srv.game.tables.get(tableId);
+    const seen = [];
+    const orig = t.hooks.onEvents;
+    t.hooks = { ...t.hooks, onEvents: (tt, evs) => { for (const e of evs) if (e.type === 'ability') seen.push(e); return orig(tt, evs); } };
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const t0 = Date.now();
+    while (!seen.length && Date.now() - t0 < 15000 && t.status === 'playing') await new Promise((r) => setTimeout(r, 30));
+    assert.ok(seen.length, 'a Dália (IA) usou a habilidade');
+    assert.equal(seen[0].ability, 'substituicao');
+    assert.equal(seen[0].seat, 0);
+    // Dara (sem habilidade) nunca usa nada
+    assert.ok(seen.every((e) => e.seat === 0));
+
+    // agora o Mestre assume a Dália (partida reiniciada: habilidade pronta)
+    let r = await m.req({ t: 'admin', op: 'takeControl', tableId, seat: 0 });
+    assert.ok(r.ok, r.error);
+    r = await m.req({ t: 'admin', op: 'restart', tableId });
+    assert.ok(r.ok, r.error);
+    if (t.status !== 'playing') assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    // espera a vez da Dália com a habilidade pronta (respondendo truco/mão de onze se aparecer)
+    const t1 = Date.now();
+    let v = null;
+    while (Date.now() - t1 < 20000) {
+      const cur = t.viewFor({ id: m.welcome.playerId }, true);
+      if (cur.you.ability && cur.you.ability.usable) { v = cur; break; }
+      const L = cur.game && cur.game.legal;
+      if (L && L.respond) await m.req({ t: 'respond', answer: 'accept' });
+      else if (L && L.eleven) await m.req({ t: 'eleven', choice: 'play' });
+      else if (L && L.play && t.status === 'playing') await m.req({ t: 'play', index: 0 });
+      await new Promise((res) => setTimeout(res, 40));
+    }
+    assert.ok(v, 'habilidade pronta para o Mestre');
+    assert.equal(v.you.ability.id, 'substituicao');
+    // um jogador comum não consegue usar pela Dália
+    const p = await player(srv, 'Curioso');
+    await p.req({ t: 'watch', tableId });
+    r = await p.req({ t: 'ability' });
+    assert.equal(r.ok, false);
+    r = await m.req({ t: 'ability' });
+    assert.ok(r.ok, r.error);
+    assert.equal(typeof r.data.swapped, 'boolean');
+    r = await m.req({ t: 'ability' });
+    assert.equal(r.ok, false, 'recarga respeitada');
+    for (const x of [m, p]) x.close();
+  } finally { await srv.stop(); }
+});

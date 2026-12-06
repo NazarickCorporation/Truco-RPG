@@ -7,16 +7,35 @@ export const CHARACTERS = {
     desc: 'Ruiva, sardenta e provocadora. Adora blefar e pedir truco com teatro.',
     head: [0.53, 0.17], body: 0.48, facing: 1, scale: 1.0, eyes: [], color: '#c2452d',
   },
-  oren: {
-    id: 'oren', kind: 'bot', name: 'Oren', title: 'O Garçom',
+  tovin: {
+    id: 'tovin', kind: 'bot', name: 'Tovin', title: 'O Garçom',
     desc: 'Brincalhão e imprevisível. Alterna jogadas ousadas e conservadoras.',
     head: [0.43, 0.16], body: 0.42, facing: 1, scale: 1.0, eyes: [], color: '#b5651d', wide: 'right',
   },
-  leni: {
-    id: 'leni', kind: 'bot', name: 'Leni', title: 'O Taverneiro',
+  oren: {
+    id: 'oren', kind: 'bot', name: 'Oren', title: 'O Taverneiro',
     desc: 'Experiente e calculista. Observa a mesa e blefa com cautela.',
     head: [0.5, 0.15], body: 0.5, facing: 0, scale: 1.04,
     eyes: [[0.455, 0.142, 0.05], [0.56, 0.155, 0.05]], color: '#8a5a2b',
+  },
+  leni: {
+    id: 'leni', kind: 'bot', name: 'Leni', title: 'A Escrivã',
+    desc: 'Guarda o livro de contas da taverna. Metódica, anota cada blefe.',
+    head: [0.62, 0.27], body: 0.55, facing: 1, scale: 0.8,
+    eyes: [[0.615, 0.285, 0.05], [0.705, 0.335, 0.045]], color: '#b5652b',
+  },
+  dalia: {
+    id: 'dalia', kind: 'bot', name: 'Dália', title: 'A Ilusionista',
+    desc: 'Olhos violeta e mãos rápidas. Blefa com charme e troca cartas sem ninguém ver.',
+    head: [0.6, 0.2], body: 0.55, facing: 1, scale: 0.93,
+    eyes: [[0.585, 0.19, 0.05], [0.68, 0.23, 0.045]], color: '#9b3fd0',
+    hand: [0.63, 0.38],
+  },
+  dara: {
+    id: 'dara', kind: 'bot', name: 'Dara', title: 'A Ferreira',
+    desc: 'Ferreira de braço forte e voz alta. Pede truco como quem bate na bigorna.',
+    head: [0.5, 0.17], body: 0.5, facing: 1, scale: 1.03,
+    eyes: [[0.47, 0.16, 0.04], [0.555, 0.17, 0.04]], color: '#d0521f',
   },
   elfo: {
     id: 'elfo', kind: 'avatar', name: 'Meia Noite', title: 'Mago Élfico',
@@ -28,6 +47,7 @@ export const CHARACTERS = {
     id: 'guerreiro', kind: 'avatar', name: 'Seirios', title: 'Guerreiro Blindado',
     desc: 'Cavaleiro de armadura prateada, elmo de crista vermelha e escudo redondo.',
     head: [0.52, 0.27], body: 0.5, facing: 1, scale: 1.02, eyes: [], color: '#b8bcc8',
+    shield: [0.3, 0.74], visor: [0.6, 0.33],
   },
   lupina: {
     id: 'lupina', kind: 'avatar', name: 'Luci', title: 'Guerreira Lupina',
@@ -40,11 +60,12 @@ export const CHARACTERS = {
     desc: 'Sorriso malicioso, capa verde e dourada e cartas mágicas flutuantes.',
     head: [0.53, 0.15], body: 0.53, facing: 0, scale: 1.0,
     eyes: [[0.515, 0.208, 0.04], [0.578, 0.204, 0.032]], color: '#3f8a5a',
+    sleeve: [0.6, 0.5], hand: [0.53, 0.4],
   },
 };
 
 export const AVATAR_IDS = ['elfo', 'guerreiro', 'lupina', 'cartomante'];
-export const BOT_IDS = ['brena', 'oren', 'leni'];
+export const BOT_IDS = ['brena', 'tovin', 'oren', 'leni', 'dalia', 'dara'];
 
 const base = 'assets/characters/';
 const images = {};

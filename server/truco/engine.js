@@ -31,8 +31,12 @@ function createMatch({ mode = '1v1', rulesId = 'paulista', firstDealer = null } 
     winnerTeam: null,
     hand: null,
     history: [],
+    abilityReadyAt: {}, // assento → nº da mão em que a habilidade volta
+    blind: {},          // assento → true enquanto estiver ofuscado (Reflexão)
   };
 }
+
+const isBlind = (m, seat) => !!(m.blind && m.blind[seat]);
 
 function startHand(m, rng = C.secureRandomInt) {
   if (m.phase === 'matchOver') return fail('A partida já terminou.');
@@ -73,6 +77,7 @@ function startHand(m, rng = C.secureRandomInt) {
     elevenTeam,
     betsAllowed: special === 'normal',
     result: null,
+    vision: {}, // Clarividência: assento que vê → assento observado
   };
   m.phase = special === 'eleven' ? 'eleven' : 'playing';
   return ok([{ type: 'deal', handNo: m.handNo, dealer: m.dealer, mao, vira, special, elevenTeam }]);
@@ -99,7 +104,7 @@ function legalActions(m, seat) {
   if (!h || seat == null) return res;
   if (m.phase === 'playing' && !h.pending && h.turn === seat) {
     res.play = true;
-    res.cover = canCover(m);
+    res.cover = canCover(m) && !isBlind(m, seat);
   }
   if (canBet(m, seat)) res.bet = nextBetValue(m.rules, h.value);
   if (m.phase === 'playing' && h.pending && teamOf(seat) === h.pending.toTeam) {
@@ -181,22 +186,26 @@ function playCard(m, seat, { cardId = null, index = null, covered = false } = {}
   if (h.pending) return fail('Há um pedido aguardando resposta.');
   if (h.turn !== seat) return fail('Não é a sua vez.');
   const hand = h.cards[seat];
+  const blind = isBlind(m, seat);
   let idx = -1;
   if (cardId != null) {
     if (h.special === 'iron') return fail('Na Mão de Ferro escolha a carta pela posição.');
+    if (blind) return fail('Você está ofuscado: escolha a carta pela posição.');
     idx = hand.indexOf(cardId);
   } else if (Number.isInteger(index)) {
     idx = index;
   }
   if (!(idx >= 0 && idx < hand.length)) return fail('Essa carta não está na sua mão.');
   covered = !!covered;
+  if (covered && blind) return fail('Ofuscado não dá para esconder a carta.');
   if (covered && !canCover(m)) return fail('Carta coberta não é permitida nesta vaza.');
 
   const card = hand.splice(idx, 1)[0];
+  if (blind) delete m.blind[seat]; // a luz passa depois da jogada às cegas
   const trickNo = h.tricks.length - 1;
   const trick = h.tricks[trickNo];
   trick.plays.push({ seat, card, covered });
-  const events = [{ type: 'play', seat, card: covered ? null : card, covered, trickNo, handNo: h.no }];
+  const events = [{ type: 'play', seat, card: covered ? null : card, covered, trickNo, handNo: h.no, blind }];
 
   if (trick.plays.length < m.n) {
     h.turn = (seat + 1) % m.n;
@@ -332,11 +341,23 @@ function getView(m, seat = null) {
     result: h.result ? { ...h.result } : null,
     myCards: null,
     partnerCards: null,
+    // efeitos públicos das habilidades (quem está ofuscado / quem observa quem)
+    blinded: Object.keys(m.blind || {}).filter((k) => m.blind[k]).map(Number),
+    watching: Object.entries(h.vision || {}).map(([by, target]) => ({ by: Number(by), target })),
+    blind: false,
+    vision: null,
   };
   if (isSeat) {
-    v.hand.myCards = h.special === 'iron' ? null : h.cards[seat].slice();
-    if (m.phase === 'eleven' && m.n === 4 && m.rules.elevenSeesPartner && teamOf(seat) === h.elevenTeam) {
+    const blind = isBlind(m, seat);
+    v.hand.blind = blind;
+    v.hand.myCards = h.special === 'iron' || blind ? null : h.cards[seat].slice();
+    if (!blind && m.phase === 'eleven' && m.n === 4 && m.rules.elevenSeesPartner && teamOf(seat) === h.elevenTeam) {
       v.hand.partnerCards = h.cards[(seat + 2) % 4].slice();
+    }
+    // Clarividência: só quem usou recebe as cartas do alvo
+    const target = h.vision ? h.vision[seat] : undefined;
+    if (Number.isInteger(target) && h.special !== 'iron' && !blind) {
+      v.hand.vision = { seat: target, cards: h.cards[target].slice() };
     }
     v.legal = legalActions(m, seat);
   }
@@ -345,5 +366,5 @@ function getView(m, seat = null) {
 
 module.exports = {
   teamOf, createMatch, startHand, playCard, askBet, respondBet, decideEleven, abortMatch,
-  getView, legalActions, pendingActors, handWinner, canCover, canBet,
+  getView, legalActions, pendingActors, handWinner, canCover, canBet, isBlind,
 };

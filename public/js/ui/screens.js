@@ -3,6 +3,7 @@
 import { h, clear, modal, toast, button } from './dom.js';
 import { CHARACTERS, AVATAR_IDS, BOT_IDS, portraitURL, fullURL } from '../characters.js';
 import { cardDataURL, DECKS, DECK_BY_AVATAR, isSmoothDeck } from '../cards-art.js';
+import { ABILITY_BY_AVATAR, ABILITY_INFO, abilityInfo, abilityIconURL } from '../abilities-art.js';
 
 export function renderTitle(app) {
   const root = clear(app.screenEl);
@@ -40,6 +41,7 @@ export function renderSelect(app) {
       h('div.char-name', c.name),
       h('div.char-title', c.title),
       h('div.char-desc', c.desc),
+      abilityPreview(app, ABILITY_BY_AVATAR[id]),
       deckPreview(DECK_BY_AVATAR[id]));
   });
   go.onclick = async () => {
@@ -61,6 +63,16 @@ export function renderSelect(app) {
     err,
     h('div.row-end', button('◀ Voltar', () => app.go('title'), 'small'))));
   refresh();
+}
+
+function abilityPreview(app, base) {
+  if (!base) return null;
+  const a = abilityInfo(app, base.id);
+  return h('div.char-ability', { title: a.long },
+    h('img', { src: abilityIconURL(a.id, { size: 32 }), alt: '' }),
+    h('div',
+      h('div.ca-name', a.name, h('span.ca-cd', ` • recarga ${a.cooldown} mãos`)),
+      h('div.ca-desc', a.short)));
 }
 
 function deckPreview(deck) {
@@ -211,6 +223,16 @@ export function openRules(app) {
       h('p', 'Quando só uma equipe tem 11 pontos, ela vê as próprias cartas (e as do parceiro) e decide: jogar valendo 3 pontos ou correr, dando 1 ponto ao adversário. Não se pede truco na Mão de Onze.'),
       h('h3', 'Mão de Ferro'),
       h('p', 'Se as duas equipes tiverem 11, ninguém vê as próprias cartas: todos jogam às cegas e quem vencer a mão vence a partida.'),
+      h('h3', 'Habilidades especiais'),
+      h('p', 'Cada aventureiro tem uma habilidade. Use-a na sua vez, antes de jogar a carta (não vale com pedido de truco pendente nem na Mão de Ferro). Depois de usada, ela recarrega por algumas mãos. Entre os bots da casa, só a Dália tem habilidade: ela decide sozinha quando usar, e o Mestre também pode usá-la quando controla a Dália.'),
+      h('div.rules-abilities', Object.values(ABILITY_INFO).map((base) => {
+        const a = abilityInfo(app, base.id);
+        const ch = CHARACTERS[a.avatar || a.bot];
+        const who = ch ? (a.bot ? `${ch.name}, bot` : ch.name) : '';
+        return h('div.rules-ability',
+          h('img', { src: abilityIconURL(a.id, { size: 32 }), alt: '' }),
+          h('div', h('b', `${a.name} (${who}) — recarga ${a.cooldown} mãos. `), a.long));
+      })),
       h('h3', 'Na mesa'),
       h('p', 'Toque/clique numa carta da sua mão para jogá-la (ative a confirmação nas Configurações, se preferir). Arraste na cena ou mova o mouse para olhar ao redor. Abra o chat pelo balão no canto.'),
       app.table && app.table.rulesName ? h('p.small', 'Variante desta mesa: ' + app.table.rulesName) : null),

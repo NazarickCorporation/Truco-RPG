@@ -176,7 +176,7 @@ function winProbability(ctx, samples, opts = {}, firstMove = null) {
 
 function profile(botId, difficulty) {
   return {
-    p: BOTS[botId] || BOTS.oren,
+    p: BOTS[botId] || BOTS.tovin,
     d: DIFFICULTIES[difficulty] || DIFFICULTIES.normal,
   };
 }
@@ -309,7 +309,7 @@ function decideBet(ctx, cfg) {
   if (my + proposed >= target) threshold -= 0.04;
   threshold += (proposed - 3) * 0.01;
   // antes de qualquer carta, o calculista espera ver a mesa
-  if (h.tricks.length === 1 && h.tricks[0].plays.length === 0 && per.id === 'leni') threshold += 0.05;
+  if (h.tricks.length === 1 && h.tricks[0].plays.length === 0 && (per.id === 'oren' || per.id === 'leni')) threshold += 0.05;
   if (p >= threshold) return { type: 'bet', bluff: false, p };
   const bluffChance = per.bluff * d.bluffMul * (proposed <= 3 ? 1 : 0.5);
   const safe = opp + proposed < target && h.value < 9;
@@ -374,6 +374,38 @@ function decide(view, cfg = {}) {
 }
 
 /**
+ * Bots com habilidade (Dália: Substituição) decidem se usam agora.
+ * Só olha a visão do próprio assento: as cartas dela e o que está na mesa.
+ * Nunca recebe nem consulta as cartas dos adversários.
+ * @returns {{target:number}|null}
+ */
+function decideAbility(view, cfg = {}, status = null) {
+  if (!status || !status.usable || status.id !== 'substituicao') return null;
+  if (!view || !view.hand || !view.legal || !view.legal.play) return null;
+  const h = view.hand;
+  const mine = h.myCards;
+  if (!mine || !mine.length || !status.targets || !status.targets.length) return null;
+  const pw = (c) => C.cardPower(c, h.manilhaRank);
+  const worst = Math.min(...mine.map(pw));
+  const diff = cfg.difficulty || 'normal';
+  let use;
+  if (diff === 'easy') {
+    use = Math.random() < 0.4;
+  } else {
+    // vale trocar quando a pior carta dela é fraca (comuns vão de 0 = 4 até 9 = 3)
+    const limit = (diff === 'hard' ? 6 : 5) + (h.value >= 3 ? 1 : 0);
+    use = worst <= limit || (diff === 'normal' && Math.random() < 0.1);
+  }
+  if (!use) return null;
+  // alvo: quem ainda vai jogar nesta vaza; depois, quem tem mais cartas
+  const trick = h.tricks[h.tricks.length - 1];
+  const played = new Set(trick.plays.map((p) => p.seat));
+  const cands = status.targets.slice().sort((a, b) =>
+    (Number(played.has(a)) - Number(played.has(b))) || (h.counts[b] - h.counts[a]) || (Math.random() - 0.5));
+  return { target: cands[0] };
+}
+
+/**
  * Atualiza a memória pública de blefes ao fim de uma mão.
  * Usa apenas cartas que foram abertas na mesa.
  */
@@ -395,4 +427,4 @@ function observeHand(memory, view, askerSeats = []) {
   return memory;
 }
 
-module.exports = { decide, observeHand, winProbability, buildContext, heuristicPlay };
+module.exports = { decide, decideAbility, observeHand, winProbability, buildContext, heuristicPlay };

@@ -8,6 +8,22 @@ const BET_STYLE = {
   12: { text: 'DOZE!', color: '#ff2a4a', outline: '#200008', inner: '#ffd0e0', scale: 1.65, shake: 22, flash: 'rgba(255,255,255,0.6)', parts: 150, lightning: true, embers: true },
 };
 
+// Tipos de partícula: cores, velocidade, gravidade, vida, tamanho.
+const KINDS = {
+  spark: { colors: ['#ffd24a', '#ffb347', '#fff3c0'], speed: 120, flat: 1, lift: 20, g: 160, life: [0.6, 0.7], size: 1, drag: 0.99 },
+  dust: { colors: ['#8a6a4a', '#a8865c', '#6b4f36'], speed: 40, flat: 0.4, lift: 20, g: 10, life: [0.6, 0.7], size: 1.8, drag: 0.94 },
+  confetti: { colors: ['#d1342b', '#e0a83a', '#3f8a5a', '#4a6ab8', '#fff4dc'], speed: 120, flat: 1, lift: 120, g: 90, life: [2.2, 1], size: 1.4, drag: 0.99 },
+  ember: { colors: ['#ff7a2a', '#ffb347', '#ff4a1a'], speed: 120, flat: 1, lift: 60, g: -30, life: [0.6, 0.7], size: 1, drag: 0.99 },
+  coin: { colors: ['#e6b84a', '#fff0a8'], speed: 120, flat: 1, lift: 20, g: 160, life: [0.6, 0.7], size: 1, drag: 0.99 },
+  // habilidades
+  nature: { colors: ['#7cff8a', '#3fd16b', '#c8ff9a', '#ffe680', '#a0ffd0'], speed: 70, flat: 0.8, lift: 40, g: -25, life: [0.9, 0.9], size: 1.2, drag: 0.97, twinkle: true, wob: true },
+  light: { colors: ['#ffffff', '#fff7d0', '#ffe27a', '#d8f0ff'], speed: 170, flat: 1, lift: 10, g: 40, life: [0.4, 0.5], size: 1.2, drag: 0.95, twinkle: true },
+  arcane: { colors: ['#c77dff', '#ff7ae0', '#8a5cff', '#f0d0ff', '#7ae8ff'], speed: 80, flat: 1, lift: 35, g: -40, life: [0.7, 0.8], size: 1.2, drag: 0.96, twinkle: true, wob: true },
+  splinter: { colors: ['#7a4a26', '#a8703c', '#5a3418', '#c89058'], speed: 150, flat: 0.7, lift: 110, g: 380, life: [0.7, 0.5], size: 1.6, drag: 0.99 },
+  petal: { colors: ['#c77dff', '#8a3fd0', '#ff7ae0', '#e9c8ff', '#b45cff'], speed: 95, flat: 1, lift: 45, g: 55, life: [1.1, 0.9], size: 1.7, drag: 0.96, wob: true },
+  star: { colors: ['#fff3a0', '#ffffff', '#ffd24a'], speed: 60, flat: 1, lift: 10, g: 0, life: [0.5, 0.6], size: 1.4, drag: 0.92, twinkle: true },
+};
+
 export class FX {
   constructor() {
     this.parts = [];
@@ -15,6 +31,9 @@ export class FX {
     this.shakeAmp = 0;
     this.flash = null;
     this.bolts = [];
+    this.beams = [];
+    this.flares = [];
+    this.rings = [];
     this.quality = 1;
   }
 
@@ -31,20 +50,14 @@ export class FX {
     n = Math.round(n * (this.quality > 0 ? 1 : 0.3));
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
-      const sp = (kind === 'dust' ? 40 : 120) * (0.3 + Math.random()) * u / 3;
-      const colors = {
-        spark: ['#ffd24a', '#ffb347', '#fff3c0'],
-        dust: ['#8a6a4a', '#a8865c', '#6b4f36'],
-        confetti: ['#d1342b', '#e0a83a', '#3f8a5a', '#4a6ab8', '#fff4dc'],
-        ember: ['#ff7a2a', '#ffb347', '#ff4a1a'],
-        coin: ['#e6b84a', '#fff0a8'],
-      }[kind] || ['#fff'];
+      const K = KINDS[kind] || KINDS.spark;
+      const sp = K.speed * (0.3 + Math.random()) * u / 3;
       this.parts.push({
-        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * (kind === 'dust' ? 0.4 : 1) - (kind === 'confetti' ? 120 : kind === 'ember' ? 60 : 20) * u / 3,
-        g: kind === 'ember' ? -30 : kind === 'confetti' ? 90 : kind === 'dust' ? 10 : 160,
-        life: kind === 'confetti' ? 2.2 + Math.random() : 0.6 + Math.random() * 0.7, age: 0,
-        color: colors[Math.floor(Math.random() * colors.length)], size: Math.max(1, Math.round(u * (kind === 'confetti' ? 1.4 : kind === 'dust' ? 1.8 : 1))),
-        kind,
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * K.flat - K.lift * u / 3,
+        g: K.g,
+        life: K.life[0] + Math.random() * K.life[1], age: 0,
+        color: K.colors[Math.floor(Math.random() * K.colors.length)], size: Math.max(1, Math.round(u * K.size)),
+        kind, drag: K.drag, twinkle: !!K.twinkle, wob: K.wob ? Math.random() * 6 : 0,
       });
     }
   }
@@ -75,18 +88,141 @@ export class FX {
     }
   }
 
+  /**
+   * Feixe entre dois pontos (px do dispositivo).
+   * kind 'motes': luzinhas que viajam numa curva; 'ray': raio de luz largo.
+   */
+  beam(from, to, { kind = 'motes', colors = ['#7cff8a', '#c8ff9a'], dur = 0.9, delay = 0, width = 6, u = 3, curve = 0.25, count = 26 } = {}) {
+    this.beams.push({ from, to, kind, colors, dur, start: performance.now() / 1000 + delay, width, u, curve, count, seed: Math.random() * 10 });
+  }
+
+  /** Clarão com raios girando (reflexo de luz). */
+  flare(x, y, { color = '255,250,220', radius = 120, dur = 0.9, rays = 8, delay = 0 } = {}) {
+    this.flares.push({ x, y, color, radius, dur, rays, start: performance.now() / 1000 + delay, rot: Math.random() * Math.PI });
+  }
+
+  /** Onda de choque em anel de pixels. */
+  ring(x, y, { color = '#ffd24a', radius = 160, dur = 0.6, u = 3, delay = 0, squash = 0.45 } = {}) {
+    this.rings.push({ x, y, color, radius, dur, u, start: performance.now() / 1000 + delay, squash });
+  }
+
+  drawBeams(ctx, now) {
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i];
+      const k = (now - b.start) / b.dur;
+      if (k > 1.25) { this.beams.splice(i, 1); continue; }
+      if (k < 0) continue;
+      const dx = b.to.x - b.from.x, dy = b.to.y - b.from.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      const at = (t) => {
+        const bend = Math.sin(t * Math.PI) * b.curve * len;
+        return { x: b.from.x + dx * t + nx * bend, y: b.from.y + dy * t + ny * bend };
+      };
+      if (b.kind === 'ray') {
+        const grow = Math.min(1, k / 0.2);
+        const fade = k > 0.6 ? Math.max(0, 1 - (k - 0.6) / 0.65) : 1;
+        const tip = { x: b.from.x + dx * grow, y: b.from.y + dy * grow };
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const [w, a] of [[b.width * 3.2, 0.18], [b.width * 1.6, 0.35], [b.width * 0.6, 0.9]]) {
+          ctx.globalAlpha = a * fade;
+          ctx.fillStyle = b.colors[0];
+          ctx.beginPath();
+          ctx.moveTo(b.from.x + nx * w * 0.35, b.from.y + ny * w * 0.35);
+          ctx.lineTo(tip.x + nx * w, tip.y + ny * w);
+          ctx.lineTo(tip.x - nx * w, tip.y - ny * w);
+          ctx.lineTo(b.from.x - nx * w * 0.35, b.from.y - ny * w * 0.35);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+        continue;
+      }
+      // luzinhas viajando
+      const s = Math.max(2, Math.round(b.u * 1.3));
+      for (let j = 0; j < b.count; j++) {
+        const t = k * 1.25 - j / b.count * 0.5;
+        if (t < 0 || t > 1) continue;
+        const p = at(t);
+        const wob = Math.sin((t * 14 + j * 1.7 + b.seed)) * b.width * b.u * 0.6;
+        ctx.globalAlpha = Math.min(1, (1 - t) * 3) * (0.6 + 0.4 * Math.sin(now * 25 + j));
+        ctx.fillStyle = b.colors[j % b.colors.length];
+        ctx.fillRect(Math.round(p.x + nx * wob), Math.round(p.y + ny * wob), s, s);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  drawFlares(ctx, now) {
+    for (let i = this.flares.length - 1; i >= 0; i--) {
+      const f = this.flares[i];
+      const k = (now - f.start) / f.dur;
+      if (k > 1) { this.flares.splice(i, 1); continue; }
+      if (k < 0) continue;
+      const a = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
+      const r = f.radius * (0.6 + 0.6 * Math.min(1, k * 3));
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
+      g.addColorStop(0, `rgba(${f.color},${0.95 * a})`);
+      g.addColorStop(0.25, `rgba(${f.color},${0.45 * a})`);
+      g.addColorStop(1, `rgba(${f.color},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(f.x - r, f.y - r, r * 2, r * 2);
+      ctx.translate(f.x, f.y);
+      ctx.rotate(f.rot + k * 1.2);
+      ctx.fillStyle = `rgba(${f.color},${0.55 * a})`;
+      for (let q = 0; q < f.rays; q++) {
+        ctx.rotate((Math.PI * 2) / f.rays);
+        const L = r * (q % 2 ? 1.5 : 2.4);
+        ctx.beginPath(); ctx.moveTo(0, -r * 0.04); ctx.lineTo(L, 0); ctx.lineTo(0, r * 0.04); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  drawRings(ctx, now) {
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      const k = (now - r.start) / r.dur;
+      if (k > 1) { this.rings.splice(i, 1); continue; }
+      if (k < 0) continue;
+      const e = 1 - Math.pow(1 - k, 2);
+      const R = r.radius * e;
+      const s = Math.max(2, Math.round(r.u * 1.5 * (1 - k * 0.5)));
+      const n = Math.max(24, Math.round(R / s * 1.2));
+      ctx.globalAlpha = 1 - k;
+      ctx.fillStyle = r.color;
+      for (let q = 0; q < n; q++) {
+        const ang = (q / n) * Math.PI * 2;
+        ctx.fillRect(Math.round(r.x + Math.cos(ang) * R), Math.round(r.y + Math.sin(ang) * R * r.squash), s, s);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
   draw(ctx, W, H, u, now, dt, portrait = false) {
+    this.drawFlares(ctx, now);
+    this.drawRings(ctx, now);
+    this.drawBeams(ctx, now);
     // partículas
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const p = this.parts[i];
       p.age += dt;
       if (p.age > p.life) { this.parts.splice(i, 1); continue; }
       p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-      p.vx *= p.kind === 'dust' ? 0.94 : 0.99;
-      ctx.globalAlpha = Math.min(1, (p.life - p.age) / 0.3);
+      if (p.wob) p.x += Math.sin(p.age * 7 + p.wob) * 18 * dt * p.size;
+      p.vx *= p.drag ?? 0.99;
+      ctx.globalAlpha = Math.min(1, (p.life - p.age) / 0.3) * (p.twinkle ? 0.55 + 0.45 * Math.sin(p.age * 30 + p.wob * 9) : 1);
       ctx.fillStyle = p.color;
       const s = p.size * (p.kind === 'dust' ? 1 + p.age * 2 : 1);
       ctx.fillRect(Math.round(p.x), Math.round(p.y), Math.round(s), Math.round(s));
+      if (p.twinkle && s >= 2 && Math.sin(p.age * 30 + p.wob * 9) > 0.6) {
+        const q = Math.round(s);
+        ctx.fillRect(Math.round(p.x) - q, Math.round(p.y), q, q); ctx.fillRect(Math.round(p.x) + q, Math.round(p.y), q, q);
+        ctx.fillRect(Math.round(p.x), Math.round(p.y) - q, q, q); ctx.fillRect(Math.round(p.x), Math.round(p.y) + q, q, q);
+      }
     }
     ctx.globalAlpha = 1;
     // raios

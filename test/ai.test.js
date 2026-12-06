@@ -30,7 +30,7 @@ function runMatch(mode, cfgFor, seed) {
 
 test('bots jogam partidas completas apenas com ações legais (todas as dificuldades)', () => {
   const diffs = ['easy', 'normal', 'hard'];
-  const bots = ['brena', 'oren', 'leni'];
+  const bots = ['brena', 'tovin', 'oren', 'leni', 'dalia', 'dara'];
   for (let i = 0; i < 9; i++) {
     const mode = i % 2 ? '2v2' : '1v1';
     runMatch(mode, (s) => ({ botId: bots[(s + i) % 3], difficulty: diffs[(s + i) % 3], memory: {} }), 100 + i);

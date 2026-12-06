@@ -52,7 +52,7 @@ function fadedSprite(id, img) {
 export class Actor {
   constructor(charId, rel, seat) {
     this.charId = charId;
-    this.ch = CHARACTERS[charId] || CHARACTERS.oren;
+    this.ch = CHARACTERS[charId] || CHARACTERS.tovin;
     this.rel = rel;
     this.seat = seat;
     this.phase = Math.random() * 10;
@@ -68,6 +68,25 @@ export class Actor {
     this.cards = 0;
     this.lastBox = null;
     this.deck = 'normal';
+    // efeitos de habilidades
+    this.glowEyes = null;    // cor dos olhos brilhando (Clarividência ativa)
+    this.blinded = false;    // ofuscado pela Reflexão
+    this.watched = false;    // alguém vê as cartas dele
+    this.faces = null;       // cartas reveladas (só para quem tem a visão)
+    this.hideFanUntil = 0;   // cartas no ar (Pancada)
+  }
+
+  /** Converte uma fração do sprite (fx, fy) em px de tela, usando o último quadro. */
+  pointAt(fx, fy) {
+    const b = this.lastBox;
+    if (!b) return null;
+    return { x: b.ox + (b.x0 + fx * b.wPx) * b.kx, y: b.oy + (-b.hPx + fy * b.hPx) * b.ky };
+  }
+
+  /** Ponto da cabeça (px de tela). */
+  headPoint() {
+    const b = this.lastBox;
+    return b ? { x: b.headX, y: b.headY } : null;
   }
 
   /** Inicia uma animação: slam, cheer, laugh, angry, surprised, sad, taunt, toast, glance, look. */
@@ -90,8 +109,9 @@ export class Actor {
       this.nextIdle = now + 4 + Math.random() * 6;
       const opts = ['glance', 'glance'];
       if (this.cards > 0) opts.push('look', 'look');
-      if (this.charId === 'brena' || this.charId === 'oren') opts.push('toast');
-      if (this.charId === 'leni') opts.push('think');
+      if (this.charId === 'brena' || this.charId === 'tovin') opts.push('toast');
+      if (this.charId === 'oren' || this.charId === 'leni' || this.charId === 'dalia') opts.push('think');
+      if (this.charId === 'dara') opts.push('taunt', 'cheer');
       this.play(opts[Math.floor(Math.random() * opts.length)]);
     }
     if (this.anim && now - this.anim.start > this.anim.dur) {
@@ -200,6 +220,21 @@ export class Actor {
         ctx.fillRect(lx - w / 2, ly + h / 2 - Math.max(1, h * 0.3), w, Math.max(1, h * 0.3));
       });
     }
+    // olhos brilhando (Clarividência)
+    if (this.glowEyes && this.ch.eyes && this.ch.eyes.length) {
+      const pulse = 0.7 + 0.3 * Math.sin(now * 6);
+      for (const [ex, ey, ew] of this.ch.eyes) {
+        const lx = x0 + ex * wPx, ly = -hPx + ey * hPx, r = ew * wPx * 1.6;
+        const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, r);
+        g.addColorStop(0, `rgba(230,255,220,${pulse})`);
+        g.addColorStop(0.3, this.glowEyes.replace('ALPHA', String(0.8 * pulse)));
+        g.addColorStop(1, this.glowEyes.replace('ALPHA', '0'));
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = g;
+        ctx.fillRect(lx - r, ly - r, r * 2, r * 2);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
     ctx.restore();
     const headFrac = flip ? 1 - this.ch.head[0] : this.ch.head[0];
     const headY = baseY + p.dy * u - hPx * (1 - this.ch.head[1]) * p.sy;
@@ -210,6 +245,7 @@ export class Actor {
       headW: hPx * 0.2,
       topY: baseY + p.dy * u - hPx * p.sy,
       baseX, baseY, hPx, wPx,
+      ox: baseX + p.dx * u, oy: baseY + p.dy * u, x0, kx: p.sx * (flip ? -1 : 1), ky: p.sy,
     };
     return p.impact ? { impact: true } : null;
   }
@@ -217,6 +253,7 @@ export class Actor {
   /** Cartas na mão (verso), seguradas acima da mesa. */
   drawFan(ctx, cam, u, now, off, offsetByAnim = 0) {
     if (this.cards <= 0) return;
+    if (now < this.hideFanUntil) return;
     const sw = seatWorld(cam, this.rel);
     const towards = this.rel === 'left' ? 1 : this.rel === 'right' ? -1 : 0;
     const fx = sw.x + towards * 0.14;
@@ -229,11 +266,20 @@ export class Actor {
     ctx.translate(c.x * u + off.x, c.y * u + off.y);
     ctx.imageSmoothingEnabled = img.width > 44;
     const n = this.cards;
+    const faces = this.faces && this.faces.length === n ? this.faces : null;
     for (let i = 0; i < n; i++) {
-      const a = (i - (n - 1) / 2) * 0.22 + towards * 0.15 + Math.sin(now * 1.3 + this.phase) * 0.02;
+      const a = (i - (n - 1) / 2) * (faces ? 0.3 : 0.22) + towards * 0.15 + Math.sin(now * 1.3 + this.phase) * 0.02;
       ctx.save();
       ctx.rotate(a);
-      ctx.drawImage(img, -cw / 2, -ch, cw, ch);
+      if (faces) {
+        // cartas reveladas pela Clarividência: contorno verde pulsando
+        const fimg = cardCanvas(faces[i], { size: 'sm', deck: this.deck || 'normal' });
+        const k = 1.25;
+        const pulse = 0.55 + 0.35 * Math.sin(now * 5 + i);
+        ctx.fillStyle = `rgba(124,255,138,${pulse})`;
+        ctx.fillRect(-cw * k / 2 - u, -ch * k - u, cw * k + 2 * u, ch * k + 2 * u);
+        ctx.drawImage(fimg, -cw * k / 2, -ch * k, cw * k, ch * k);
+      } else ctx.drawImage(img, -cw / 2, -ch, cw, ch);
       ctx.restore();
     }
     ctx.restore();
@@ -259,6 +305,53 @@ export class Actor {
     ctx.fillStyle = '#2b170c';
     ctx.fillRect(x + s, y + bh + s * 2, s, s);
     drawText(ctx, e.text, x + bw / 2, y + s * 3, { scale: s, color: e.color, align: 'center' });
+  }
+
+  /** Indicadores persistentes das habilidades sobre a cabeça. */
+  drawStatus(ctx, u, now) {
+    const b = this.lastBox;
+    if (!b) return;
+    const s = Math.max(2, Math.round(u * 1.2));
+    if (this.blinded) {
+      // brilho ofuscante no rosto + estrelinhas girando
+      const r = b.headW * 1.1;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(b.headX, b.headY, 0, b.headX, b.headY, r);
+      const a = 0.55 + 0.2 * Math.sin(now * 9);
+      g.addColorStop(0, `rgba(255,255,240,${a})`);
+      g.addColorStop(0.5, `rgba(255,240,180,${a * 0.45})`);
+      g.addColorStop(1, 'rgba(255,240,180,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(b.headX - r, b.headY - r, r * 2, r * 2);
+      ctx.restore();
+      for (let i = 0; i < 4; i++) {
+        const ang = now * 3 + (i * Math.PI) / 2;
+        const x = Math.round(b.headX + Math.cos(ang) * b.headW * 0.75);
+        const y = Math.round(b.headTop + b.headW * 0.1 + Math.sin(ang) * b.headW * 0.22);
+        ctx.fillStyle = i % 2 ? '#fff3a0' : '#ffffff';
+        ctx.fillRect(x, y - s, s, s * 3); ctx.fillRect(x - s, y, s * 3, s);
+      }
+    }
+    if (this.watched) {
+      // olho verde flutuando: alguém vê as cartas deste jogador
+      const x = Math.round(b.headX), y = Math.round(b.headTop - s * 9 + Math.sin(now * 3) * s);
+      const rows = ['..kkkkk..', '.kwwgwwk.', 'kwwgdgwwk', '.kwwgwwk.', '..kkkkk..'];
+      const pal = { k: '#0d2410', w: '#eafff0', g: '#3fd16b', d: '#06200e' };
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(x, y + s * 2, 0, x, y + s * 2, s * 9);
+      g.addColorStop(0, `rgba(124,255,138,${0.35 + 0.15 * Math.sin(now * 5)})`);
+      g.addColorStop(1, 'rgba(124,255,138,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - s * 9, y - s * 7, s * 18, s * 18);
+      ctx.restore();
+      rows.forEach((row, ry) => [...row].forEach((c, rx) => {
+        if (!pal[c]) return;
+        ctx.fillStyle = pal[c];
+        ctx.fillRect(x - Math.round(4.5 * s) + rx * s, y + ry * s, s, s);
+      }));
+    }
   }
 
   drawTurnArrow(ctx, u, now) {

@@ -3,6 +3,7 @@ import { h, clear, add, modal, toast, button } from './dom.js';
 import { CHARACTERS, portraitURL } from '../characters.js';
 import { cardDataURL, cardName, nextRank, SUIT_GLYPH, SUIT_GLOW, deckForSeat, isSmoothDeck } from '../cards-art.js';
 import { openRules, openSettings } from './screens.js';
+import { abilityInfo, abilityIconURL } from '../abilities-art.js';
 
 const BET_LABEL = { 3: 'TRUCO!', 6: 'SEIS!', 9: 'NOVE!', 12: 'DOZE!' };
 const RANK_LABEL = { 4: '4', 5: '5', 6: '6', 7: '7', Q: 'Q (Dama)', J: 'J (Valete)', K: 'K (Rei)', A: 'Ás', 2: '2', 3: '3' };
@@ -20,6 +21,10 @@ export class GameUI {
     this.countdownUntil = 0;
     this.lastTick = 0;
     this.lastTurnKey = '';
+    this.abilityMode = null; // null | 'target' | 'manga'
+    this.mangaSwap = null;
+    this.shuffleUntil = 0;
+    this.prevReadyIn = null;
   }
 
   mount() {
@@ -39,6 +44,7 @@ export class GameUI {
     this.chatBadge = h('span.badge-count');
     this.chatBtn = h('button.icon-btn.chat-btn', { title: 'Conversa', 'aria-label': 'Abrir conversa', onclick: () => this.toggleChat() }, '💬', this.chatBadge);
     this.chatEl = this.buildChat();
+    this.glareEl = h('div.blind-glare', h('div.bg-flare'), h('div.bg-label', 'OFUSCADO!'), h('div.bg-sub', 'Sua próxima carta sai às cegas'));
     add(this.root,
       h('div.hud-top',
         h('div.hud-left', this.scoreEl, this.viraEl),
@@ -48,7 +54,7 @@ export class GameUI {
           h('button.icon-btn', { title: 'Regras', 'aria-label': 'Regras', onclick: () => openRules(app) }, '?'),
           h('button.icon-btn', { title: 'Configurações', 'aria-label': 'Configurações', onclick: () => openSettings(app) }, '⚙'),
           h('button.icon-btn.leave', { title: 'Sair da mesa', 'aria-label': 'Sair da mesa', onclick: () => this.leave() }, '⏏'))),
-      this.platesEl, this.bubblesEl, this.centerEl, this.decisionEl,
+      this.platesEl, this.bubblesEl, this.glareEl, this.centerEl, this.decisionEl,
       h('div.hand-area', this.actionsEl, this.handEl),
       this.masterEl, this.chatEl);
     app.hudEl.append(this.root);
@@ -61,6 +67,8 @@ export class GameUI {
     this.root = null;
     this.handKey = '';
     this.bubbles = [];
+    this.abilityMode = null;
+    this.prevReadyIn = null;
   }
 
   // ----------------------------------------------------------------- utilidades
@@ -86,6 +94,7 @@ export class GameUI {
     if (!this.root) return;
     this.view = view;
     const g = view.game;
+    this.syncAbility(view);
     this.renderScore(view);
     this.renderVira(view);
     this.renderStatus(view);
@@ -95,6 +104,8 @@ export class GameUI {
     this.renderCenter(view);
     this.renderPlates(view);
     this.renderMaster(view);
+    this.renderVision(view);
+    this.renderBlind(view);
     // som de "sua vez"
     const myTurn = view.you.canAct && g && g.legal && (g.legal.play || g.legal.respond || g.legal.eleven);
     const key = myTurn ? `${g.handNo}:${g.hand && g.hand.trickNo}:${g.hand && g.hand.tricks[g.hand.trickNo].plays.length}:${g.legal.respond ? 'r' : ''}${g.legal.eleven ? 'e' : ''}` : '';
@@ -160,7 +171,11 @@ export class GameUI {
       if (g.legal && g.legal.respond) return `${asker} pediu ${BET_LABEL[h1.pending.proposed]} Responda!`;
       return `${asker} pediu ${BET_LABEL[h1.pending.proposed]} Aguardando resposta...`;
     }
-    if (view.you.canAct && g.legal && g.legal.play) return h1.special === 'iron' ? 'Sua vez! Escolha uma carta às cegas' : 'Sua vez!';
+    if (view.you.canAct && g.legal && g.legal.play) {
+      if (this.abilityMode === 'manga') return 'Carta na Manga: escolha a carta que vai trocar';
+      if (h1.blind) return 'Ofuscado! Escolha uma carta às cegas';
+      return h1.special === 'iron' ? 'Sua vez! Escolha uma carta às cegas' : 'Sua vez!';
+    }
     return `Vez de ${this.seatName(view, h1.turn)}`;
   }
 
@@ -185,20 +200,33 @@ export class GameUI {
     } else if (show && h1.myCards) cards = h1.myCards; // Mestre assistindo bot que controla
     const playable = !!(view.you.canAct && legal.play);
     const deck = vs !== null && vs !== undefined ? deckForSeat(view.seats[vs]) : 'normal';
-    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}`;
+    const now = Date.now();
+    const swap = this.mangaSwap && now < this.mangaSwap.until ? this.mangaSwap : null;
+    const shuffling = now < this.shuffleUntil;
+    const watched = !!(h1 && h1.watching && h1.watching.some((w) => w.target === vs));
+    const picking = this.abilityMode === 'manga' && playable && !blind;
+    const subst = this.substSwap && now < this.substSwap.until ? this.substSwap.card : '';
+    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}`;
     if (key === this.handKey) return;
     const isNewHand = !this.handKey.startsWith(`${h1 ? h1.no : 0}|`) && cards.length === 3;
     this.handKey = key;
     clear(this.handEl);
     this.handEl.classList.toggle('playable', playable);
     this.handEl.classList.toggle('covered-mode', this.covered && legal.cover);
+    this.handEl.classList.toggle('manga-pick', picking);
+    this.handEl.classList.toggle('shuffling', shuffling);
+    this.handEl.classList.toggle('watched', watched);
+    this.handEl.classList.toggle('blinded', !!(h1 && h1.blind));
     cards.forEach((id, i) => {
       const manilha = id && h1 && id[0] === h1.manilhaRank;
       const label = id ? cardName(id, h1.manilhaRank) : `Carta oculta ${i + 1}`;
       const style = {};
       if (isNewHand) style.animationDelay = `${i * 0.12 + 0.2}s`;
+      if (shuffling) style.animationDelay = `${i * 0.06}s`;
+      const swapped = swap && id === swap.newCard && i === swap.index;
+      const substIn = !!(this.substSwap && now < this.substSwap.until && id === this.substSwap.card);
       if (deck === 'madeira') style['--glow'] = id ? SUIT_GLOW[id[1]].css : SUIT_GLOW.p.css;
-      const el = h('button.hand-card.deck-' + deck + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand ? '.deal-in' : ''),
+      const el = h('button.hand-card.deck-' + deck + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand && !shuffling ? '.deal-in' : '') + (swapped ? '.manga-in' : '') + (substIn ? '.subst-in' : ''),
         { 'aria-label': label, title: label, disabled: !playable, onclick: () => this.onCardClick(i, id) },
         h('img', { src: cardDataURL(id, { size: 'lg', manilha, deck }), alt: label, draggable: false }),
         manilha ? h('span.manilha-tag', id[1] === 'p' ? 'ZAP' : 'MANILHA') : null,
@@ -212,6 +240,7 @@ export class GameUI {
     const view = this.view;
     const legal = (view.game && view.game.legal) || {};
     if (!legal.play) return;
+    if (this.abilityMode === 'manga' && id) { this.useAbility({ cardId: id }); return; }
     if (this.app.settings.get().confirmPlay && this.selected !== i) {
       this.selected = i;
       this.app.sfx('click');
@@ -232,7 +261,9 @@ export class GameUI {
     const g = view.game;
     const legal = (view.you.canAct && g && g.legal) || {};
     clear(this.actionsEl);
-    if (legal.bet && view.status === 'playing') {
+    const abBtn = this.abilityButton(view);
+    if (abBtn) this.actionsEl.append(abBtn);
+    if (legal.bet && view.status === 'playing' && !this.abilityMode) {
       this.actionsEl.append(h('button.btn.truco.lvl' + legal.bet, {
         onclick: async (e) => {
           e.currentTarget.disabled = true;
@@ -241,7 +272,7 @@ export class GameUI {
         },
       }, BET_LABEL[legal.bet]));
     }
-    if (legal.cover && legal.play) {
+    if (legal.cover && legal.play && !this.abilityMode) {
       this.actionsEl.append(h('button.btn.cover-toggle' + (this.covered ? '.on' : ''), {
         'aria-pressed': this.covered ? 'true' : 'false',
         onclick: () => { this.covered = !this.covered; this.app.sfx('click'); this.renderActions(view); this.handKey = ''; this.renderHand(view); },
@@ -256,6 +287,7 @@ export class GameUI {
     clear(this.decisionEl);
     this.decisionEl.classList.remove('show');
     if (view.status !== 'playing' || !h1) return;
+    if (this.abilityMode === 'target') { this.renderTargetChooser(view); return; }
     if (legal.respond && this.decisionHoldUntil && Date.now() < this.decisionHoldUntil) return;
     const act = async (msg, btn) => {
       for (const b of this.decisionEl.querySelectorAll('button')) b.disabled = true;
@@ -351,9 +383,18 @@ export class GameUI {
       if (s.kind === 'human' && s.autopilot) tags.push('IA no lugar');
       if (h1 && view.status !== 'waiting' && h1.dealer === s.index) tags.push('pé');
       if (h1 && view.status !== 'waiting' && h1.mao === s.index) tags.push('mão');
-      const el = h('div.plate.team' + s.team + (s.kind === 'human' && !s.online ? '.offline' : ''),
-        h('div.plate-name', s.name),
+      const blindedSeat = !!(h1 && h1.blinded && h1.blinded.includes(s.index) && view.status === 'playing');
+      const watchedSeat = !!(h1 && h1.watching && h1.watching.some((w) => w.target === s.index));
+      const status = [
+        blindedSeat ? h('span.plate-fx.blind', { title: 'Ofuscado: a próxima carta sai às cegas' }, '✸ ofuscado') : null,
+        watchedSeat ? h('span.plate-fx.seen', { title: 'Alguém está vendo as cartas deste jogador' }, '◉ visto') : null,
+      ].filter(Boolean);
+      const vision = h1 && h1.vision && h1.vision.seat === s.index && g.phase !== 'matchOver' ? h1.vision : null;
+      const el = h('div.plate.team' + s.team + (s.kind === 'human' && !s.online ? '.offline' : '') + (blindedSeat ? '.is-blind' : '') + (vision ? '.has-vision' : ''),
+        h('div.plate-name', this.abilityChip(s), s.name),
         tags.length ? h('div.plate-tags', tags.join(' • ')) : null,
+        status.length ? h('div.plate-status', status) : null,
+        vision ? this.visionCards(view, vision) : null,
         h('div.plate-timer', h('i')));
       this.platesEl.append(el);
       this.plates[s.index] = el;
@@ -365,6 +406,7 @@ export class GameUI {
       if (h1 && view.status !== 'waiting' && h1.dealer === s.index) tags.push('pé');
       if (h1 && view.status !== 'waiting' && h1.mao === s.index) tags.push('mão');
       if (view.you.autopilot) tags.push('IA jogando por você');
+      if (h1 && h1.blind && view.status === 'playing') tags.push('ofuscado');
       this.platesEl.append(h('div.plate.me.team' + s.team, h('div.plate-name', view.you.role === 'master-bot' ? `Mestre como ${s.name}` : 'Você'), tags.length ? h('div.plate-tags', tags.join(' • ')) : null));
     }
   }
@@ -403,7 +445,8 @@ export class GameUI {
       else if (ev.type === 'control' && view) toast(ev.controller === 'master' ? `O Mestre assumiu ${this.seatName(view, ev.seat)}.` : `${this.seatName(view, ev.seat)} voltou a jogar sozinho.`);
       else if (ev.type === 'paused') toast('Partida pausada pelo Mestre.', 'warn');
       else if (ev.type === 'resumed') toast('A partida foi retomada!', 'success');
-      else if (ev.type === 'deal') { this.covered = false; this.selected = null; }
+      else if (ev.type === 'deal') { this.covered = false; this.selected = null; this.abilityMode = null; this.mangaSwap = null; this.substSwap = null; this.substPending = null; }
+      else if (ev.type === 'ability' && view) this.onAbilityEvent(view, ev);
       else if (ev.type === 'bet') {
         // deixa o "TRUCO!" aparecer antes de abrir a resposta
         this.decisionHoldUntil = Date.now() + 1100;
@@ -411,6 +454,198 @@ export class GameUI {
         this.decisionTimer = setTimeout(() => { if (this.view) this.renderDecision(this.view); }, 1150);
       }
     }
+  }
+
+  // -------------------------------------------------------------- habilidades
+  abilityChip(s) {
+    if (!s.ability) return null;
+    const info = abilityInfo(this.app, s.ability);
+    const cd = s.abilityReadyIn > 0;
+    return h('span.plate-ab' + (cd ? '.cd' : '.ready'), { title: `${info.name}${cd ? ` — recarrega em ${s.abilityReadyIn} mão(s)` : ' — pronta'}` },
+      h('img', { src: abilityIconURL(s.ability, { gray: cd, size: 16 }), alt: '' }),
+      cd ? h('b', String(s.abilityReadyIn)) : null);
+  }
+
+  /** Mantém o modo de habilidade coerente com o estado do servidor. */
+  syncAbility(view) {
+    const sp = this.substPending;
+    const mine = view.game && view.game.hand && view.game.hand.myCards;
+    if (sp && sp.prev && mine) {
+      const lost = sp.prev.find((c) => !mine.includes(c));
+      const got = mine.find((c) => !sp.prev.includes(c));
+      if (lost && got) {
+        this.substPending = null;
+        this.substSwap = { card: got, until: Date.now() + 1800 };
+        this.handKey = '';
+        toast(`${sp.by} levou seu ${cardName(lost, sp.mr)} e deixou ${cardName(got, sp.mr)}!`, 'warn', 4800);
+      }
+    }
+    const ab = view.you.ability;
+    if (this.abilityMode && !(ab && ab.usable && view.you.canAct)) this.abilityMode = null;
+    if (ab && this.prevReadyIn !== null && this.prevReadyIn > 0 && ab.readyIn === 0 && view.status === 'playing') {
+      const info = abilityInfo(this.app, ab.id);
+      toast(`${info.name} está pronta!`, 'success');
+      this.app.sfx('ab_ready');
+    }
+    this.prevReadyIn = ab ? ab.readyIn : null;
+  }
+
+  abilityButton(view) {
+    const ab = view.you.ability;
+    if (!ab || !view.you.canAct || (view.status !== 'playing' && view.status !== 'paused')) return null;
+    const g = view.game;
+    if (!g || !g.hand || g.phase === 'matchOver') return null;
+    const info = abilityInfo(this.app, ab.id);
+    const cd = ab.readyIn > 0;
+    const on = !!this.abilityMode;
+    const total = info.cooldown || ab.cooldown || 3;
+    return h('button.btn.ability.ab-' + ab.id + (ab.usable ? '.ready' : '') + (cd ? '.cooling' : '') + (on ? '.on' : ''), {
+      title: on ? 'Cancelar' : ab.usable ? `${info.name}: ${info.short}` : `${info.name} — ${ab.reason || 'indisponível'}`,
+      'aria-label': on ? `Cancelar ${info.name}` : `Usar ${info.name}`,
+      disabled: !ab.usable && !on,
+      onclick: () => this.onAbilityClick(),
+    },
+    h('img.ab-icon', { src: abilityIconURL(ab.id, { gray: !ab.usable && !on, size: 32 }), alt: '' }),
+    h('span.ab-text',
+      h('span.ab-name', on ? 'Cancelar' : info.name),
+      h('span.ab-pips', { 'aria-hidden': 'true' }, Array.from({ length: total }, (_, i) => h('i' + (i < total - ab.readyIn ? '.on' : ''))))),
+    cd ? h('span.ab-cd', { title: `Recarrega em ${ab.readyIn} mão(s)` }, String(ab.readyIn)) : null);
+  }
+
+  refreshAbilityUI() {
+    if (!this.view) return;
+    this.handKey = '';
+    this.renderStatus(this.view);
+    this.renderActions(this.view);
+    this.renderHand(this.view);
+    this.renderDecision(this.view);
+  }
+
+  onAbilityClick() {
+    const view = this.view;
+    const ab = view && view.you.ability;
+    if (!ab) return;
+    if (this.abilityMode) { this.abilityMode = null; this.app.sfx('click'); this.refreshAbilityUI(); return; }
+    if (!ab.usable) { toast(ab.reason || 'Habilidade indisponível.', 'warn'); this.app.sfx('error'); return; }
+    this.app.sfx('click');
+    if (ab.id === 'manga') { this.abilityMode = 'manga'; this.selected = null; this.covered = false; this.refreshAbilityUI(); return; }
+    if ((ab.id === 'clarividencia' || ab.id === 'reflexao' || ab.id === 'substituicao') && ab.targets && ab.targets.length > 1) {
+      this.abilityMode = 'target'; this.refreshAbilityUI(); return;
+    }
+    this.useAbility({});
+  }
+
+  renderTargetChooser(view) {
+    const ab = view.you.ability;
+    if (!ab) return;
+    const info = abilityInfo(this.app, ab.id);
+    const targets = (ab.targets || []).map((i) => view.seats[i]).filter(Boolean);
+    this.decisionEl.classList.add('show');
+    this.decisionEl.append(h('div.panel.decision-box.ability-choose.ab-' + ab.id,
+      h('div.dec-title', h('img.ab-icon', { src: abilityIconURL(ab.id, { size: 32 }), alt: '' }), ' ', info.name),
+      h('div.dec-sub', { clarividencia: 'De qual adversário você quer ver as cartas?', reflexao: 'Qual adversário será ofuscado?', substituicao: 'De qual adversário você quer a melhor carta?' }[ab.id] || 'Escolha o alvo.'),
+      h('div.target-row', targets.map((s) => h('button.target-btn', { onclick: () => this.useAbility({ target: s.index }) },
+        h('img', { src: portraitURL(s.kind === 'bot' ? s.botId : s.avatar), alt: '' }),
+        h('span', s.name)))),
+      h('div.dec-btns', button('Cancelar', () => { this.abilityMode = null; this.refreshAbilityUI(); }, 'dark'))));
+  }
+
+  async useAbility(params) {
+    const view = this.view;
+    const ab = view && view.you.ability;
+    if (!ab) return;
+    this.abilityMode = null;
+    this.refreshAbilityUI();
+    const r = await this.app.net.action({ t: 'ability', ...params });
+    if (!r.ok) { toast(r.error, 'error'); this.app.sfx('error'); this.refreshAbilityUI(); return; }
+    const d = r.data || {};
+    if (ab.id === 'substituicao') {
+      const mr = view.game && view.game.hand ? view.game.hand.manilhaRank : null;
+      const who = view.seats[d.target] ? view.seats[d.target].name : 'o adversário';
+      if (d.swapped) {
+        this.substSwap = { card: d.got, until: Date.now() + 1800 };
+        this.handKey = '';
+        toast(`Substituição: ${cardName(d.gave, mr)} foi para ${who} e ${cardName(d.got, mr)} veio para a mão.`, 'success', 4500);
+      } else toast(`${who} não tinha nenhuma carta melhor. Nada foi trocado.`, 'warn', 4200);
+    }
+    if (ab.id === 'manga' && d.newCard) {
+      const mr = view.game && view.game.hand ? view.game.hand.manilhaRank : null;
+      this.mangaSwap = { ...d, until: Date.now() + 1600 };
+      toast(`Carta na Manga: ${cardName(d.oldCard, mr)} → ${cardName(d.newCard, mr)}`, 'success', 4200);
+      this.handKey = '';
+      if (this.view) this.renderHand(this.view);
+      requestAnimationFrame(() => {
+        const el = this.handEl.children[d.index];
+        const sc = this.app.scene;
+        if (!el || !sc) return;
+        const rc = el.getBoundingClientRect();
+        sc.fx.burst((rc.left + rc.width / 2) * sc.dpr, (rc.top + rc.height / 2) * sc.dpr, 50, 'arcane', sc.u);
+        sc.fx.ring((rc.left + rc.width / 2) * sc.dpr, (rc.top + rc.height / 2) * sc.dpr, { color: '#d79bff', radius: rc.width * sc.dpr * 0.8, dur: 0.6, u: sc.u, squash: 1 });
+      });
+    }
+  }
+
+  onAbilityEvent(view, ev) {
+    const vs = view.you.viewSeat;
+    const mine = vs !== null && vs !== undefined && ev.seat === vs;
+    const who = view.seats[ev.seat] ? view.seats[ev.seat].name : '?';
+    const target = ev.target !== undefined && ev.target !== null && view.seats[ev.target] ? view.seats[ev.target].name : '';
+    const targetMe = vs !== null && vs !== undefined && ev.target === vs;
+    switch (ev.ability) {
+      case 'clarividencia':
+        if (targetMe) toast(`${who} está vendo as suas cartas!`, 'warn', 4200);
+        else if (mine) toast(`Seus olhos brilham: você vê as cartas de ${target}.`, 'success');
+        else toast(`${who} usou Clarividência em ${target}.`);
+        break;
+      case 'reflexao':
+        if (targetMe) toast('Você foi ofuscado! Sua próxima carta será jogada às cegas.', 'warn', 4800);
+        else toast(`${mine ? 'Você ofuscou' : `${who} ofuscou`} ${target}!`, mine ? 'success' : 'info');
+        break;
+      case 'pancada':
+        this.shuffleUntil = Date.now() + 1500;
+        this.handKey = '';
+        setTimeout(() => { this.handKey = ''; if (this.view) this.renderHand(this.view); }, 1550);
+        toast(mine ? 'PANCADA! Todas as cartas foram embaralhadas.' : `${who} bateu na mesa! As cartas de todos foram embaralhadas.`, 'warn', 4200);
+        break;
+      case 'manga':
+        if (!mine) toast(`${who} puxou uma carta da manga!`);
+        break;
+      case 'substituicao':
+        if (mine) break; // o Mestre controlando a Dália recebe o resultado na resposta
+        if (targetMe) {
+          if (ev.swapped) {
+            const h1 = view.game && view.game.hand;
+            this.substPending = { by: who, prev: h1 && h1.myCards ? h1.myCards.slice() : null, mr: h1 ? h1.manilhaRank : null };
+            if (!this.substPending.prev) toast(`${who} trocou uma carta com você!`, 'warn', 4200);
+          } else toast(`${who} tentou roubar sua melhor carta, mas a dela já era melhor!`, 'info', 4200);
+        } else toast(ev.swapped ? `${who} trocou a pior carta dela pela melhor de ${target}!` : `${who} tentou a Substituição em ${target}, sem sucesso.`);
+        break;
+      default: break;
+    }
+  }
+
+  /** Clarividência: o vinco verde e as cartas reveladas aparecem na plaquinha do alvo. */
+  renderVision(view) {
+    const g = view.game;
+    const v = g && g.hand && g.hand.vision;
+    this.root.classList.toggle('vision-on', !!(v && view.status !== 'waiting' && g.phase !== 'matchOver'));
+  }
+
+  visionCards(view, v) {
+    const s = view.seats[v.seat];
+    const deck = deckForSeat(s);
+    const mr = view.game.hand.manilhaRank;
+    return h('div.plate-vision', { title: `Clarividência: cartas de ${s ? s.name : '?'}` },
+      v.cards.length
+        ? v.cards.map((id) => h(isSmoothDeck(deck) ? 'img.smooth' : 'img', { src: cardDataURL(id, { size: 'lg', manilha: id[0] === mr, deck }), alt: cardName(id, mr), title: cardName(id, mr) }))
+        : h('span.vp-empty', 'sem cartas'));
+  }
+
+  renderBlind(view) {
+    const g = view.game;
+    const on = !!(g && g.hand && g.hand.blind && view.status === 'playing' && view.you.canAct);
+    this.glareEl.classList.toggle('show', on);
+    this.root.classList.toggle('is-blinded', on);
   }
 
   bubble(seat, text, kind = 'chat') {
@@ -442,7 +677,7 @@ export class GameUI {
       if (!a) { el.style.display = 'none'; continue; }
       el.style.display = '';
       const w = el.offsetWidth || 100, ph = el.offsetHeight || 40;
-      let r = { left: Math.max(4, Math.min(vw - w - 4, a.headX - w / 2)), top: a.headTop - 8 - ph };
+      let r = { left: Math.max(4, Math.min(vw - w - 4, a.headX - w / 2)), top: Math.max(4, a.headTop - 8 - ph) };
       r.right = r.left + w; r.bottom = r.top + ph;
       for (let k = 0; k < 6; k++) {
         const o = hit(r);

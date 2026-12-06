@@ -2,11 +2,12 @@
 
 Truco Paulista multiplayer em tempo real, jogado **em primeira pessoa** numa taverna medieval em pixel art.
 Você está sentado à mesa de madeira, com suas três cartas na mão, olhando para os adversários do outro lado.
-Os outros jogadores e os bots (Brena, Oren e Leni) aparecem sentados à mesa.
+Os outros jogadores e os seis bots da casa (Brena, Tovin, Oren, Leni, Dália e Dara) aparecem sentados à mesa.
 
 - Servidor **Node.js puro, sem dependências**: não há nada para baixar além do próprio Node.
 - WebSocket próprio (RFC 6455) para o tempo real; os navegadores usam o WebSocket nativo.
 - Todas as regras, cartas, pontos, turnos, bots e permissões são decididos **no servidor**.
+- Cada aventureiro tem uma **habilidade especial** com recarga, animação e som próprios (Clarividência, Reflexão, Pancada e Carta na Manga). Entre os bots, a Dália tem a Substituição.
 - Arte: os sete personagens enviados (recortados automaticamente), cenário e cartas gerados em pixel art, fonte pixel própria com acentos do português.
 - Som: música medieval, burburinho, lareira, madeira rangendo e canecas **sintetizados no navegador** (Web Audio), com volumes separados e botão de silenciar.
 
@@ -43,14 +44,15 @@ Para jogar com o celular na mesma rede Wi-Fi, use o IP do computador, por exempl
 npm test        # requer Node 22+ (os testes de integração usam o WebSocket nativo do Node)
 ```
 
-São 48 testes. Eles cobrem:
+São 65 testes. Eles cobrem:
 
 | Área | Arquivo |
 |---|---|
 | Força das cartas, manilhas, vira, sequência circular, embaralhamento | `test/cards.test.js` |
 | Distribuição sem duplicatas, vitória das mãos, todos os empates, pontuação, TRUCO/SEIS/NOVE/DOZE, correr, aumentos ilegais, Mão de Onze, Mão de Ferro, cartas cobertas, 1v1 e 2v2, sigilo das cartas, centenas de partidas aleatórias | `test/engine.test.js` |
 | IA: só ações legais, sem acesso a cartas ocultas, decisões coerentes, Difícil vence Fácil | `test/ai.test.js` |
-| Servidor real via WebSocket: só o Mestre cria mesas, bloqueio de ações administrativas, limite de tentativas de senha, entrada nos assentos (inclusive disputa simultânea), espectadores, senha de mesa, partidas 1v1 e 2v2, cartas ocultas na rede, ações duplicadas, reconexão, controle manual de bot pelo Mestre, chat/anti-spam/silenciar, recuperação após reinício | `test/integration.test.js` |
+| Habilidades: recarga, uso só na própria vez, alvo em dupla, sigilo da Clarividência, jogada às cegas da Reflexão (inclusive na mão seguinte), Pancada preservando quantidades, Carta na Manga sempre mais forte e vinda do monte, bot ofuscado, Substituição (troca certa, sem troca quando não há carta melhor, alvo em dupla, IA da Dália decidindo só com a própria visão) | `test/abilities.test.js` |
+| Servidor real via WebSocket: só o Mestre cria mesas, bloqueio de ações administrativas, limite de tentativas de senha, entrada nos assentos (inclusive disputa simultânea), espectadores, senha de mesa, partidas 1v1 e 2v2, cartas ocultas na rede, ações duplicadas, reconexão, controle manual de bot pelo Mestre, chat/anti-spam/silenciar, recuperação após reinício, habilidades pela rede sem vazar cartas, Dália usando a Substituição sozinha e pelo Mestre | `test/integration.test.js` |
 
 ---
 
@@ -135,6 +137,43 @@ Cada avatar humano joga com um baralho próprio. Todos na mesa veem as cartas e 
 | Kennay | **Lâminas de aço:** cartas de metal escovado com desenhos coloridos gravados, bordas retas afiadas como fio de faca (com bisel) e pontas chanfradas. Na mão, um reflexo percorre a lâmina. |
 
 Toda a arte é gerada no navegador, em `public/js/cards-art.js`.
+
+### Habilidades especiais
+Cada aventureiro tem uma habilidade. O botão dela fica ao lado do TRUCO, com o ícone em pixel art e uma barrinha que mostra a recarga. As plaquinhas dos outros jogadores também mostram o ícone e quantas mãos faltam.
+
+| Aventureiro | Habilidade | Recarga | Efeito |
+|---|---|---|---|
+| Meia Noite | **Clarividência** | 3 mãos | Os olhos dele brilham em verde e ele vê as cartas de um adversário até o fim da mão. As cartas aparecem viradas para ele na mão do alvo e na plaquinha do alvo, e acompanham as jogadas. Em dupla, ele escolhe **um** dos dois adversários. O alvo é avisado ("Meia Noite está vendo as suas cartas!") e todos veem o olho verde sobre ele. |
+| Seirios | **Reflexão** | 3 mãos | Ele reflete a luz no escudo e ofusca um adversário (em dupla, escolhe qual). Na **próxima jogada** do alvo, ele não vê as próprias cartas (inclusive para decidir truco), não pode jogar coberta e escolhe uma das cartas viradas às cegas, pela posição. A ordem das cartas dele é embaralhada no servidor. Se a mão acabar antes, o clarão vale para a mão seguinte. Depois da jogada, a vista volta. |
+| Luci | **Pancada** | 4 mãos | Ela soca a mesa: tudo pula, as cartas de todas as mãos voam para o centro, giram e voltam embaralhadas. Cada jogador fica com a mesma quantidade de cartas, sorteadas entre todas as que estavam nas mãos (pode até voltar alguma que já era dele). |
+| Kennay | **Carta na Manga** | 5 mãos | Ele escolhe uma carta da mão e a troca por uma do monte (nunca uma que esteja em outra mão, na mesa ou seja a vira). A força da nova é sorteada (primeiro o nível de força, depois a carta), mas é **sempre maior** que a trocada. O Zap não tem como melhorar. Só ele fica sabendo qual carta entrou; os outros veem a carta saindo da manga. |
+
+Como usar:
+
+- A habilidade só pode ser usada **na sua vez, antes de jogar a carta**. Usar a habilidade não gasta a vez.
+- Não vale com pedido de truco aguardando resposta nem na Mão de Ferro.
+- Quem está ofuscado não consegue usar a própria habilidade e perde a Clarividência enquanto durar o clarão.
+- A recarga é contada em **mãos** a partir da mão em que a habilidade foi usada. Todas começam prontas, e um toque de sino avisa quando voltam.
+- Os bots reagem às habilidades com falas próprias. O piloto automático não usa habilidades.
+
+#### Substituição (Dália, bot)
+| Bot | Habilidade | Recarga | Efeito |
+|---|---|---|---|
+| Dália | **Substituição** | 4 mãos | Ela pisca, pétalas violeta voam e as cartas trocam de mão: a **pior carta dela** vai para um adversário e a **melhor carta dele** vem para ela (as duas cruzam a mesa em arcos com rastro roxo). Em dupla, ela escolhe qual adversário. Se o adversário não tiver nenhuma carta mais forte que a pior dela, nada muda, mas a recarga é gasta do mesmo jeito (assim a habilidade não vira uma forma grátis de sondar a mão alheia). |
+
+- Com a IA, Dália decide sozinha, na vez dela e antes de jogar. A decisão usa só as cartas dela e o que está na mesa: no Fácil ela usa ao acaso; no Normal e no Difícil, quando a pior carta dela é fraca. Ela prefere como alvo quem ainda vai jogar na vaza.
+- Quando o Mestre assume a Dália pelo painel, o botão **Substituição** aparece para ele, com escolha de alvo em dupla.
+- Quem perde a carta recebe um aviso dizendo exatamente o que saiu e o que entrou, e a carta nova chega girando em violeta. Os outros só ficam sabendo que houve troca, sem ver as cartas.
+- Som próprio: duas vozes mágicas que se cruzam e sinos violeta. Quando não há troca, o feitiço volta e se desfaz num som abafado.
+
+Cada habilidade tem banner, partículas e som sintetizado próprios:
+
+- **Clarividência:** feixe de luzinhas verdes até as cartas do alvo, acorde etéreo e sininhos.
+- **Reflexão:** clarão girando no escudo, raio de luz e "shiiing" metálico. Para quem é ofuscado, a tela fica branca, sobra um brilho sobre as cartas e se ouve um zumbido no ouvido.
+- **Pancada:** soco na madeira com rosnado, lascas, onda de choque, tremor de câmera, canecas tilintando e o som das cartas sendo embaralhadas.
+- **Carta na Manga:** a carta some na manga e volta trocada, com brilho arcano roxo e o tinido da lâmina de metal.
+
+No servidor, a lógica fica em `server/truco/abilities.js`. O Mestre vê no painel quem usou o quê, em cada mão.
 - **Lobby:** mesas em tempo real, com modalidade, ocupantes, vagas, estado, cadeado de mesa privada e os botões **Entrar** e **Assistir**. Sem mesas, aparece "Os aventureiros aguardam o Mestre preparar as mesas."
 - **Mesa:** visão em primeira pessoa com:
   - placar, valor da mão e vazas
@@ -142,6 +181,7 @@ Toda a arte é gerada no navegador, em `public/js/cards-art.js`.
   - indicador de vez com cronômetro
   - suas cartas (manilhas destacadas; o Zap tem selo próprio)
   - botões TRUCO/SEIS/NOVE/DOZE e "Jogar coberta"
+  - botão da habilidade especial do seu aventureiro, com recarga
   - painel de resposta (QUERO / CORRER / aumentar) e decisão da Mão de Onze, mostrando as cartas do parceiro
   - chat recolhível com mensagens rápidas, regras e configurações
 
@@ -217,9 +257,13 @@ Variantes selecionáveis por mesa (valem só a partir da próxima partida, nunca
 - **Normal:** usa heurísticas sólidas.
 - **Difícil:** simula muitas amostras e escolhe cada carta por simulação. Também modela o adversário pelo histórico de blefes observados, usando só as cartas que foram abertas.
 - **Personalidades:**
-  - **Brena:** ousada, blefa e provoca.
-  - **Oren:** imprevisível, brincalhão.
-  - **Leni:** paciente e calculista; lê os blefes dos adversários mesmo no Normal.
+  - **Brena** (a Taverneira): ousada, blefa e provoca.
+  - **Tovin** (o Garçom): imprevisível, brincalhão.
+  - **Oren** (o Taverneiro): paciente e calculista; lê os blefes dos adversários mesmo no Normal.
+  - **Leni** (a Escrivã): metódica, anota tudo; também lê os blefes dos adversários.
+  - **Dália** (a Ilusionista): charmosa, blefa muito e usa a Substituição.
+  - **Dara** (a Ferreira): a mais agressiva da casa; pede truco como quem bate na bigorna.
+- Todos podem ser colocados em qualquer mesa e assumidos pelo Mestre pelo painel.
 - Cada bot tem falas próprias, sem repetições seguidas.
 
 ---
@@ -235,6 +279,7 @@ server/
   truco/cards.js    baralho, manilhas, força das cartas, embaralhamento seguro
   truco/rules.js    convenção e variantes de regras
   truco/engine.js   motor de regras (estado serializável, visões sem cartas ocultas)
+  truco/abilities.js habilidades especiais (recarga, alvos, efeitos no estado)
   ai/bot.js         decisões da IA          ai/personalities.js  bots, dificuldades, falas
   auth.js           scrypt, sessões do Mestre, limite de tentativas
   chat.js           limpeza de texto, anti-spam, mensagens rápidas
@@ -248,6 +293,7 @@ public/
   js/ui/            telas, HUD da mesa, painel do Mestre
   js/audio.js       música e sons procedurais
   js/cards-art.js   arte das cartas
+  js/abilities-art.js ícones e textos das habilidades
   assets/           sprites dos personagens, fonte pixel, ícone
 scripts/
   prepare_sprites.py  recorta as 7 artes (remove fundo, gera sentado/retrato)
@@ -256,7 +302,7 @@ scripts/
 test/               testes (node:test)
 ```
 
-Para trocar as artes dos personagens, coloque as imagens novas como `1.png` a `7.png`, na ordem Brena (Taverneira), Oren (Garçom), Leni (Taverneiro), Meia Noite, Seirios, Luci e Kennay. Depois rode `python3 scripts/prepare_sprites.py <pasta>`, o que requer Pillow, numpy e scipy.
+Para trocar as artes dos personagens, coloque as imagens novas como `1.png` a `10.png`, na ordem Brena (Taverneira), Tovin (Garçom), Oren (Taverneiro), Meia Noite, Seirios, Luci, Kennay, Leni (Escrivã), Dália (Ilusionista) e Dara (Ferreira). Depois rode `python3 scripts/prepare_sprites.py <pasta>`, o que requer Pillow, numpy e scipy. As imagens que faltarem são puladas, então dá para refazer só um personagem.
 
 ---
 
@@ -264,6 +310,7 @@ Para trocar as artes dos personagens, coloque as imagens novas como `1.png` a `7
 
 - Toda jogada, pedido, resposta e permissão é validada no servidor. O navegador nunca decide cartas, pontos ou acesso de Mestre.
 - Cada jogador recebe apenas a própria mão. As cartas cobertas e as mãos alheias nunca saem do servidor. Os bots também não as veem.
+- Habilidades são decididas e aplicadas no servidor. Só quem usou a Clarividência recebe as cartas do alvo, só Kennay recebe a carta que saiu da manga, e na Substituição só a Dália (ou o Mestre que a controla) e o alvo conhecem as cartas trocadas. A IA da Dália decide sem acesso a cartas alheias. Os eventos enviados a todos dizem apenas quem usou o quê. O ofuscado deixa de receber a própria mão até jogar.
 - Ações duplicadas (reenvio após queda) são descartadas pelo identificador da ação.
 - Há limite de mensagens por conexão, anti-spam no chat, sanitização de nomes e textos e CSP sem scripts inline.
 - As senhas do Mestre e das mesas são guardadas só como hash scrypt.
