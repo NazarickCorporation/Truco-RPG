@@ -36,6 +36,15 @@ Para jogar com o celular na mesma rede Wi-Fi, use o IP do computador, por exempl
 
 **Troque a senha inicial** em *Painel do Mestre → Alterar senha*, ou defina `MASTER_PASSWORD_HASH` (seção 3).
 
+### Atualizando para uma versão nova
+
+1. Pare o servidor antigo: no terminal onde ele está rodando, aperte **Ctrl+C**. Se o servidor antigo continuar rodando, ele segue mostrando a versão antiga.
+2. Substitua a pasta pelos arquivos novos. Para manter mesas e senha, copie antes a pasta `data/`.
+3. Rode `npm start` de novo e abra o jogo. A versão aparece no rodapé da tela inicial (por exemplo, `versão 1.5.0`).
+4. Se o servidor estiver hospedado (Render etc.), envie os arquivos novos e faça um novo deploy.
+
+A partir da versão 1.5.0, o navegador sempre confere se há arquivos novos, e a página se recarrega sozinha quando percebe que o servidor foi atualizado. Se algum aparelho ainda mostrar a versão anterior à 1.5.0, faça uma vez um recarregamento forçado: **Ctrl+F5** no computador, ou feche a aba e abra de novo no celular.
+
 ---
 
 ## 2. Testes
@@ -44,7 +53,7 @@ Para jogar com o celular na mesma rede Wi-Fi, use o IP do computador, por exempl
 npm test        # requer Node 22+ (os testes de integração usam o WebSocket nativo do Node)
 ```
 
-São 70 testes. Eles cobrem:
+São 71 testes. Eles cobrem:
 
 | Área | Arquivo |
 |---|---|
@@ -52,7 +61,7 @@ São 70 testes. Eles cobrem:
 | Distribuição sem duplicatas, vitória das mãos, todos os empates, pontuação, TRUCO/SEIS/NOVE/DOZE, correr, aumentos ilegais, Mão de Onze, Mão de Ferro, cartas cobertas, 1v1 e 2v2, sigilo das cartas, centenas de partidas aleatórias | `test/engine.test.js` |
 | IA: só ações legais, sem acesso a cartas ocultas, decisões coerentes, Difícil vence Fácil | `test/ai.test.js` |
 | Habilidades: recarga, uso só na própria vez, alvo em dupla, sigilo da Clarividência, jogada às cegas da Reflexão (inclusive na mão seguinte), Pancada preservando quantidades, Carta na Manga sempre mais forte e vinda do monte, bot ofuscado, Substituição (troca certa, sem troca quando não há carta melhor, alvo em dupla, IA da Dália decidindo só com a própria visão), Moldar Sombras (qualquer carta, validações, cópia que empata com a verdadeira, aura só em jogada aberta, carta forjada acompanhando a Substituição) | `test/abilities.test.js` |
-| Servidor real via WebSocket: só o Mestre cria mesas, bloqueio de ações administrativas, limite de tentativas de senha, entrada nos assentos (inclusive disputa simultânea), espectadores, senha de mesa, partidas 1v1 e 2v2, cartas ocultas na rede, ações duplicadas, reconexão, controle manual de bot pelo Mestre, chat/anti-spam/silenciar, recuperação após reinício, habilidades pela rede sem vazar cartas, Dália usando a Substituição sozinha e pelo Mestre, Umbra moldando uma carta sem vazar para o adversário | `test/integration.test.js` |
+| Servidor real via WebSocket: só o Mestre cria mesas, bloqueio de ações administrativas, limite de tentativas de senha, entrada nos assentos (inclusive disputa simultânea), espectadores, senha de mesa, partidas 1v1 e 2v2, cartas ocultas na rede, ações duplicadas, reconexão, controle manual de bot pelo Mestre, chat/anti-spam/silenciar, recuperação após reinício, habilidades pela rede sem vazar cartas, Dália usando a Substituição sozinha e pelo Mestre, Misumi Makoto moldando uma carta sem vazar para o adversário | `test/integration.test.js` |
 
 ---
 
@@ -124,7 +133,7 @@ Sem Docker, use `pm2 start server/index.js --name taverna`. Atrás do Nginx, enc
 
 ### Telas
 - **Início:** Entrar na Taverna, Como Jogar, Configurações e Acesso do Mestre.
-- **Seleção:** nome (obrigatório) e um dos cinco avatares: Meia Noite (Mago Élfico), Seirios (Guerreiro Blindado), Luci (Guerreira Lupina), Kennay (Mago das Cartas) e Umbra (Andarilho das Sombras). Cada cartão mostra a habilidade e uma prévia do baralho do avatar.
+- **Seleção:** nome (obrigatório) e um dos cinco avatares: Meia Noite (Mago Élfico), Seirios (Guerreiro Blindado), Luci (Guerreira Lupina), Kennay (Mago das Cartas) e Misumi Makoto (Andarilho das Sombras). Cada cartão mostra a habilidade e uma prévia do baralho do avatar.
 
 ### Baralhos personalizados
 Cada avatar humano joga com um baralho próprio. Todos na mesa veem as cartas e os versos de cada jogador no estilo dele. Os bots e a vira usam o baralho clássico da taverna.
@@ -134,7 +143,7 @@ Cada avatar humano joga com um baralho próprio. Todos na mesa veem as cartas e 
 | Meia Noite | **Madeira encantada:** cartas de madeira com as inscrições brilhando como magia da natureza, na cor do naipe (Paus verde, Copas rosa, Ouros dourado, Espadas azul). Na mão, o brilho pulsa. |
 | Seirios | **Rústico de campanha:** papel envelhecido, tinta desbotada e falhada, vinco de dobra, arranhões, marca de caneca e bordas lascadas. |
 | Luci | **Marcado de sangue:** cartas comuns bem manchadas (encharcado num canto, respingos, escorridos e um arrasto), pintadas em textura suave de alta resolução. Os índices dos cantos ficam por cima, com contorno claro, para a leitura continuar fácil. |
-| Umbra | **Tecidas de sombra:** cartas feitas de escuridão viva. Fumaça violeta gira no breu, as bordas se desfazem em fiapos e as inscrições brilham pálidas (carmim nos naipes vermelhos, lavanda nos pretos). O verso tem uma lua crescente num redemoinho de fumaça. Na mão, as cartas respiram uma aura escura e soltam fumaça pelo topo. |
+| Misumi Makoto | **Tecidas de sombra:** cartas feitas de escuridão viva. Fumaça violeta gira no breu, as bordas se desfazem em fiapos e as inscrições brilham pálidas (carmim nos naipes vermelhos, lavanda nos pretos). O verso tem uma lua crescente num redemoinho de fumaça. Na mão, as cartas respiram uma aura escura e soltam fumaça pelo topo. |
 | Kennay | **Lâminas de aço:** cartas de metal escovado com desenhos coloridos gravados, bordas retas afiadas como fio de faca (com bisel) e pontas chanfradas. Na mão, um reflexo percorre a lâmina. |
 
 Toda a arte é gerada no navegador, em `public/js/cards-art.js`.
@@ -148,7 +157,7 @@ Cada aventureiro tem uma habilidade. O botão dela fica ao lado do TRUCO, com o 
 | Seirios | **Reflexão** | 3 mãos | Ele reflete a luz no escudo e ofusca um adversário (em dupla, escolhe qual). Na **próxima jogada** do alvo, ele não vê as próprias cartas (inclusive para decidir truco), não pode jogar coberta e escolhe uma das cartas viradas às cegas, pela posição. A ordem das cartas dele é embaralhada no servidor. Se a mão acabar antes, o clarão vale para a mão seguinte. Depois da jogada, a vista volta. |
 | Luci | **Pancada** | 4 mãos | Ela soca a mesa: tudo pula, as cartas de todas as mãos voam para o centro, giram e voltam embaralhadas. Cada jogador fica com a mesma quantidade de cartas, sorteadas entre todas as que estavam nas mãos (pode até voltar alguma que já era dele). |
 | Kennay | **Carta na Manga** | 5 mãos | Ele escolhe uma carta da mão e a troca por uma do monte (nunca uma que esteja em outra mão, na mesa ou seja a vira). A força da nova é sorteada (primeiro o nível de força, depois a carta), mas é **sempre maior** que a trocada. O Zap não tem como melhorar. Só ele fica sabendo qual carta entrou; os outros veem a carta saindo da manga. |
-| Umbra | **Moldar Sombras** | 6 mãos | Ele escolhe uma das suas cartas e, num painel com as 40 cartas em ordem de força (manilhas primeiro), escolhe em qual ela se transforma, inclusive o Zap. A carta se desfaz em fumaça e se refaz na nova forma. A carta de sombra é uma **cópia**: pode existir ao mesmo tempo que a verdadeira na mão de outro jogador, e se as duas caírem na mesma vaza, elas empatam. Assim, escolher uma carta nunca revela nada sobre as mãos alheias. Ao ser jogada aberta, a carta moldada aparece na mesa envolta numa aura de sombra. Só ele fica sabendo qual carta criou. A recarga é a mais longa do jogo porque ele escolhe exatamente a carta que quer. |
+| Misumi Makoto | **Moldar Sombras** | 6 mãos | Ele escolhe uma das suas cartas e, num painel com as 40 cartas em ordem de força (manilhas primeiro), escolhe em qual ela se transforma, inclusive o Zap. A carta se desfaz em fumaça e se refaz na nova forma. A carta de sombra é uma **cópia**: pode existir ao mesmo tempo que a verdadeira na mão de outro jogador, e se as duas caírem na mesma vaza, elas empatam. Assim, escolher uma carta nunca revela nada sobre as mãos alheias. Ao ser jogada aberta, a carta moldada aparece na mesa envolta numa aura de sombra. Só ele fica sabendo qual carta criou. A recarga é a mais longa do jogo porque ele escolhe exatamente a carta que quer. |
 
 Como usar:
 
@@ -305,7 +314,7 @@ scripts/
 test/               testes (node:test)
 ```
 
-Para trocar as artes dos personagens, coloque as imagens novas como `1.png` a `11.png`, na ordem Brena (Taverneira), Tovin (Garçom), Oren (Taverneiro), Meia Noite, Seirios, Luci, Kennay, Leni (Escrivã), Dália (Ilusionista), Dara (Ferreira) e Umbra (Andarilho). Artes com fundo branco ou já transparente funcionam. Depois rode `python3 scripts/prepare_sprites.py <pasta>`, o que requer Pillow, numpy e scipy. As imagens que faltarem são puladas, então dá para refazer só um personagem.
+Para trocar as artes dos personagens, coloque as imagens novas como `1.png` a `11.png`, na ordem Brena (Taverneira), Tovin (Garçom), Oren (Taverneiro), Meia Noite, Seirios, Luci, Kennay, Leni (Escrivã), Dália (Ilusionista), Dara (Ferreira) e Misumi Makoto (Andarilho). Artes com fundo branco ou já transparente funcionam. Depois rode `python3 scripts/prepare_sprites.py <pasta>`, o que requer Pillow, numpy e scipy. As imagens que faltarem são puladas, então dá para refazer só um personagem.
 
 ---
 
@@ -313,7 +322,7 @@ Para trocar as artes dos personagens, coloque as imagens novas como `1.png` a `1
 
 - Toda jogada, pedido, resposta e permissão é validada no servidor. O navegador nunca decide cartas, pontos ou acesso de Mestre.
 - Cada jogador recebe apenas a própria mão. As cartas cobertas e as mãos alheias nunca saem do servidor. Os bots também não as veem.
-- Habilidades são decididas e aplicadas no servidor. Só quem usou a Clarividência recebe as cartas do alvo, só Kennay recebe a carta que saiu da manga, só Umbra conhece a carta que moldou, e na Substituição só a Dália (ou o Mestre que a controla) e o alvo conhecem as cartas trocadas. A IA da Dália decide sem acesso a cartas alheias. Os eventos enviados a todos dizem apenas quem usou o quê. O ofuscado deixa de receber a própria mão até jogar.
+- Habilidades são decididas e aplicadas no servidor. Só quem usou a Clarividência recebe as cartas do alvo, só Kennay recebe a carta que saiu da manga, só Makoto conhece a carta que moldou, e na Substituição só a Dália (ou o Mestre que a controla) e o alvo conhecem as cartas trocadas. A IA da Dália decide sem acesso a cartas alheias. Os eventos enviados a todos dizem apenas quem usou o quê. O ofuscado deixa de receber a própria mão até jogar.
 - Ações duplicadas (reenvio após queda) são descartadas pelo identificador da ação.
 - Há limite de mensagens por conexão, anti-spam no chat, sanitização de nomes e textos e CSP sem scripts inline.
 - As senhas do Mestre e das mesas são guardadas só como hash scrypt.
