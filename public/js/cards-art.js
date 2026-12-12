@@ -16,8 +16,9 @@ export const DECKS = {
   rustico: { id: 'rustico', name: 'Rústico de campanha', desc: 'Cartas rústicas, gastas por muitas noites de acampamento.' },
   sangue: { id: 'sangue', name: 'Marcado de sangue', desc: 'Cartas comuns, levemente manchadas de sangue.' },
   metal: { id: 'metal', name: 'Lâminas de aço', desc: 'Cartas de metal com desenhos coloridos e bordas afiadas.' },
+  sombra: { id: 'sombra', name: 'Tecidas de sombra', desc: 'Cartas feitas de escuridão viva: a fumaça escorre pelas bordas e as inscrições brilham pálidas no breu.' },
 };
-export const DECK_BY_AVATAR = { elfo: 'madeira', guerreiro: 'rustico', lupina: 'sangue', cartomante: 'metal' };
+export const DECK_BY_AVATAR = { elfo: 'madeira', guerreiro: 'rustico', lupina: 'sangue', cartomante: 'metal', andarilho: 'sombra' };
 
 /** Baralho usado por um assento (informação pública: depende só do avatar). */
 export function deckForSeat(seat) {
@@ -212,6 +213,72 @@ function surfaceMetal(ctx, w, h, seed, opts = {}) {
   ctx.fillRect(i + 1, i + 1, w - 2 * i - 2, 1);
 }
 
+/**
+ * Escuridão viva: fumaça violeta girando sobre o breu e bordas que se
+ * desfazem em fiapos (alfa irregular), em vez de um contorno limpo.
+ */
+function surfaceShadow(ctx, w, h, seed) {
+  const img = ctx.createImageData(w, h);
+  const d = img.data;
+  const so = (seed % 997) * 0.37;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const edge = Math.min(x, y, w - 1 - x, h - 1 - y);
+      // fumaça: ruído deformado por outro ruído (redemoinhos)
+      const warp = vnoise(x * 0.09 + so, y * 0.07) * 4;
+      const n = vnoise(x * 0.16 + warp + so, y * 0.1 - warp * 0.5);
+      const n2 = vnoise(x * 0.45 + 40 + so, y * 0.32 + so);
+      let k = Math.max(0, n * 1.25 - 0.45) + n2 * 0.12;
+      // um pouco mais claro no meio, mais fundo perto das bordas
+      const cxn = Math.abs(x / (w - 1) - 0.5) * 2, cyn = Math.abs(y / (h - 1) - 0.5) * 2;
+      k *= 1 - 0.45 * Math.max(cxn, cyn) ** 2;
+      const c = mix([9, 6, 15], [58, 44, 92], Math.min(1, k));
+      let a = 255;
+      if (edge <= 2) {
+        // borda esfarrapada: fiapos de fumaça escapando
+        const r = hash2(x * 7 + seed, y * 13 + (seed >> 3));
+        const lim = [0.6, 0.3, 0.1][edge];
+        if (r < lim) a = edge === 0 ? 0 : edge === 1 ? 90 : 170;
+        else if (edge === 0) a = 200;
+      }
+      // cantos arredondados
+      if ((x < 2 || x > w - 3) && (y < 2 || y > h - 3) && edge === 0) a = 0;
+      d[i] = edge === 0 ? c[0] * 0.5 : c[0];
+      d[i + 1] = edge === 0 ? c[1] * 0.5 : c[1];
+      d[i + 2] = edge === 0 ? c[2] * 0.6 : c[2];
+      d[i + 3] = a;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/** Fiapos de fumaça subindo pela carta (camada clara e translúcida). */
+function shadowWisps(ctx, w, h, rnd, lg) {
+  const n = lg ? 3 : 1;
+  for (let k = 0; k < n; k++) {
+    let x = 3 + rnd() * (w - 6);
+    const amp = 1.5 + rnd() * 2.5, freq = 0.12 + rnd() * 0.12, ph = rnd() * 6;
+    const len = h * (0.35 + rnd() * 0.35);
+    for (let t = 0; t < len; t++) {
+      const y = h - 2 - t;
+      const xx = Math.round(x + Math.sin(t * freq + ph) * amp * (t / len + 0.4));
+      if (xx < 1 || xx >= w - 1) continue;
+      const fade = 1 - t / len;
+      ctx.fillStyle = `rgba(150,130,210,${0.32 * fade})`;
+      ctx.fillRect(xx, y, 1, 1);
+      if (t % 3 === 0) { ctx.fillStyle = `rgba(110,90,170,${0.2 * fade})`; ctx.fillRect(xx + 1, y, 1, 1); }
+    }
+  }
+}
+
+/** Tinta das sombras: luz pálida saindo do breu (carmim nos naipes vermelhos, lavanda nos pretos). */
+export const SHADOW_INK = {
+  red: { deep: [64, 10, 28], mid: [196, 48, 92], bright: [255, 128, 156], core: [255, 228, 236] },
+  dark: { deep: [28, 22, 66], mid: [118, 106, 204], bright: [206, 200, 255], core: [246, 244, 255] },
+};
+const shadowPal = (suit) => (suit === 'c' || suit === 'o' ? SHADOW_INK.red : SHADOW_INK.dark);
+
 // =================================================================== inscrições
 const PIPS = {
   2: [[18, 12], [18, 42]],
@@ -280,7 +347,7 @@ function inscriptionsLg(ctx, id, w, h, deck, figCtx = null, L = {}) {
     ctx.fillRect(21, 15, 2, 2); ctx.fillRect(21, 46, 2, 2);
     glyph(ctx, sg, 12, 21, col, 3);
   } else {
-    if (deck !== 'madeira') {
+    if (deck !== 'madeira' && deck !== 'sombra') {
       const panel = deck === 'rustico' ? (col === RED ? '#e6c3a6' : '#cbc6c8') : col === RED ? '#f6d7c8' : '#d9ddf0';
       const pc = L.panel || ctx;
       pc.fillStyle = panel;
@@ -501,15 +568,21 @@ function drawFace(ctx, id, w, h, size, manilha, deck) {
   if (deck === 'madeira') surfaceWood(ctx, w, h, seed);
   else if (deck === 'rustico') surfaceRustic(ctx, w, h, seed, rnd);
   else if (deck === 'metal') surfaceMetal(ctx, w, h, seed);
+  else if (deck === 'sombra') surfaceShadow(ctx, w, h, seed);
   else surfacePaper(ctx, w, h, seed % 1000);
 
+  if (deck === 'sombra') shadowWisps(ctx, w, h, rnd, lg);
   const ink = canvas(w, h);
   const ic = ink.getContext('2d');
-  const fig = deck === 'madeira' && lg ? canvas(w, h) : null;
+  const fig = (deck === 'madeira' || deck === 'sombra') && lg ? canvas(w, h) : null;
   if (lg) inscriptionsLg(ic, id, w, h, deck, fig ? fig.getContext('2d') : null); else inscriptionsSm(ic, id);
   if (deck === 'madeira') {
     if (fig) magicInk(ctx, fig, w, h, SUIT_GLOW[suit], rnd, 0.7, 'tone');
     magicInk(ctx, ink, w, h, SUIT_GLOW[suit], rnd);
+  }
+  else if (deck === 'sombra') {
+    if (fig) magicInk(ctx, fig, w, h, shadowPal(suit), rnd, 0.6, 'tone');
+    magicInk(ctx, ink, w, h, shadowPal(suit), rnd, 0.9);
   }
   else if (deck === 'rustico') worn(ctx, ink, w, h, rnd);
   else if (deck === 'metal') engraved(ctx, ink, w, h);
@@ -638,8 +711,39 @@ function drawBackMetal(ctx, w, h, size) {
   metalEdges(ctx, w, h, rng(31 + w), lg);
 }
 
+/** Verso de sombra: redemoinho de fumaça e uma lua crescente pálida no centro. */
+function drawBackShadow(ctx, w, h, size) {
+  const lg = size === 'lg';
+  surfaceShadow(ctx, w, h, 6661 + w);
+  const cx = (w - 1) / 2, cy = (h - 1) / 2;
+  // espiral de fumaça clara
+  for (let t = 0; t < (lg ? 46 : 22); t += lg ? 0.12 : 0.2) {
+    const r = (lg ? 1.6 : 0.9) + t * (lg ? 0.42 : 0.42);
+    const x = Math.round(cx + Math.cos(t * 0.55) * r), y = Math.round(cy + Math.sin(t * 0.55) * r * 1.3);
+    if (x < 2 || y < 2 || x > w - 3 || y > h - 3) continue;
+    ctx.fillStyle = `rgba(140,120,210,${0.45 * (1 - t / 46)})`;
+    ctx.fillRect(x, y, 1, 1);
+  }
+  const ink = canvas(w, h);
+  const ic = ink.getContext('2d');
+  ic.fillStyle = '#fff';
+  // lua crescente: disco menos disco deslocado
+  const R = lg ? 8 : 4, off = lg ? 3.5 : 1.8;
+  for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
+    if (x * x + y * y <= R * R + R * 0.6 && (x - off) ** 2 + (y + off * 0.4) ** 2 > (R - 1) ** 2) ic.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1);
+  }
+  if (lg) {
+    // estrelinhas e o círculo de runas apagadas
+    for (const [sx, sy] of [[cx + 7, cy - 9], [cx - 10, cy + 10], [cx + 10, cy + 12]]) ic.fillRect(Math.round(sx), Math.round(sy), 1, 1);
+    for (let a = 0; a < Math.PI * 2; a += 0.26) if (Math.sin(a * 5) > -0.2) ic.fillRect(Math.round(cx + Math.cos(a) * 15), Math.round(cy + Math.sin(a) * 21), 1, 1);
+  }
+  magicInk(ctx, ink, w, h, SHADOW_INK.dark, rng(5), 0.9);
+  shadowWisps(ctx, w, h, rng(77 + w), lg);
+}
+
 function drawBack(ctx, w, h, size, deck) {
-  if (deck === 'madeira') drawBackWood(ctx, w, h, size);
+  if (deck === 'sombra') drawBackShadow(ctx, w, h, size);
+  else if (deck === 'madeira') drawBackWood(ctx, w, h, size);
   else if (deck === 'rustico') drawBackRustic(ctx, w, h, size);
   else if (deck === 'metal') drawBackMetal(ctx, w, h, size);
   else drawBackClassic(ctx, w, h, size);

@@ -202,10 +202,16 @@ function playCard(m, seat, { cardId = null, index = null, covered = false } = {}
 
   const card = hand.splice(idx, 1)[0];
   if (blind) delete m.blind[seat]; // a luz passa depois da jogada às cegas
+  // carta moldada nas sombras: aparece com aura escura quando jogada aberta
+  let forged = false;
+  if (h.forged && h.forged.length) {
+    const fi = h.forged.findIndex((f) => f.seat === seat && f.card === card);
+    if (fi >= 0) { forged = !covered; h.forged.splice(fi, 1); }
+  }
   const trickNo = h.tricks.length - 1;
   const trick = h.tricks[trickNo];
-  trick.plays.push({ seat, card, covered });
-  const events = [{ type: 'play', seat, card: covered ? null : card, covered, trickNo, handNo: h.no, blind }];
+  trick.plays.push(forged ? { seat, card, covered, forged } : { seat, card, covered });
+  const events = [{ type: 'play', seat, card: covered ? null : card, covered, trickNo, handNo: h.no, blind, forged }];
 
   if (trick.plays.length < m.n) {
     h.turn = (seat + 1) % m.n;
@@ -332,6 +338,7 @@ function getView(m, seat = null) {
         seat: p.seat,
         covered: p.covered,
         card: p.covered ? (isSeat && p.seat === seat ? p.card : null) : p.card,
+        forged: !!p.forged && !p.covered,
       })),
     })),
     results: h.results.slice(),

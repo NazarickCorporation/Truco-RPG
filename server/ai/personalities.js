@@ -74,6 +74,7 @@ const PHRASES = {
     abPancada: ['Minha mesa! Quem vai pagar esse tampo?!', 'Que bagunça é essa, lobinha?!'],
     abManga: ['Eu vi! Tem carta escondida nessa manga!', 'Trapaça com estilo... ainda é trapaça!'],
     abSubst: ['Ei! Devolve a minha carta, sua ladra!', 'Isso é truque de feira, Dália!'],
+    abSombra: ['Essa carta escureceu na sua mão... vi tudo!', 'Que fumaça é essa na minha mesa?'],
     partnerWin: ['Isso, parceiro! Assim que eu gosto!'],
   },
   tovin: {
@@ -102,6 +103,7 @@ const PHRASES = {
     abPancada: ['Opa, opa! Derrubou o meu ensopado!', 'Calma, moça! A mesa não tem culpa!'],
     abManga: ['Hmmm... essa manga tá muito cheia, hein?', 'De onde saiu essa carta? Da cozinha?'],
     abSubst: ['Trocou meu prato principal por um petisco!', 'Opa! Cadê minha carta boa?'],
+    abSombra: ['Ué, apagaram as velas? Que sombra foi essa?', 'Sua carta virou fumaça! Isso vale?'],
     partnerWin: ['Boa, parceiro! Prato cheio!'],
   },
   oren: {
@@ -130,6 +132,7 @@ const PHRASES = {
     abPancada: ['Força bruta. O acaso agradece.', 'Cartas embaralhadas, destinos também.'],
     abManga: ['A cartomante tem bolsos fundos.', 'Uma carta a mais no mundo, uma a menos de honra.'],
     abSubst: ['Mãos rápidas. Anotado.', 'Pegou a melhor. Ainda assim, não basta.'],
+    abSombra: ['Sombras não enganam um velho taverneiro.', 'Mudou a carta. Mudou o jogo. Anotado.'],
     partnerWin: ['Bem jogado.'],
   },
   leni: {
@@ -158,6 +161,7 @@ const PHRASES = {
     abPancada: ['Minha tinta! Derrubou meu tinteiro!', 'Cuidado com o livro, por favor!'],
     abManga: ['Essa carta não estava no inventário.', 'De onde saiu isso? Vou conferir o baralho.'],
     abSubst: ['Dália! Isso não estava no acordo!', 'Troca não autorizada. Vou registrar queixa.'],
+    abSombra: ['A tinta das sombras não fica no meu livro.', 'Uma carta sem registro... curioso.'],
     partnerWin: ['Bela jogada. Vai para os destaques.'],
   },
   dalia: {
@@ -187,6 +191,7 @@ const PHRASES = {
     abManga: ['Uma colega de truques! Que charme.', 'Eu vi a manga, Kennay.'],
     substUse: ['Olha para cá... e pronto, trocado.', 'Uma trocazinha entre amigos.', 'Pisquei e a carta mudou de dono.', 'Essa aqui fica comigo, querido.'],
     substFail: ['Hm... nada que valesse a pena. Que decepção.', 'Só isso? Pode ficar.'],
+    abSombra: ['Que truque lindo, andarilho. Me ensina?', 'Sombras... finalmente alguém com estilo.'],
     partnerWin: ['Lindo, parceiro! Quase tão bom quanto eu.'],
   },
   dara: {
@@ -215,6 +220,7 @@ const PHRASES = {
     abPancada: ['Hah! Essa batida foi boa! Respeito, lobinha!', 'Isso que é pancada! Quase como meu martelo!'],
     abManga: ['Carta de metal na manga? Quem forjou?', 'Truque sujo, mas bem feito.'],
     abSubst: ['Ô Dália! Devolve minha carta antes que eu a amasse!', 'Mão leve, hein?!'],
+    abSombra: ['Ei! Sem fumaça na mesa, isso aqui não é forja!', 'Carta de sombra? Vou ver se ela aguenta martelada!'],
     partnerWin: ['Isso! Malhou bonito, parceiro!'],
   },
 };

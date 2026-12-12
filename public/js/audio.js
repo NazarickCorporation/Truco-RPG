@@ -397,6 +397,7 @@ export class AudioEngine {
       case 'ab_blinded': this.abBlinded(t, out); break;
       case 'ab_pancada': this.abPancada(t, out); break;
       case 'ab_manga': this.abManga(t, out); break;
+      case 'ab_moldar': this.abShadow(t, out); break;
       case 'ab_substituicao': this.abSubst(t, out, true); break;
       case 'ab_subst_fail': this.abSubst(t, out, false); break;
       case 'ab_ready': [76, 83, 88].forEach((m, i) => this.bell(midi(m), t + i * 0.07, 0.05, 0.6, out)); break;
@@ -510,6 +511,36 @@ export class AudioEngine {
       s.connect(b); b.connect(gs); gs.connect(out); s.start(t0, Math.random()); s.stop(t0 + 0.06);
     }
     this.whoosh(t + 0.3, 0.9, 700, 2400, 0.08, out, 1);
+  }
+
+  // Moldar Sombras: zumbido grave que engole o som, sussurros e a carta se refazendo.
+  abShadow(t, out) {
+    const c = this.ctx;
+    // drone grave descendo (a sala escurece)
+    for (const [f, det] of [[55, 0], [55 * 1.5, 6], [58.3, -4]]) {
+      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 1.3, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.6); o.detune.value = det;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(900, t); lp.frequency.exponentialRampToValueAtTime(220, t + 1.2);
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.06, t + 0.15); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+      o.connect(lp); lp.connect(g); g.connect(out); o.start(t); o.stop(t + 1.7);
+    }
+    // sussurros: ruído com formantes que mudam
+    for (let i = 0; i < 3; i++) {
+      const t0 = t + 0.1 + i * 0.22;
+      const n = this.noiseSrc();
+      const b = c.createBiquadFilter(); b.type = 'bandpass'; b.Q.value = 9;
+      b.frequency.setValueAtTime(pick([700, 1100, 1600]), t0); b.frequency.linearRampToValueAtTime(pick([900, 1300, 2100]), t0 + 0.35);
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.09, t0 + 0.08); g.gain.linearRampToValueAtTime(0.0001, t0 + 0.4);
+      const p = c.createStereoPanner ? c.createStereoPanner() : null;
+      n.connect(b); b.connect(g);
+      if (p) { p.pan.value = (i - 1) * 0.7; g.connect(p); p.connect(out); } else g.connect(out);
+      n.start(t0, Math.random()); n.stop(t0 + 0.45);
+    }
+    // a carta se refaz: varredura ao contrário + acorde com trítono e um "tum" final
+    this.whoosh(t + 0.45, 0.45, 300, 3200, 0.1, out, 1.6);
+    [57, 63, 69, 72].forEach((m, i) => this.bell(midi(m), t + 0.9 + i * 0.05, 0.035, 0.9, out, (i - 1.5) * 0.3));
+    const o = c.createOscillator(); o.frequency.setValueAtTime(140, t + 0.9); o.frequency.exponentialRampToValueAtTime(48, t + 1.2);
+    const g = c.createGain(); this.env(g, t + 0.9, 0.002, 0.25, 0.35);
+    o.connect(g); g.connect(out); o.start(t + 0.9); o.stop(t + 1.3);
   }
 
   // Substituição: piscadela mágica, duas cartas cruzando (glissandos opostos) e sinos violeta.

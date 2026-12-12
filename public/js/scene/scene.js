@@ -340,6 +340,22 @@ export class Scene {
         } else this.pancadaImpact(me ? bottom : this.sourceOf(ev.seat), ev);
         break;
       }
+      case 'moldar': {
+        const fan = me ? { x: W / 2, y: H * 0.86 } : this.sourceOf(ev.seat);
+        this.fx.banner('MOLDAR SOMBRAS', { color: '#b4a8ff', outline: '#07040e', inner: '#f0ecff', scale: 0.6, hold: 1.1, y: 0.28 });
+        this.fx.doFlash('rgba(6,2,14,0.55)', 0.9);
+        this.fx.burst(fan.x, fan.y, 60, 'shadow', u);
+        this.fx.ring(fan.x, fan.y, { color: '#7a68c8', radius: 34 * u, dur: 0.7, u, squash: 0.7 });
+        if (caster) {
+          caster.play('think');
+          caster.hideFanUntil = performance.now() / 1000 + 0.75;
+          later(700, () => {
+            this.fx.burst(fan.x, fan.y, 30, 'shadow', u);
+            this.fx.flare(fan.x, fan.y, { color: '168,152,255', radius: 26 * u, dur: 0.7, rays: 6 });
+          });
+        }
+        break;
+      }
       case 'substituicao': {
         const now = performance.now() / 1000;
         const toMe = this.relOf(ev.target) === 'me';
@@ -597,7 +613,7 @@ export class Scene {
   }
 
   /** Desenha uma carta deitada sobre o tampo, em perspectiva. */
-  drawCardFlat(img, X, Z, { rot = 0, alpha = 1, glow = false, scale = 1, lift = 0 } = {}) {
+  drawCardFlat(img, X, Z, { rot = 0, alpha = 1, glow = false, scale = 1, lift = 0, shadow = false } = {}) {
     const ctx = this.ctx, u = this.u;
     const hw = (CARD_W / 2) * scale, hd = (CARD_H / 2) * scale;
     const c = Math.cos(rot), s = Math.sin(rot);
@@ -610,6 +626,14 @@ export class Scene {
     ctx.fillStyle = 'rgba(20,8,2,0.45)';
     ctx.fillRect(0, 0, img.width, img.height);
     ctx.setTransform((p1.x - p0.x) / img.width, (p1.y - p0.y) / img.width, (p2.x - p0.x) / img.height, (p2.y - p0.y) / img.height, p0.x, p0.y);
+    if (shadow) {
+      // carta moldada nas sombras: aura escura que pulsa em volta
+      const k = 0.55 + 0.25 * Math.sin(performance.now() / 260);
+      ctx.fillStyle = `rgba(40,24,80,${k})`;
+      ctx.fillRect(-4, -4, img.width + 8, img.height + 8);
+      ctx.fillStyle = `rgba(120,96,220,${k * 0.8})`;
+      ctx.fillRect(-2, -2, img.width + 4, img.height + 4);
+    }
     if (glow) {
       ctx.fillStyle = 'rgba(255,210,74,0.9)';
       ctx.fillRect(-2, -2, img.width + 4, img.height + 4);
@@ -647,7 +671,7 @@ export class Scene {
         const win = t.winnerSeat === p.seat && t.winnerTeam !== 'tie' && t.winnerTeam !== null;
         const hl = this.highlights.find((x) => x.key === key);
         const pulse = hl && now - hl.start < 0.6;
-        this.drawCardFlat(img, sp.x, sp.z, { lift: jump, rot: (hashRot(key) - 0.5) * 0.25 + jrot(key), alpha: old && !win ? 0.78 : 1, glow: win && (pulse || Math.sin(now * 3) > -0.2) && k <= curTrick });
+        this.drawCardFlat(img, sp.x, sp.z, { shadow: !!p.forged, lift: jump, rot: (hashRot(key) - 0.5) * 0.25 + jrot(key), alpha: old && !win ? 0.78 : 1, glow: win && (pulse || Math.sin(now * 3) > -0.2) && k <= curTrick });
       }
     });
   }

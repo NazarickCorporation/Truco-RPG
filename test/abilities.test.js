@@ -15,7 +15,7 @@ test('catálogo: uma habilidade por personagem com recarga definida', () => {
   assert.equal(AB.abilityForAvatar('lupina').id, 'pancada');
   assert.equal(AB.abilityForAvatar('cartomante').id, 'manga');
   assert.equal(AB.abilityForAvatar('brena'), null);
-  for (const a of AB.list()) assert.ok(a.cooldown >= 3 && a.cooldown <= 5, a.id);
+  for (const a of AB.list()) assert.ok(a.cooldown >= 3 && a.cooldown <= 6, a.id);
 });
 
 test('Clarividência: só quem usou vê as cartas do alvo, que seguem atualizadas', () => {
@@ -256,4 +256,66 @@ test('IA da Dália: decide só com a própria visão e escolhe um alvo válido',
   assert.equal(AI.decideAbility(E.getView(strong, 0), { botId: 'dalia', difficulty: 'hard' }, AB.status(strong, 0, 'substituicao')), null);
   // fora da vez ou em recarga: nunca
   assert.equal(AI.decideAbility(E.getView(m, 0), { difficulty: 'hard' }, { ...st, usable: false }), null);
+});
+
+// ------------------------------------------------------------ Moldar Sombras
+test('Moldar Sombras: transforma uma carta em qualquer outra, com sigilo e recarga', () => {
+  const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['5p', 'Qe', '7c']], vira: '4o', mao: 0 });
+  assert.equal(AB.abilityForAvatar('andarilho').id, 'moldar');
+  // vira 4 → manilha 5; o Zap (5p) está na mão do adversário, mas a cópia é permitida
+  const r = AB.useAbility(m, 0, 'moldar', { cardId: '4c', toCard: '5p' }, rng);
+  assert.ok(r.ok, r.error);
+  assert.deepEqual(m.hand.cards[0], ['5p', 'Kc', '6o']);
+  assert.deepEqual(m.hand.cards[1], ['5p', 'Qe', '7c'], 'a mão alheia não muda');
+  assert.deepEqual(r.data, { ability: 'moldar', index: 0, oldCard: '4c', newCard: '5p' });
+  assert.deepEqual(r.events, [{ type: 'ability', ability: 'moldar', seat: 0, index: 0, handNo: m.handNo }]);
+  assert.equal(AB.readyIn(m, 0), AB.ABILITIES.moldar.cooldown);
+  // o adversário não recebe a carta nova
+  assert.ok(!JSON.stringify(E.getView(m, 1)).includes('"Kc"'));
+  assert.deepEqual(E.getView(m, 1).hand.myCards, ['5p', 'Qe', '7c']);
+});
+
+test('Moldar Sombras: validações (carta da mão, carta existente, sem repetir a própria mão)', () => {
+  const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['5p', 'Qe', '7c']], vira: '4o', mao: 0 });
+  assert.equal(AB.useAbility(m, 0, 'moldar', { cardId: '3c', toCard: '3p' }, rng).ok, false, 'carta fora da mão');
+  assert.equal(AB.useAbility(m, 0, 'moldar', { cardId: '4c', toCard: 'Xx' }, rng).ok, false, 'carta inexistente');
+  assert.equal(AB.useAbility(m, 0, 'moldar', { cardId: '4c', toCard: 'Kc' }, rng).ok, false, 'já tem na mão');
+  assert.equal(AB.useAbility(m, 0, 'moldar', { cardId: '4c', toCard: '4c' }, rng).ok, false, 'mesma carta');
+  assert.equal(AB.useAbility(m, 0, 'moldar', { cardId: '4c' }, rng).ok, false, 'sem destino');
+  assert.equal(AB.readyIn(m, 0), 0, 'falhas não gastam a recarga');
+});
+
+test('Moldar Sombras: cópia empata com a verdadeira e aparece marcada ao ser jogada', () => {
+  const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['5p', 'Qe', '7c']], vira: '4o', mao: 0 });
+  assert.ok(AB.useAbility(m, 0, 'moldar', { cardId: '4c', toCard: '5p' }, rng).ok);
+  const r0 = E.playCard(m, 0, { cardId: '5p' });
+  assert.equal(r0.events[0].forged, true);
+  assert.equal(E.getView(m, 1).hand.tricks[0].plays[0].forged, true);
+  const r1 = E.playCard(m, 1, { cardId: '5p' });
+  assert.equal(r1.events[0].forged, false, 'o Zap verdadeiro não tem aura');
+  assert.equal(m.hand.tricks[0].winnerTeam, 'tie', 'dois Zaps empatam');
+});
+
+test('Moldar Sombras: a carta forjada segue a Substituição e não vaza quando coberta', () => {
+  const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['5e', 'Qe', '7c']], vira: '4o', mao: 0 });
+  assert.ok(AB.useAbility(m, 0, 'moldar', { cardId: '4c', toCard: '3p' }, rng).ok);
+  m.hand.turn = 1;
+  // Dália (assento 1) leva a melhor carta do assento 0: o 3p forjado
+  m.abilityReadyAt[1] = 0;
+  const s = AB.useAbility(m, 1, 'substituicao', {}, rng);
+  assert.ok(s.ok && s.data.swapped);
+  assert.equal(s.data.got, '3p');
+  assert.deepEqual(m.hand.forged, [{ seat: 1, card: '3p' }]);
+  // jogada coberta não revela que era de sombra
+  m.hand.tricks[0].plays = [{ seat: 0, card: 'Kc', covered: false }];
+  m.hand.cards[0] = m.hand.cards[0].filter((c) => c !== 'Kc');
+  m.hand.tricks.push({ leader: 0, plays: [], winnerTeam: null, winnerSeat: null });
+  m.hand.tricks[0] = { leader: 0, plays: [{ seat: 0, card: 'Kc', covered: false }, { seat: 1, card: 'Qe', covered: false }], winnerTeam: 0, winnerSeat: 0 };
+  m.hand.results = [0];
+  m.hand.cards[1] = m.hand.cards[1].filter((c) => c !== 'Qe');
+  m.hand.turn = 1;
+  const r = E.playCard(m, 1, { cardId: '3p', covered: true });
+  assert.ok(r.ok, r.error);
+  assert.equal(r.events[0].forged, false);
+  assert.equal(E.getView(m, 0).hand.tricks[1].plays[0].forged, false);
 });

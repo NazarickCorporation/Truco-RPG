@@ -1,7 +1,7 @@
 // Interface da mesa (HUD) sobre a cena em primeira pessoa.
 import { h, clear, add, modal, toast, button } from './dom.js';
 import { CHARACTERS, portraitURL } from '../characters.js';
-import { cardDataURL, cardName, nextRank, SUIT_GLYPH, SUIT_GLOW, deckForSeat, isSmoothDeck } from '../cards-art.js';
+import { cardDataURL, cardName, nextRank, SUIT_GLYPH, SUIT_GLOW, deckForSeat, isSmoothDeck, RANKS } from '../cards-art.js';
 import { openRules, openSettings } from './screens.js';
 import { abilityInfo, abilityIconURL } from '../abilities-art.js';
 
@@ -173,6 +173,8 @@ export class GameUI {
     }
     if (view.you.canAct && g.legal && g.legal.play) {
       if (this.abilityMode === 'manga') return 'Carta na Manga: escolha a carta que vai trocar';
+      if (this.abilityMode === 'moldar-pick') return 'Moldar Sombras: escolha a carta que vai mudar de forma';
+      if (this.abilityMode === 'moldar-forge') return 'Moldar Sombras: escolha a nova forma';
       if (h1.blind) return 'Ofuscado! Escolha uma carta às cegas';
       return h1.special === 'iron' ? 'Sua vez! Escolha uma carta às cegas' : 'Sua vez!';
     }
@@ -204,16 +206,18 @@ export class GameUI {
     const swap = this.mangaSwap && now < this.mangaSwap.until ? this.mangaSwap : null;
     const shuffling = now < this.shuffleUntil;
     const watched = !!(h1 && h1.watching && h1.watching.some((w) => w.target === vs));
-    const picking = this.abilityMode === 'manga' && playable && !blind;
+    const picking = (this.abilityMode === 'manga' || this.abilityMode === 'moldar-pick') && playable && !blind;
+    const morph = this.moldarSwap && now < this.moldarSwap.until ? this.moldarSwap : null;
     const subst = this.substSwap && now < this.substSwap.until ? this.substSwap.card : '';
-    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}`;
+    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}|${this.abilityMode}|${morph ? morph.newCard : ''}`;
     if (key === this.handKey) return;
     const isNewHand = !this.handKey.startsWith(`${h1 ? h1.no : 0}|`) && cards.length === 3;
     this.handKey = key;
     clear(this.handEl);
     this.handEl.classList.toggle('playable', playable);
     this.handEl.classList.toggle('covered-mode', this.covered && legal.cover);
-    this.handEl.classList.toggle('manga-pick', picking);
+    this.handEl.classList.toggle('manga-pick', picking && this.abilityMode === 'manga');
+    this.handEl.classList.toggle('moldar-pick', picking && this.abilityMode === 'moldar-pick');
     this.handEl.classList.toggle('shuffling', shuffling);
     this.handEl.classList.toggle('watched', watched);
     this.handEl.classList.toggle('blinded', !!(h1 && h1.blind));
@@ -225,8 +229,9 @@ export class GameUI {
       if (shuffling) style.animationDelay = `${i * 0.06}s`;
       const swapped = swap && id === swap.newCard && i === swap.index;
       const substIn = !!(this.substSwap && now < this.substSwap.until && id === this.substSwap.card);
+      const morphed = !!(morph && id === morph.newCard && i === morph.index);
       if (deck === 'madeira') style['--glow'] = id ? SUIT_GLOW[id[1]].css : SUIT_GLOW.p.css;
-      const el = h('button.hand-card.deck-' + deck + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand && !shuffling ? '.deal-in' : '') + (swapped ? '.manga-in' : '') + (substIn ? '.subst-in' : ''),
+      const el = h('button.hand-card.deck-' + deck + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand && !shuffling ? '.deal-in' : '') + (swapped ? '.manga-in' : '') + (substIn ? '.subst-in' : '') + (morphed ? '.shadow-morph' : ''),
         { 'aria-label': label, title: label, disabled: !playable, onclick: () => this.onCardClick(i, id) },
         h('img', { src: cardDataURL(id, { size: 'lg', manilha, deck }), alt: label, draggable: false }),
         manilha ? h('span.manilha-tag', id[1] === 'p' ? 'ZAP' : 'MANILHA') : null,
@@ -241,6 +246,7 @@ export class GameUI {
     const legal = (view.game && view.game.legal) || {};
     if (!legal.play) return;
     if (this.abilityMode === 'manga' && id) { this.useAbility({ cardId: id }); return; }
+    if (this.abilityMode === 'moldar-pick' && id) { this.moldarFrom = id; this.abilityMode = 'moldar-forge'; this.app.sfx('click'); this.refreshAbilityUI(); return; }
     if (this.app.settings.get().confirmPlay && this.selected !== i) {
       this.selected = i;
       this.app.sfx('click');
@@ -288,6 +294,7 @@ export class GameUI {
     this.decisionEl.classList.remove('show');
     if (view.status !== 'playing' || !h1) return;
     if (this.abilityMode === 'target') { this.renderTargetChooser(view); return; }
+    if (this.abilityMode === 'moldar-forge') { this.renderForge(view); return; }
     if (legal.respond && this.decisionHoldUntil && Date.now() < this.decisionHoldUntil) return;
     const act = async (msg, btn) => {
       for (const b of this.decisionEl.querySelectorAll('button')) b.disabled = true;
@@ -445,7 +452,7 @@ export class GameUI {
       else if (ev.type === 'control' && view) toast(ev.controller === 'master' ? `O Mestre assumiu ${this.seatName(view, ev.seat)}.` : `${this.seatName(view, ev.seat)} voltou a jogar sozinho.`);
       else if (ev.type === 'paused') toast('Partida pausada pelo Mestre.', 'warn');
       else if (ev.type === 'resumed') toast('A partida foi retomada!', 'success');
-      else if (ev.type === 'deal') { this.covered = false; this.selected = null; this.abilityMode = null; this.mangaSwap = null; this.substSwap = null; this.substPending = null; }
+      else if (ev.type === 'deal') { this.covered = false; this.selected = null; this.abilityMode = null; this.mangaSwap = null; this.substSwap = null; this.substPending = null; this.moldarSwap = null; }
       else if (ev.type === 'ability' && view) this.onAbilityEvent(view, ev);
       else if (ev.type === 'bet') {
         // deixa o "TRUCO!" aparecer antes de abrir a resposta
@@ -482,6 +489,7 @@ export class GameUI {
     }
     const ab = view.you.ability;
     if (this.abilityMode && !(ab && ab.usable && view.you.canAct)) this.abilityMode = null;
+    if (this.abilityMode === 'moldar-forge' && !(mine && mine.includes(this.moldarFrom))) this.abilityMode = 'moldar-pick';
     if (ab && this.prevReadyIn !== null && this.prevReadyIn > 0 && ab.readyIn === 0 && view.status === 'playing') {
       const info = abilityInfo(this.app, ab.id);
       toast(`${info.name} está pronta!`, 'success');
@@ -529,10 +537,42 @@ export class GameUI {
     if (!ab.usable) { toast(ab.reason || 'Habilidade indisponível.', 'warn'); this.app.sfx('error'); return; }
     this.app.sfx('click');
     if (ab.id === 'manga') { this.abilityMode = 'manga'; this.selected = null; this.covered = false; this.refreshAbilityUI(); return; }
+    if (ab.id === 'moldar') { this.abilityMode = 'moldar-pick'; this.selected = null; this.covered = false; this.refreshAbilityUI(); return; }
     if ((ab.id === 'clarividencia' || ab.id === 'reflexao' || ab.id === 'substituicao') && ab.targets && ab.targets.length > 1) {
       this.abilityMode = 'target'; this.refreshAbilityUI(); return;
     }
     this.useAbility({});
+  }
+
+  /** Moldar Sombras: todas as 40 cartas, da mais forte (manilhas) à mais fraca. */
+  renderForge(view) {
+    const h1 = view.game.hand;
+    const mr = h1.manilhaRank;
+    const mine = h1.myCards || [];
+    const from = this.moldarFrom;
+    const vs = view.you.viewSeat;
+    const deck = vs !== null && vs !== undefined ? deckForSeat(view.seats[vs]) : 'normal';
+    const order = [mr, ...RANKS.slice().reverse().filter((r) => r !== mr)];
+    const suits = ['p', 'c', 'e', 'o']; // Zap, Copas, Espadilha, Pica-fumo
+    const cols = order.map((r) => h('div.forge-col' + (r === mr ? '.manilha' : ''), suits.map((su) => {
+      const id = r + su;
+      const owned = mine.includes(id);
+      return h('button.forge-card', {
+        disabled: owned,
+        title: owned ? `${cardName(id, mr)} (já está na sua mão)` : cardName(id, mr),
+        'aria-label': cardName(id, mr),
+        onclick: () => this.useAbility({ cardId: from, toCard: id }),
+      }, h(isSmoothDeck(deck) ? 'img.smooth' : 'img', { src: cardDataURL(id, { size: 'lg', manilha: r === mr, deck }), alt: '' }));
+    })));
+    this.decisionEl.classList.add('show');
+    this.decisionEl.append(h('div.panel.decision-box.forge-box',
+      h('div.dec-title', h('img.ab-icon', { src: abilityIconURL('moldar', { size: 32 }), alt: '' }), ' Moldar Sombras'),
+      h('div.dec-sub', `Em que carta o ${cardName(from, mr)} vai se transformar?`),
+      h('div.forge-hint', h('span', '◀ mais fortes'), h('span', 'mais fracas ▶')),
+      h('div.forge-grid', cols),
+      h('div.dec-btns',
+        button('Outra carta', () => { this.abilityMode = 'moldar-pick'; this.refreshAbilityUI(); }, 'dark'),
+        button('Cancelar', () => { this.abilityMode = null; this.refreshAbilityUI(); }, 'dark'))));
   }
 
   renderTargetChooser(view) {
@@ -567,6 +607,22 @@ export class GameUI {
         this.handKey = '';
         toast(`Substituição: ${cardName(d.gave, mr)} foi para ${who} e ${cardName(d.got, mr)} veio para a mão.`, 'success', 4500);
       } else toast(`${who} não tinha nenhuma carta melhor. Nada foi trocado.`, 'warn', 4200);
+    }
+    if (ab.id === 'moldar' && d.newCard) {
+      const mr = view.game && view.game.hand ? view.game.hand.manilhaRank : null;
+      this.moldarSwap = { ...d, until: Date.now() + 1500 };
+      toast(`O ${cardName(d.oldCard, mr)} se desfez em sombra e virou ${cardName(d.newCard, mr)}.`, 'success', 4500);
+      this.handKey = '';
+      if (this.view) this.renderHand(this.view);
+      requestAnimationFrame(() => {
+        const el = this.handEl.children[d.index];
+        const sc = this.app.scene;
+        if (!el || !sc) return;
+        const rc = el.getBoundingClientRect();
+        const x = (rc.left + rc.width / 2) * sc.dpr, y = (rc.top + rc.height / 2) * sc.dpr;
+        sc.fx.burst(x, y, 60, 'shadow', sc.u);
+        sc.fx.ring(x, y, { color: '#a898ff', radius: rc.width * sc.dpr * 0.8, dur: 0.7, u: sc.u, squash: 1 });
+      });
     }
     if (ab.id === 'manga' && d.newCard) {
       const mr = view.game && view.game.hand ? view.game.hand.manilhaRank : null;
@@ -609,6 +665,9 @@ export class GameUI {
         break;
       case 'manga':
         if (!mine) toast(`${who} puxou uma carta da manga!`);
+        break;
+      case 'moldar':
+        if (!mine) toast(`${who} moldou uma de suas cartas nas sombras!`, 'warn', 4000);
         break;
       case 'substituicao':
         if (mine) break; // o Mestre controlando a Dália recebe o resultado na resposta

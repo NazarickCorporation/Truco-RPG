@@ -7,6 +7,7 @@
  * Respostas: { t: 'ack', rid, ok, error?, data? }
  */
 const crypto = require('crypto');
+const { version: VERSION } = require('../package.json');
 const { Table, AVATARS, BOT_IDS } = require('./tables');
 const { MasterAuth, randomToken, sha256 } = require('./auth');
 const { SpamGuard, QUICK_MESSAGES, sanitizeText, sanitizeName, makeMessage } = require('./chat');
@@ -234,6 +235,7 @@ class GameServer {
       tableId: player.tableId,
       catalog: this.catalog(),
       serverNow: Date.now(),
+      version: VERSION,
     });
     this.sendLobby(conn);
     if (table) {
@@ -264,7 +266,7 @@ class GameServer {
     const p = conn.player;
     const name = sanitizeName(msg.name);
     if (!name) return { ok: false, error: 'Digite um nome com pelo menos 2 letras.' };
-    if (!AVATARS.includes(msg.avatar)) return { ok: false, error: 'Escolha um dos quatro personagens.' };
+    if (!AVATARS.includes(msg.avatar)) return { ok: false, error: 'Escolha um dos personagens.' };
     p.name = name;
     p.avatar = msg.avatar;
     const t = p.tableId && this.tables.get(p.tableId);
@@ -354,6 +356,7 @@ class GameServer {
       target: Number.isInteger(msg.target) ? msg.target : null,
       cardId: typeof msg.cardId === 'string' ? msg.cardId.slice(0, 4) : null,
       index: Number.isInteger(msg.index) ? msg.index : null,
+      toCard: typeof msg.toCard === 'string' ? msg.toCard.slice(0, 4) : null,
     });
   }
 

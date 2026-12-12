@@ -24,6 +24,11 @@ export const ABILITY_INFO = {
     short: 'Troca uma carta sua por outra sempre mais forte.',
     long: 'Kennay escolhe uma carta da mão e a troca por uma do monte. A força da nova é sorteada, mas ela é sempre mais forte que a trocada.',
   },
+  moldar: {
+    id: 'moldar', avatar: 'andarilho', name: 'Moldar Sombras', cooldown: 6, color: '#a898ff',
+    short: 'Transforma uma carta sua em qualquer carta que você quiser.',
+    long: 'Makoto escolhe uma das suas cartas de sombra e a molda na carta que quiser, até mesmo o Zap. A sombra é uma cópia: se a carta verdadeira estiver com outro jogador e as duas caírem na mesma vaza, elas empatam. Ao ser jogada aberta, a carta moldada aparece na mesa envolta em sombra.',
+  },
   substituicao: {
     id: 'substituicao', bot: 'dalia', name: 'Substituição', cooldown: 4, color: '#c77dff',
     short: 'Troca a pior carta dela pela melhor carta de um adversário.',
@@ -126,6 +131,28 @@ const ICONS = {
       '................',
     ],
   },
+};
+
+ICONS.moldar = {
+  pal: { k: '#0a0612', d: '#2a1f44', l: '#a898ff', w: '#f0ecff', s: '#6a5a9a', S: '#b4a8e8' },
+  rows: [
+    '.....S...s......',
+    '....s...S..s....',
+    '.....s...s.S....',
+    '...kkkkkkkkkk...',
+    '...kddddddddk...',
+    '...kddddlldtk...',
+    '...kdddlwdddk...',
+    '...kddlwddddk...',
+    '...kddlwddddk...',
+    '...kddlwddddk...',
+    '...kdddlwdddk...',
+    '...kddddllddk...',
+    '...kddddddddk...',
+    '...kdsdddsddk...',
+    '...kddddddddk...',
+    '...kkkkkkkkkk...',
+  ].map((r) => r.replace('t', 'd')),
 };
 
 ICONS.substituicao = {

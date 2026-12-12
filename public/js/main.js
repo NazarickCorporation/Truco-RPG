@@ -8,6 +8,7 @@ import { renderTitle, renderSelect, renderLobby, renderLobbyList } from './ui/sc
 import { GameUI } from './ui/game.js';
 import { AdminPanel } from './ui/admin.js';
 import { toast } from './ui/dom.js';
+import { APP_VERSION } from './version.js';
 
 const settings = new Settings();
 const audio = new AudioEngine(settings);
@@ -83,6 +84,17 @@ app.net.on('status', (s) => {
 });
 
 app.net.on('welcome', (m) => {
+  if (m.version && m.version !== APP_VERSION) {
+    // arquivos antigos guardados pelo navegador: recarrega uma vez para pegar a versão nova
+    let tried = null;
+    try { tried = sessionStorage.getItem('tdt-reload'); } catch { /* modo privado */ }
+    if (tried !== m.version) {
+      try { sessionStorage.setItem('tdt-reload', m.version); } catch { /* */ }
+      toast('Atualizando para a versão nova da taverna...');
+      setTimeout(() => location.reload(), 600);
+      return;
+    }
+  }
   app.playerId = m.playerId;
   app.profile = m.profile || app.profile;
   app.catalog = m.catalog;
@@ -142,6 +154,7 @@ function eventSounds(events) {
         if (ev.ability === 'clarividencia') app.sfx('ab_clarividencia');
         else if (ev.ability === 'reflexao') app.sfx('ab_reflexao');
         else if (ev.ability === 'manga') app.sfx('ab_manga');
+        else if (ev.ability === 'moldar') app.sfx('ab_moldar');
         else if (ev.ability === 'substituicao') app.sfx(ev.swapped ? 'ab_substituicao' : 'ab_subst_fail');
         break;
       default: break;

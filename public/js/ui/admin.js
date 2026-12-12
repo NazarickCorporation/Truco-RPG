@@ -4,7 +4,7 @@ import { h, clear, modal, toast, button } from './dom.js';
 import { portraitURL } from '../characters.js';
 import { difficultyLabel } from './game.js';
 
-const ABILITY_NAMES = { clarividencia: 'Clarividência', reflexao: 'Reflexão', pancada: 'Pancada', manga: 'Carta na Manga', substituicao: 'Substituição' };
+const ABILITY_NAMES = { clarividencia: 'Clarividência', reflexao: 'Reflexão', pancada: 'Pancada', manga: 'Carta na Manga', substituicao: 'Substituição', moldar: 'Moldar Sombras' };
 
 const STATUS = { waiting: 'Aguardando', playing: 'Em jogo', paused: 'Pausada', finished: 'Finalizada' };
 const TURN_OPTIONS = [[0, 'Sem limite'], [15, '15 s'], [20, '20 s'], [30, '30 s'], [45, '45 s'], [60, '60 s'], [90, '90 s'], [120, '2 min']];

@@ -167,9 +167,10 @@ export class Actor {
     const hPx = (bot.y - top.y) * u;
     const scale = hPx / img.height;
     const wPx = img.width * scale;
-    const flip = this.ch.wide === 'right'
-      ? this.rel === 'left'
-      : (this.rel === 'left' && this.ch.facing < 0) || (this.rel === 'right' && this.ch.facing > 0);
+    // sprites "largos" (bandeja, espada, mão estendida) viram para o lado de fora da mesa
+    const flip = this.ch.wide === 'right' ? this.rel === 'left'
+      : this.ch.wide === 'left' ? this.rel === 'right'
+        : (this.rel === 'left' && this.ch.facing < 0) || (this.rel === 'right' && this.ch.facing > 0);
     const bodyFrac = flip ? 1 - this.ch.body : this.ch.body;
     const p = this.pose(now);
     const baseX = bot.x * u + off.x;

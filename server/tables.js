@@ -13,7 +13,7 @@ const { getRules } = require('./truco/rules');
 const { hashPassword, verifyPassword } = require('./auth');
 const { makeMessage } = require('./chat');
 
-const AVATARS = ['elfo', 'guerreiro', 'lupina', 'cartomante'];
+const AVATARS = ['elfo', 'guerreiro', 'lupina', 'cartomante', 'andarilho'];
 const BOT_IDS = Object.keys(BOTS);
 const MAX_CHAT = 80;
 const ok = (data = {}) => ({ ok: true, ...data });
@@ -516,6 +516,7 @@ class Table {
       target: Number.isInteger(params.target) ? params.target : null,
       cardId: typeof params.cardId === 'string' ? params.cardId : null,
       index: Number.isInteger(params.index) ? params.index : null,
+      toCard: typeof params.toCard === 'string' ? params.toCard : null,
     });
     if (!r.ok) return r;
     const ev = r.events[0];
@@ -721,7 +722,7 @@ class Table {
 
   abilityReaction(ev) {
     const bots = (pred) => this.seats.map((s, i) => i).filter((i) => this.seats[i].kind === 'bot' && pred(i));
-    const key = { clarividencia: 'abVision', reflexao: 'abBlind', pancada: 'abPancada', manga: 'abManga', substituicao: 'abSubst' }[ev.ability];
+    const key = { clarividencia: 'abVision', reflexao: 'abBlind', pancada: 'abPancada', manga: 'abManga', substituicao: 'abSubst', moldar: 'abSombra' }[ev.ability];
     if (!key) return;
     if (ev.ability === 'substituicao') {
       // a própria Dália comenta; o alvo (se for bot) reclama em seguida
@@ -920,7 +921,7 @@ function moodFor(key) {
     opponentRuns: 'laugh', winTrick: 'happy', loseTrick: 'angry', winHand: 'happy', loseHand: 'angry',
     winMatch: 'cheer', loseMatch: 'angry', manilha: 'taunt', greet: 'happy', idle: 'idle', iron: 'surprised',
     abVision: 'angry', abBlind: 'surprised', abPancada: 'surprised', abManga: 'angry',
-    abSubst: 'angry', substUse: 'taunt', substFail: 'sad',
+    abSubst: 'angry', substUse: 'taunt', substFail: 'sad', abSombra: 'surprised',
   }[key] || 'happy';
 }
 

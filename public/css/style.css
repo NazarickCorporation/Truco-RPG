@@ -270,8 +270,8 @@ body[data-screen="table"] .conn { bottom: auto; top: calc(70px + var(--safe-t));
 .footnote { font-size: 20px; color: var(--muted); text-shadow: 2px 2px 0 var(--ink); margin-top: 10px; opacity: 0.8; }
 
 /* seleção de personagem */
-.select-panel { max-width: 1100px; width: 100%; max-height: 100%; overflow-y: auto; }
-.char-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.select-panel { max-width: 1260px; width: 100%; max-height: 100%; overflow-y: auto; }
+.char-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
 .char-card {
   font-family: inherit; color: var(--text);
   background: linear-gradient(180deg, #2a1810, #1f120b);
@@ -501,6 +501,27 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 /* baralho de metal: reflexo passando pela lâmina */
 .hand-card.deck-metal::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,0.35) 48%, transparent 60%); background-size: 300% 100%; animation: metal-shine 4s ease-in-out infinite; pointer-events: none; mix-blend-mode: screen; }
 @keyframes metal-shine { 0%, 60% { background-position: 120% 0; } 100% { background-position: -40% 0; } }
+/* baralho de sombras: a carta "respira" escuridão e solta fumaça pelo topo */
+.hand-card.deck-sombra img { animation: shadow-breathe 3.2s ease-in-out infinite; }
+@keyframes shadow-breathe {
+  0%, 100% { filter: drop-shadow(0 0 3px rgba(30, 14, 56, 0.95)) drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
+  50% { filter: drop-shadow(0 0 11px rgba(96, 66, 170, 0.9)) drop-shadow(0 6px 0 rgba(0,0,0,0.45)) brightness(1.06); }
+}
+.hand-card.deck-sombra::before {
+  content: ''; position: absolute; left: 8%; right: 8%; top: -22%; height: 46%; pointer-events: none; z-index: -1;
+  background:
+    radial-gradient(ellipse 40% 60% at 30% 100%, rgba(36, 20, 64, 0.7), transparent 70%),
+    radial-gradient(ellipse 35% 55% at 70% 100%, rgba(70, 48, 120, 0.55), transparent 70%);
+  filter: blur(5px);
+  animation: shadow-smoke 3s ease-in-out infinite;
+}
+.hand-card.deck-sombra:nth-child(2)::before { animation-delay: -1s; }
+.hand-card.deck-sombra:nth-child(3)::before { animation-delay: -2s; }
+@keyframes shadow-smoke {
+  0% { transform: translateY(18px) scaleX(0.7); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateY(-22px) scaleX(1.25); opacity: 0; }
+}
 .hand-card.playing { transform: translateY(-120px) scale(0.6) !important; opacity: 0; transition: transform 0.25s ease-in, opacity 0.25s; }
 .hand-card.deal-in { animation: deal-in 0.4s ease-out backwards; }
 @keyframes deal-in { from { transform: translateY(260px) rotate(20deg); opacity: 0; } }
@@ -690,6 +711,30 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   100% { filter: drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
 }
 
+/* Moldar Sombras: escolha da carta, nova forma e carta que se refaz */
+.btn.ability.ab-moldar { background: #1c1430; --ab: #b4a8ff; }
+.hand.moldar-pick .hand-card { animation: moldar-pick 1s ease-in-out infinite !important; }
+.hand.moldar-pick .hand-card:hover { transform: translateY(-30px) rotate(0deg) !important; }
+@keyframes moldar-pick { 50% { filter: drop-shadow(0 0 4px #f0ecff) drop-shadow(0 0 14px #6a4ad0); } }
+.hand-card.shadow-morph { animation: shadow-morph 1.1s ease-out both !important; z-index: 3; }
+@keyframes shadow-morph {
+  0% { filter: blur(6px) brightness(0.1) drop-shadow(0 0 20px #2a1848); transform: scale(0.85) translateY(12px); opacity: 0.15; }
+  45% { filter: blur(3px) brightness(0.45) drop-shadow(0 0 22px #6a4ad0); opacity: 0.85; }
+  100% { filter: drop-shadow(0 6px 0 rgba(0,0,0,0.45)); transform: none; opacity: 1; }
+}
+.forge-box { max-width: min(96vw, 600px); box-shadow: 0 0 0 3px var(--ink), 0 0 0 6px #3a2a6a, 0 0 0 9px var(--ink), 0 0 26px rgba(120, 96, 220, 0.6); }
+.forge-box .dec-title { display: flex; align-items: center; justify-content: center; gap: 8px; color: #c8bcff; }
+.forge-box .ab-icon { width: 40px; height: 40px; image-rendering: pixelated; }
+.forge-hint { display: flex; justify-content: space-between; color: var(--muted); margin: 0 4px 4px; }
+.forge-grid { display: flex; gap: 3px; justify-content: center; margin-bottom: 12px; }
+.forge-col { display: flex; flex-direction: column; gap: 3px; padding: 3px; }
+.forge-col.manilha { background: rgba(255, 210, 74, 0.16); box-shadow: 0 0 0 2px #9a6a1c; }
+.forge-card { border: 0; padding: 0; background: none; cursor: pointer; line-height: 0; }
+.forge-card img { width: 46px; height: 65px; image-rendering: pixelated; transition: transform 0.1s; }
+.forge-card:hover img, .forge-card:focus-visible img { transform: translateY(-4px) scale(1.12); filter: drop-shadow(0 0 6px #a898ff); }
+.forge-card:focus-visible { outline: none; }
+.forge-card:disabled { cursor: not-allowed; opacity: 0.25; }
+
 /* Substituição: a carta que chega gira em violeta */
 .hand-card.subst-in { animation: subst-in 1s cubic-bezier(.2,1.3,.4,1) both !important; z-index: 3; }
 @keyframes subst-in {
@@ -777,8 +822,11 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 }
 
 @media (max-width: 1100px) {
-  .char-grid { grid-template-columns: repeat(2, 1fr); }
+  .char-grid { grid-template-columns: repeat(3, 1fr); }
   .char-art { height: 220px; }
+}
+@media (max-width: 760px) {
+  .char-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
 @media (max-width: 760px) {
@@ -843,6 +891,10 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   .btn.ability .ab-icon { width: 24px; height: 24px; }
   .ab-pips i { width: 7px; height: 5px; }
   .plate-vision img { width: 38px; height: 54px; }
+  .forge-card img { width: 29px; height: 41px; }
+  .forge-grid { gap: 1px; }
+  .forge-col { gap: 2px; padding: 1px; }
+  .forge-hint { font-size: 20px; }
   .target-btn img { width: 60px; height: 60px; }
   .bg-label { font-size: 30px; top: 38%; }
   .bg-sub { top: calc(38% + 40px); }
@@ -871,6 +923,6 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 
 @media (prefers-reduced-motion: reduce) {
   .hand.playable .hand-card, .btn.truco, .logo-main, .status-banner.mine { animation: none; }
-  .btn.ability.ready, .bg-flare, .bg-label, .plate-vision img, #hud.vision-on::before { animation: none !important; }
-  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in { animation-duration: 0.01s !important; }
+  .btn.ability.ready, .bg-flare, .bg-label, .plate-vision img, #hud.vision-on::before, .hand-card.deck-sombra img, .hand-card.deck-sombra::before { animation: none !important; }
+  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in, .hand-card.shadow-morph { animation-duration: 0.01s !important; }
 }

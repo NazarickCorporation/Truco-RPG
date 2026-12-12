@@ -7,6 +7,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const { version: VERSION } = require('../package.json');
 const config = require('./config');
 const { attachWebSocketServer } = require('./ws');
 const { GameServer } = require('./game-server');
@@ -46,11 +47,21 @@ function createServer(cfg = config) {
     const ext = path.extname(file).toLowerCase();
     fs.stat(file, (serr, st) => fs.readFile(file, (err, buf) => {
       if (serr || err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS }); res.end('Não encontrado'); return; }
+      // "no-cache" + ETag: o navegador guarda o arquivo, mas confere a cada visita
+      // (resposta 304, sem baixar de novo). Assim uma versão nova aparece na hora.
+      const etag = `W/"${buf.length.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
       const headers = {
         'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+        'Cache-Control': 'no-cache',
+        ETag: etag,
+        'Last-Modified': st.mtime.toUTCString(),
         ...SECURITY_HEADERS,
       };
+      if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, { 'Cache-Control': 'no-cache', ETag: etag, ...SECURITY_HEADERS });
+        res.end();
+        return;
+      }
       const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && ['.html', '.js', '.css', '.json', '.svg', '.ttf'].includes(ext);
       if (gz) {
         let z = cache.get(file);
@@ -69,7 +80,7 @@ function createServer(cfg = config) {
   const server = http.createServer((req, res) => {
     if (req.url === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, tables: game.tables.size, connections: game.conns.size }));
+      res.end(JSON.stringify({ ok: true, version: VERSION, tables: game.tables.size, connections: game.conns.size }));
       return;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }

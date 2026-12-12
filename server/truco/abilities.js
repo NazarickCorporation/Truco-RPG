@@ -12,6 +12,10 @@
  *    redistribuindo a mesma quantidade para cada um.
  *  - Carta na Manga (Kennay): troca uma carta da mão por outra do monte,
  *    de força sorteada, mas sempre maior que a trocada.
+ *  - Moldar Sombras (Misumi Makoto): transforma uma carta da mão em QUALQUER carta
+ *    escolhida. A carta de sombra é uma cópia: pode existir ao mesmo tempo que
+ *    a verdadeira (na mão de outro), e duas cartas iguais na mesma vaza empatam.
+ *    Assim nada sobre as mãos alheias é revelado.
  *  - Substituição (Dália, bot): troca a pior carta dela pela melhor carta de
  *    um adversário. Se o adversário não tiver nada melhor, nada muda (e a
  *    recarga é gasta do mesmo jeito, para não virar uma "sonda" grátis).
@@ -56,6 +60,14 @@ const ABILITIES = {
     cooldown: 5,
     target: 'card',
     short: 'Troca uma carta sua por outra sempre mais forte (força sorteada).',
+  },
+  moldar: {
+    id: 'moldar',
+    name: 'Moldar Sombras',
+    avatar: 'andarilho',
+    cooldown: 6,
+    target: 'card',
+    short: 'Transforma uma carta sua em qualquer carta que você quiser.',
   },
   substituicao: {
     id: 'substituicao',
@@ -141,6 +153,22 @@ function status(m, seat, abilityId) {
   };
 }
 
+/**
+ * Cartas forjadas pelas sombras seguem a carta quando ela muda de mão.
+ * Se a mesma carta estiver em duas mãos (a verdadeira e a cópia), sorteia
+ * qual delas é a de sombra (é só a aura visual na mesa).
+ */
+function relocateForged(h, rng) {
+  if (!h.forged || !h.forged.length) return;
+  const out = [];
+  for (const f of h.forged) {
+    if (h.cards[f.seat] && h.cards[f.seat].includes(f.card)) { out.push(f); continue; }
+    const holders = h.cards.map((c, i) => (c.includes(f.card) ? i : -1)).filter((i) => i >= 0);
+    if (holders.length) out.push({ seat: holders[rng(holders.length)], card: f.card });
+  }
+  h.forged = out;
+}
+
 /** Remove de `arr` e devolve um elemento sorteado. */
 function drawRandom(arr, rng) {
   return arr[rng(arr.length)];
@@ -205,6 +233,7 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
       const pool = C.shuffle(h.cards.flat(), rng);
       let k = 0;
       h.cards = counts.map((n) => pool.slice(k, (k += n)));
+      relocateForged(h, rng);
       events.push({ type: 'ability', ability: abilityId, seat, counts, handNo: h.no });
       break;
     }
@@ -225,9 +254,32 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
       if (swapped) {
         mine[wi] = got;
         theirs[bi] = gave;
+        for (const f of h.forged || []) {
+          if (f.seat === seat && f.card === gave) f.seat = r.target;
+          else if (f.seat === r.target && f.card === got) f.seat = seat;
+        }
       }
       events.push({ type: 'ability', ability: abilityId, seat, target: r.target, swapped, handNo: h.no });
       Object.assign(data, { target: r.target, swapped, gave: swapped ? gave : null, got: swapped ? got : null, index: wi });
+      break;
+    }
+    case 'moldar': {
+      const hand = h.cards[seat];
+      let idx = -1;
+      if (params && typeof params.cardId === 'string') idx = hand.indexOf(params.cardId);
+      else if (params && Number.isInteger(params.index)) idx = params.index;
+      if (!(idx >= 0 && idx < hand.length)) return fail('Escolha a carta de sombra que vai mudar de forma.');
+      const to = params && typeof params.toCard === 'string' ? params.toCard : null;
+      if (!to || !C.makeDeck().includes(to)) return fail('Escolha em que carta ela vai se transformar.');
+      if (hand[idx] === to) return fail('Ela já é essa carta.');
+      if (hand.includes(to)) return fail('Você já tem essa carta na mão.');
+      const old = hand[idx];
+      hand[idx] = to;
+      if (!h.forged) h.forged = [];
+      h.forged = h.forged.filter((f) => !(f.seat === seat && f.card === old));
+      h.forged.push({ seat, card: to });
+      events.push({ type: 'ability', ability: abilityId, seat, index: idx, handNo: h.no });
+      Object.assign(data, { index: idx, oldCard: old, newCard: to });
       break;
     }
     case 'manga': {
@@ -246,6 +298,7 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
       const level = drawRandom(levels, rng);
       const fresh = drawRandom(better.filter((c) => pw(c) === level), rng);
       hand[idx] = fresh;
+      if (h.forged) h.forged = h.forged.filter((f) => h.cards[f.seat].includes(f.card));
       events.push({ type: 'ability', ability: abilityId, seat, index: idx, handNo: h.no });
       Object.assign(data, { index: idx, oldCard: old, newCard: fresh });
       break;

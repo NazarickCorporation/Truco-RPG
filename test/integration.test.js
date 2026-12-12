@@ -432,3 +432,60 @@ test('Dália: a IA usa a Substituição sozinha e o Mestre pode usá-la ao contr
     for (const x of [m, p]) x.close();
   } finally { await srv.stop(); }
 });
+
+test('Misumi Makoto pela rede: escolhe o personagem novo e molda uma carta sem vazar para o adversário', async () => {
+  const srv = await startServer();
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Breu', mode: '1v1', autoStart: false, turnTime: 0 });
+    const u = await player(srv, 'Makoto', 'andarilho');
+    const o = await player(srv, 'Luci', 'lupina');
+    await u.req({ t: 'join', tableId, seat: 0 });
+    await o.req({ t: 'join', tableId, seat: 1 });
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const t = srv.game.tables.get(tableId);
+    // garante a vez do Makoto
+    let v = await u.waitView((x) => x.game && x.game.phase === 'playing');
+    assert.equal(v.you.ability.id, 'moldar');
+    if (v.game.hand.turn !== 0) {
+      const ov = await o.waitView((x) => x.game && x.game.legal && x.game.legal.play);
+      await o.req({ t: 'play', cardId: ov.game.hand.myCards[0] });
+      v = await u.waitView((x) => x.game.hand.turn === 0 && x.game.legal && x.game.legal.play);
+    }
+    const from = v.game.hand.myCards[0];
+    const target = ['3p', '3c', '3e', '3o', 'Ap', 'Ac'].find((c) => !v.game.hand.myCards.includes(c));
+    o.clear();
+    const r = await u.req({ t: 'ability', cardId: from, toCard: target });
+    assert.ok(r.ok, r.error);
+    assert.equal(r.data.newCard, target);
+    assert.ok(t.match.hand.cards[0].includes(target));
+    await o.waitFor((x) => x.t === 'events' && x.events.some((e) => e.type === 'ability' && e.ability === 'moldar'));
+    const leak = o.inbox.some((x) => (x.t === 'events' && JSON.stringify(x.events).includes(`"${target}"`)) || (x.t === 'table' && x.view && x.view.game && x.view.game.hand && JSON.stringify(x.view.game.hand.myCards || []).includes(`"${target}"`) && !t.match.hand.cards[1].includes(target)));
+    assert.equal(leak, false, 'o adversário não soube da carta nova');
+    // Luci tentando usar a habilidade do Makoto: recusado (a dela é outra e não é a vez dela)
+    assert.equal((await o.req({ t: 'ability' })).ok, false);
+    for (const x of [m, u, o]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('atualizações aparecem na hora: arquivos sempre revalidados e versão no welcome', async () => {
+  const srv = await startServer();
+  try {
+    const base = srv.url.replace('ws://', 'http://').replace('/ws', '');
+    const r1 = await fetch(`${base}/js/characters.js`);
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers.get('cache-control'), 'no-cache');
+    const etag = r1.headers.get('etag');
+    assert.ok(etag);
+    assert.ok((await r1.text()).includes("'andarilho'"), 'personagem novo servido');
+    const r2 = await fetch(`${base}/js/characters.js`, { headers: { 'If-None-Match': etag } });
+    assert.equal(r2.status, 304);
+    const { version } = require('../package.json');
+    const v = await (await fetch(`${base}/js/version.js`)).text();
+    assert.ok(v.includes(`'${version}'`), 'version.js igual ao package.json');
+    const c = await srv.client();
+    const w = await c.hello();
+    assert.equal(w.version, version);
+    c.close();
+  } finally { await srv.stop(); }
+});

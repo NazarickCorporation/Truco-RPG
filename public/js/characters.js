@@ -62,9 +62,16 @@ export const CHARACTERS = {
     eyes: [[0.515, 0.208, 0.04], [0.578, 0.204, 0.032]], color: '#3f8a5a',
     sleeve: [0.6, 0.5], hand: [0.53, 0.4],
   },
+  andarilho: {
+    id: 'andarilho', kind: 'avatar', name: 'Misumi Makoto', title: 'Andarilho das Sombras',
+    desc: 'Viajante de capa marrom e sorriso calmo. Suas cartas são feitas de sombra e mudam de forma.',
+    head: [0.61, 0.2], body: 0.6, facing: 0, scale: 1.0, wide: 'left',
+    eyes: [[0.555, 0.235, 0.045], [0.66, 0.235, 0.045]], color: '#6a5acd',
+    hand: [0.1, 0.86],
+  },
 };
 
-export const AVATAR_IDS = ['elfo', 'guerreiro', 'lupina', 'cartomante'];
+export const AVATAR_IDS = ['elfo', 'guerreiro', 'lupina', 'cartomante', 'andarilho'];
 export const BOT_IDS = ['brena', 'tovin', 'oren', 'leni', 'dalia', 'dara'];
 
 const base = 'assets/characters/';

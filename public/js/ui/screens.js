@@ -4,6 +4,7 @@ import { h, clear, modal, toast, button } from './dom.js';
 import { CHARACTERS, AVATAR_IDS, BOT_IDS, portraitURL, fullURL } from '../characters.js';
 import { cardDataURL, DECKS, DECK_BY_AVATAR, isSmoothDeck } from '../cards-art.js';
 import { ABILITY_BY_AVATAR, ABILITY_INFO, abilityInfo, abilityIconURL } from '../abilities-art.js';
+import { APP_VERSION } from '../version.js';
 
 export function renderTitle(app) {
   const root = clear(app.screenEl);
@@ -18,6 +19,7 @@ export function renderTitle(app) {
       ),
       h('button.btn.small.master-access', { onclick: () => { app.sfx('click'); openMasterLogin(app); } }, app.isMaster ? '⚙ Painel do Mestre' : 'Acesso do Mestre'),
       h('div.footnote', 'Toque ou clique para ouvir a taverna • Arraste para olhar ao redor'),
+      h('div.footnote.version', `versão ${APP_VERSION}`),
     ),
   );
 }
