@@ -226,11 +226,11 @@ export function openRules(app) {
       h('h3', 'Mão de Ferro'),
       h('p', 'Se as duas equipes tiverem 11, ninguém vê as próprias cartas: todos jogam às cegas e quem vencer a mão vence a partida.'),
       h('h3', 'Habilidades especiais'),
-      h('p', 'Cada aventureiro tem uma habilidade. Use-a na sua vez, antes de jogar a carta (não vale com pedido de truco pendente nem na Mão de Ferro). Depois de usada, ela recarrega por algumas mãos. Entre os bots da casa, só a Dália tem habilidade: ela decide sozinha quando usar, e o Mestre também pode usá-la quando controla a Dália.'),
+      h('p', 'Cada aventureiro tem uma habilidade. Use-a na sua vez, antes de jogar a carta (não vale com pedido de truco pendente nem na Mão de Ferro). Depois de usada, ela recarrega por algumas mãos. Os bots da casa também têm habilidades (a Dália tem três e o Oren tem duas): eles decidem sozinhos quando usar, e o Mestre pode usá-las quando controla um bot. Cada jogador usa no máximo uma habilidade por vaza, e cada habilidade tem a sua própria recarga.'),
       h('div.rules-abilities', Object.values(ABILITY_INFO).map((base) => {
         const a = abilityInfo(app, base.id);
-        const ch = CHARACTERS[a.avatar || a.bot];
-        const who = ch ? (a.bot ? `${ch.name}, bot` : ch.name) : '';
+        const owners = [...(a.avatar ? [a.avatar] : []), ...(a.bots || [])].map((id) => CHARACTERS[id] ? (CHARACTERS[id].kind === 'bot' ? `${CHARACTERS[id].name}, bot` : CHARACTERS[id].name) : id);
+        const who = owners.join(' e ');
         return h('div.rules-ability',
           h('img', { src: abilityIconURL(a.id, { size: 32 }), alt: '' }),
           h('div', h('b', `${a.name} (${who}) — recarga ${a.cooldown} mãos. `), a.long));

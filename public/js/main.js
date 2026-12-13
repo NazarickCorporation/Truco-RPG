@@ -156,6 +156,11 @@ function eventSounds(events) {
         else if (ev.ability === 'manga') app.sfx('ab_manga');
         else if (ev.ability === 'moldar') app.sfx('ab_moldar');
         else if (ev.ability === 'substituicao') app.sfx(ev.swapped ? 'ab_substituicao' : 'ab_subst_fail');
+        else if (ev.ability === 'telepatia') app.sfx('ab_telepatia');
+        else if (ev.ability === 'substituicao_total') app.sfx('ab_subst_total');
+        else if (ev.ability === 'persuasao') app.sfx('ab_persuasao');
+        else if (ev.ability === 'falsificacao') app.sfx('ab_falsificacao');
+        else if (ev.ability === 'cerveja') app.sfx('ab_cerveja');
         break;
       default: break;
     }

@@ -71,7 +71,8 @@ export class Actor {
     // efeitos de habilidades
     this.glowEyes = null;    // cor dos olhos brilhando (Clarividência ativa)
     this.blinded = false;    // ofuscado pela Reflexão
-    this.watched = false;    // alguém vê as cartas dele
+    this.watched = false;    // alguém vê as cartas dele ('clarividencia' | 'telepatia')
+    this.persuaded = false;  // Persuasão: a próxima carta mais forte sai virada
     this.faces = null;       // cartas reveladas (só para quem tem a visão)
     this.hideFanUntil = 0;   // cartas no ar (Pancada)
   }
@@ -334,16 +335,32 @@ export class Actor {
         ctx.fillRect(x, y - s, s, s * 3); ctx.fillRect(x - s, y, s * 3, s);
       }
     }
+    if (this.persuaded) {
+      // notas douradas girando: a próxima carta mais forte sai virada
+      const note = ['..kk', '..kg', '..kg', 'kkkg', 'kggg', '.kk.'];
+      for (let i = 0; i < 2; i++) {
+        const ang = now * 2.2 + i * Math.PI;
+        const x = Math.round(b.headX + Math.cos(ang) * b.headW * 0.7);
+        const y = Math.round(b.headTop - s * 4 + Math.sin(ang) * b.headW * 0.18);
+        note.forEach((row, ry) => [...row].forEach((c, rx) => {
+          if (c === '.') return;
+          ctx.fillStyle = c === 'k' ? '#3a2406' : '#ffd27a';
+          ctx.fillRect(x + rx * s, y + ry * s, s, s);
+        }));
+      }
+    }
     if (this.watched) {
-      // olho verde flutuando: alguém vê as cartas deste jogador
+      // olho flutuando: alguém vê as cartas (verde) ou lê a mente (violeta) deste jogador
+      const mind = this.watched === 'telepatia';
       const x = Math.round(b.headX), y = Math.round(b.headTop - s * 9 + Math.sin(now * 3) * s);
       const rows = ['..kkkkk..', '.kwwgwwk.', 'kwwgdgwwk', '.kwwgwwk.', '..kkkkk..'];
-      const pal = { k: '#0d2410', w: '#eafff0', g: '#3fd16b', d: '#06200e' };
+      const pal = mind ? { k: '#1c0830', w: '#f6eaff', g: '#b46cff', d: '#2a0a48' } : { k: '#0d2410', w: '#eafff0', g: '#3fd16b', d: '#06200e' };
+      const rgb = mind ? '206,128,255' : '124,255,138';
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const g = ctx.createRadialGradient(x, y + s * 2, 0, x, y + s * 2, s * 9);
-      g.addColorStop(0, `rgba(124,255,138,${0.35 + 0.15 * Math.sin(now * 5)})`);
-      g.addColorStop(1, 'rgba(124,255,138,0)');
+      g.addColorStop(0, `rgba(${rgb},${0.35 + 0.15 * Math.sin(now * 5)})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
       ctx.fillStyle = g;
       ctx.fillRect(x - s * 9, y - s * 7, s * 18, s * 18);
       ctx.restore();

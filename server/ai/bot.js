@@ -48,6 +48,11 @@ function buildContext(view) {
     hands[(me + 2) % 4] = h.partnerCards.slice();
     for (const c of h.partnerCards) known.add(c);
   }
+  // Telepatia: cartas vistas legitimamente pela habilidade do próprio bot
+  if (h.vision && Array.isArray(h.vision.cards) && hands[h.vision.seat] === null) {
+    hands[h.vision.seat] = h.vision.cards.slice();
+    for (const c of h.vision.cards) known.add(c);
+  }
   const playedBy = Array.from({ length: n }, () => []);
   for (const t of h.tricks) {
     for (const p of t.plays) {
@@ -100,7 +105,13 @@ function playout(ctx, hands, firstMove) {
   for (let guard = 0; guard < 4; guard++) {
     while (plays.length < n) {
       const hand = hands[turn];
-      if (!hand || hand.length === 0) return 'none';
+      if (!hand) return 'none';
+      if (hand.length === 0) {
+        // sem cartas (cerveja derramada): passa sem valer nada
+        plays.push({ seat: turn, power: -1 });
+        turn = (turn + 1) % n;
+        continue;
+      }
       let power;
       if (first && turn === ctx.me) {
         const i = hand.indexOf(first.card);
@@ -373,36 +384,94 @@ function decide(view, cfg = {}) {
   return null;
 }
 
+/** Força de uma mão para comparar mãos inteiras (melhor carta pesa mais). */
+function handScore(cards, pw) {
+  const ps = cards.map(pw).sort((a, b) => b - a);
+  return (ps[0] || 0) + (ps[1] || 0) * 0.6 + (ps[2] || 0) * 0.3;
+}
+
+/** As cartas mais fortes do baralho que o bot ainda não tem (para falsificar). */
+function forgeChoices(mine, mr) {
+  const order = [mr + 'p', mr + 'c', mr + 'e', mr + 'o'];
+  for (const r of ['3', '2', 'A', 'K', 'J', 'Q', '7', '6', '5', '4']) if (r !== mr) for (const su of ['p', 'c', 'e', 'o']) order.push(r + su);
+  return order.filter((c) => !mine.includes(c));
+}
+
 /**
- * Bots com habilidade (Dália: Substituição) decidem se usam agora.
- * Só olha a visão do próprio assento: as cartas dela e o que está na mesa.
- * Nunca recebe nem consulta as cartas dos adversários.
- * @returns {{target:number}|null}
+ * Bots com habilidades decidem se usam alguma agora (na vez de jogar).
+ * Só olha a visão do próprio assento: as cartas dele, o que está na mesa e,
+ * se o próprio bot usou Telepatia, as cartas que ele leu. Nunca consulta
+ * cartas alheias por fora das regras.
+ * @param statuses lista de situações (AB.status) das habilidades prontas
+ * @returns {{ability:string, target?:number, cardId?:string, toCard?:string}|null}
  */
-function decideAbility(view, cfg = {}, status = null) {
-  if (!status || !status.usable || status.id !== 'substituicao') return null;
-  if (!view || !view.hand || !view.legal || !view.legal.play) return null;
+function decideAbility(view, cfg = {}, statuses = []) {
+  const list = (Array.isArray(statuses) ? statuses : [statuses]).filter((st) => st && st.usable);
+  if (!list.length || !view || !view.hand || !view.legal || !view.legal.play) return null;
   const h = view.hand;
   const mine = h.myCards;
-  if (!mine || !mine.length || !status.targets || !status.targets.length) return null;
+  if (!mine || !mine.length) return null;
   const pw = (c) => C.cardPower(c, h.manilhaRank);
-  const worst = Math.min(...mine.map(pw));
   const diff = cfg.difficulty || 'normal';
-  let use;
-  if (diff === 'easy') {
-    use = Math.random() < 0.4;
-  } else {
-    // vale trocar quando a pior carta dela é fraca (comuns vão de 0 = 4 até 9 = 3)
-    const limit = (diff === 'hard' ? 6 : 5) + (h.value >= 3 ? 1 : 0);
-    use = worst <= limit || (diff === 'normal' && Math.random() < 0.1);
-  }
-  if (!use) return null;
+  const chance = (p) => Math.random() < p;
+  const powers = mine.map(pw);
+  const worstP = Math.min(...powers);
+  const bestP = Math.max(...powers);
+  const avg = powers.reduce((a, b) => a + b, 0) / powers.length;
+  const worstCard = mine[powers.indexOf(worstP)];
+  const trickNo = h.tricks.length - 1;
+  const played = new Set(h.tricks[trickNo].plays.map((p) => p.seat));
+  const stakes = h.value >= 3;
+  const by = Object.fromEntries(list.map((st) => [st.id, st]));
   // alvo: quem ainda vai jogar nesta vaza; depois, quem tem mais cartas
-  const trick = h.tricks[h.tricks.length - 1];
-  const played = new Set(trick.plays.map((p) => p.seat));
-  const cands = status.targets.slice().sort((a, b) =>
-    (Number(played.has(a)) - Number(played.has(b))) || (h.counts[b] - h.counts[a]) || (Math.random() - 0.5));
-  return { target: cands[0] };
+  const target = (st, pool = st.targets) => pool.slice().sort((a, b) =>
+    (Number(played.has(a)) - Number(played.has(b))) || (h.counts[b] - h.counts[a]) || (Math.random() - 0.5))[0];
+
+  // Telepatia: no começo da mão, para saber o que o adversário tem
+  if (by.telepatia && !h.vision && (diff === 'easy' ? chance(0.4) : trickNo === 0 || chance(0.5))) {
+    return { ability: 'telepatia', target: target(by.telepatia) };
+  }
+  // Substituição Total: com a mente lida, troca se a mão do alvo for claramente melhor;
+  // sem saber, só como cartada de desespero com uma mão muito fraca
+  if (by.substituicao_total) {
+    const st = by.substituicao_total;
+    if (h.vision && st.targets.includes(h.vision.seat)) {
+      if (handScore(h.vision.cards, pw) > handScore(mine, pw) + 1.5) return { ability: 'substituicao_total', target: h.vision.seat };
+    } else if (mine.length >= 2 && bestP <= (diff === 'hard' ? 3 : 4) && (diff !== 'easy' || chance(0.4))) {
+      return { ability: 'substituicao_total', target: target(st) };
+    }
+  }
+  // Persuasão: em quem ainda vai jogar nesta vaza (a melhor carta dele sai virada)
+  if (by.persuasao) {
+    const pool = by.persuasao.targets.filter((t) => !played.has(t));
+    if (pool.length && (diff === 'hard' || chance(diff === 'easy' ? 0.3 : 0.65))) return { ability: 'persuasao', target: target(by.persuasao, pool) };
+  }
+  // Jogar Cerveja: cedo na mão ou quando a aposta está alta
+  if (by.cerveja && (diff === 'easy' ? chance(0.35) : trickNo <= 1 || stakes || chance(0.4))) {
+    return { ability: 'cerveja', target: target(by.cerveja) };
+  }
+  // Falsificação: a pior carta vira a melhor que ele ainda não tem
+  if (by.falsificacao && (diff === 'easy' ? chance(0.4) : worstP <= (diff === 'hard' ? 5 : 4))) {
+    const opts = forgeChoices(mine, h.manilhaRank);
+    const k = diff === 'hard' ? 0 : Math.floor(Math.random() * Math.min(opts.length, diff === 'easy' ? 6 : 2));
+    return { ability: 'falsificacao', cardId: worstCard, toCard: opts[k] };
+  }
+  // Carta na Manga: troca a pior carta (a nova é sempre mais forte)
+  if (by.manga && (diff === 'easy' ? chance(0.4) : worstP <= (diff === 'hard' ? 6 : 5) + (stakes ? 1 : 0))) {
+    return { ability: 'manga', cardId: worstCard };
+  }
+  // Pancada: mão fraca, melhor embaralhar tudo
+  if (by.pancada && mine.length >= 2 && (diff === 'easy' ? chance(0.35) : avg <= (diff === 'hard' ? 3.5 : 3))) {
+    return { ability: 'pancada' };
+  }
+  // Substituição: a pior carta é fraca o bastante para valer a troca
+  if (by.substituicao) {
+    let use;
+    if (diff === 'easy') use = chance(0.4);
+    else use = worstP <= (diff === 'hard' ? 6 : 5) + (stakes ? 1 : 0) || (diff === 'normal' && chance(0.1));
+    if (use) return { ability: 'substituicao', target: target(by.substituicao) };
+  }
+  return null;
 }
 
 /**

@@ -15,12 +15,12 @@ export const ABILITY_INFO = {
     long: 'Seirios reflete a luz no escudo e ofusca um adversário. Na próxima jogada dele (nesta mão ou na seguinte) ele não vê as próprias cartas, não pode cobrir e joga às cegas.',
   },
   pancada: {
-    id: 'pancada', avatar: 'lupina', name: 'Pancada', cooldown: 4, color: '#ff8a5a',
+    id: 'pancada', avatar: 'lupina', bots: ['dara'], name: 'Pancada', cooldown: 4, color: '#ff8a5a',
     short: 'Bate na mesa e embaralha as cartas de todos.',
     long: 'Luci soca a mesa: todas as cartas que ainda estão nas mãos voam, são embaralhadas e redistribuídas — cada um fica com a mesma quantidade, mas com cartas sorteadas.',
   },
   manga: {
-    id: 'manga', avatar: 'cartomante', name: 'Carta na Manga', cooldown: 5, color: '#d79bff',
+    id: 'manga', avatar: 'cartomante', bots: ['tovin'], name: 'Carta na Manga', cooldown: 5, color: '#d79bff',
     short: 'Troca uma carta sua por outra sempre mais forte.',
     long: 'Kennay escolhe uma carta da mão e a troca por uma do monte. A força da nova é sorteada, mas ela é sempre mais forte que a trocada.',
   },
@@ -30,14 +30,41 @@ export const ABILITY_INFO = {
     long: 'Makoto escolhe uma das suas cartas de sombra e a molda na carta que quiser, até mesmo o Zap. A sombra é uma cópia: se a carta verdadeira estiver com outro jogador e as duas caírem na mesma vaza, elas empatam. Ao ser jogada aberta, a carta moldada aparece na mesa envolta em sombra.',
   },
   substituicao: {
-    id: 'substituicao', bot: 'dalia', name: 'Substituição', cooldown: 4, color: '#c77dff',
+    id: 'substituicao', bots: ['dalia'], name: 'Substituição', cooldown: 4, color: '#c77dff',
     short: 'Troca a pior carta dela pela melhor carta de um adversário.',
     long: 'Dália pisca, pétalas violeta voam e as cartas trocam de mão: a pior carta dela vai para um adversário (em dupla, ela escolhe qual) e a melhor carta dele vem para ela. Se ele não tiver nada melhor, nada muda. Ela decide sozinha quando usar; o Mestre também pode usar quando controla a Dália.',
+  },
+  telepatia: {
+    id: 'telepatia', bots: ['dalia'], name: 'Telepatia', cooldown: 3, color: '#d79bff',
+    short: 'Lê a mente de um adversário e vê as cartas dele.',
+    long: 'Os olhos de Dália brilham em violeta e ondas mentais alcançam um adversário: ela vê as cartas dele até o fim da mão (em dupla, escolhe qual) e pode usar isso para decidir as outras habilidades.',
+  },
+  substituicao_total: {
+    id: 'substituicao_total', bots: ['dalia'], name: 'Substituição Total', cooldown: 6, color: '#ff7ae0',
+    short: 'Troca todas as cartas dela com as de um adversário.',
+    long: 'Dália troca a mão inteira com a de um adversário que tenha o mesmo número de cartas: ele fica com as dela e ela com as dele. Depois de ler a mente do alvo, ela só troca quando sai ganhando.',
+  },
+  persuasao: {
+    id: 'persuasao', bots: ['oren'], name: 'Persuasão', cooldown: 4, color: '#ffd27a',
+    short: 'Na próxima jogada do adversário, a carta mais forte dele sai virada.',
+    long: 'Com a voz mansa de taverneiro, Oren convence um adversário: na próxima jogada dele (nesta mão ou na seguinte), a carta mais forte que ele tiver sai virada, sem valer nada, seja qual for a escolha.',
+  },
+  falsificacao: {
+    id: 'falsificacao', bots: ['oren'], name: 'Falsificação', cooldown: 6, color: '#f0cf6a',
+    short: 'Falsifica uma carta dele como qualquer carta do baralho.',
+    long: 'Pena, tinta e carimbo: Oren transforma uma carta da mão em qualquer carta do baralho, até o Zap. Como a sombra de Misumi Makoto, é uma cópia: se a verdadeira cair na mesma vaza, elas empatam. Ao ser jogada aberta, aparece na mesa com um selo dourado.',
+  },
+  cerveja: {
+    id: 'cerveja', bots: ['brena'], name: 'Jogar Cerveja', cooldown: 4, color: '#f0b840',
+    short: 'Derrama cerveja na melhor carta de um adversário, que fica com uma carta a menos.',
+    long: 'Brena "tropeça" com a caneca e derrama cerveja na melhor carta de um adversário. A carta encharcada sai do jogo e ninguém além do dono fica sabendo qual era. Se faltar carta numa vaza, ele passa a vez sem valer nada.',
   },
 };
 
 export const ABILITY_BY_AVATAR = Object.fromEntries(Object.values(ABILITY_INFO).filter((a) => a.avatar).map((a) => [a.avatar, a]));
-export const ABILITY_BY_BOT = Object.fromEntries(Object.values(ABILITY_INFO).filter((a) => a.bot).map((a) => [a.bot, a]));
+/** Habilidades de cada bot (alguns têm mais de uma). */
+export const ABILITIES_BY_BOT = {};
+for (const a of Object.values(ABILITY_INFO)) for (const b of a.bots || []) (ABILITIES_BY_BOT[b] = ABILITIES_BY_BOT[b] || []).push(a);
 
 /** Junta os dados do servidor (recarga oficial) com os textos locais. */
 export function abilityInfo(app, id) {
@@ -155,6 +182,72 @@ ICONS.moldar = {
   ].map((r) => r.replace('t', 'd')),
 };
 
+ICONS.persuasao = {
+  pal: { k: '#2a1808', w: '#fff4dc', g: '#d9a441' },
+  rows: [
+    '................',
+    '..kkkkkkkkkkkk..',
+    '.kwwwwwwwwwwwwk.',
+    '.kwwwggggwwwwwk.',
+    '.kwwgwwwwgwwwwk.',
+    '.kwwgwggwwgwwwk.',
+    '.kwwgwgwgwgwwwk.',
+    '.kwwgwwgwwgwwwk.',
+    '.kwwwgwwwgwwwwk.',
+    '.kwwwwgggwwwwwk.',
+    '.kwwwwwwwwwwwwk.',
+    '..kkwkkkkkkkkk..',
+    '...kwk..........',
+    '..kwk...........',
+    '..kk............',
+    '................',
+  ],
+};
+
+ICONS.falsificacao = {
+  pal: { k: '#1a0e06', c: '#f7f0dc', r: '#8e1426', w: '#fff8e8', q: '#2a1808', s: '#9a1020', S: '#d43a3a' },
+  rows: [
+    '............kk..',
+    '...........kwwk.',
+    '..........kwwk..',
+    '..kkkkkkkkwwk...',
+    '..kcccccckwk....',
+    '..kcrrcckwk.....',
+    '..kcrrckwk......',
+    '..kccrcqk.......',
+    '..kcrrqcck......',
+    '..kcccccck......',
+    '..kccccsssk.....',
+    '..kcccsSSSs.....',
+    '..kcccsSSSs.....',
+    '..kkkkksssk.....',
+    '................',
+    '................',
+  ],
+};
+
+ICONS.cerveja = {
+  pal: { k: '#3a2410', b: '#8a5a2a', m: '#aab0b8', w: '#fff6e0', a: '#f0b840' },
+  rows: [
+    '................',
+    '...ww.www.......',
+    '..wwwwwwwwa.....',
+    '..kbbbbbk.kk....',
+    '..kmmmmmk...k...',
+    '..kbbbbbk...k...',
+    '..kbbbbbk..k....',
+    '..kmmmmmkkk.....',
+    '..kbbbbbk.......',
+    '..kkkkkkk.......',
+    '.........a..a...',
+    '.......a..a..a..',
+    '..aaaaaaaaaaaa..',
+    '.aaawaaaawaaaaa.',
+    '................',
+    '................',
+  ],
+};
+
 ICONS.substituicao = {
   pal: { k: '#1a0a24', c: '#f4ecd8', r: '#c0392b', v: '#8a3fd0', V: '#5a1f96', w: '#e9c8ff', m: '#ff7ae0' },
   rows: [
@@ -176,6 +269,10 @@ ICONS.substituicao = {
     '................',
   ],
 };
+
+// Telepatia: o olho da Clarividência em violeta; Substituição Total: as duas cartas em violeta e setas de ouro
+ICONS.telepatia = { pal: { k: '#1c0830', w: '#f6eaff', g: '#b46cff', d: '#2a0a48', y: '#ffffff', G: '#e0a0ff' }, rows: ICONS.clarividencia.rows };
+ICONS.substituicao_total = { pal: { ...ICONS.substituicao.pal, c: '#5a1f96', r: '#ff7ae0', m: '#ffd24a' }, rows: ICONS.substituicao.rows };
 
 const cache = new Map();
 

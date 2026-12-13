@@ -22,6 +22,8 @@ const KINDS = {
   splinter: { colors: ['#7a4a26', '#a8703c', '#5a3418', '#c89058'], speed: 150, flat: 0.7, lift: 110, g: 380, life: [0.7, 0.5], size: 1.6, drag: 0.99 },
   shadow: { colors: ['#0e0a18', '#1e1630', '#2e2248', '#4a3a78', '#7a68c8'], speed: 55, flat: 0.8, lift: 45, g: -50, life: [1.0, 0.9], size: 2.6, drag: 0.95, wob: true },
   petal: { colors: ['#c77dff', '#8a3fd0', '#ff7ae0', '#e9c8ff', '#b45cff'], speed: 95, flat: 1, lift: 45, g: 55, life: [1.1, 0.9], size: 1.7, drag: 0.96, wob: true },
+  beer: { colors: ['#f0b840', '#ffd36b', '#fff6e0', '#c88a20', '#fffaf0'], speed: 130, flat: 1, lift: 110, g: 340, life: [0.7, 0.6], size: 1.7, drag: 0.98 },
+  gold: { colors: ['#ffd24a', '#fff3c0', '#e0a83a', '#ffffff'], speed: 90, flat: 1, lift: 30, g: 20, life: [0.7, 0.7], size: 1.3, drag: 0.95, twinkle: true },
   star: { colors: ['#fff3a0', '#ffffff', '#ffd24a'], speed: 60, flat: 1, lift: 10, g: 0, life: [0.5, 0.6], size: 1.4, drag: 0.92, twinkle: true },
 };
 

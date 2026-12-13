@@ -488,13 +488,20 @@ class Table {
     return ok();
   }
 
-  /** Habilidade do personagem que ocupa o assento (avatar humano ou bot com habilidade). */
-  abilityOf(i) {
+  /** Habilidades do personagem que ocupa o assento (avatar humano ou bot). */
+  abilitiesOf(i) {
     const s = this.seats[i];
-    if (!s) return null;
-    if (s.kind === 'human') return AB.abilityForAvatar(s.avatar);
-    if (s.kind === 'bot') return AB.abilityForBot(s.botId);
-    return null;
+    if (!s) return [];
+    if (s.kind === 'human') return AB.abilitiesForAvatar(s.avatar);
+    if (s.kind === 'bot') return AB.abilitiesForBot(s.botId);
+    return [];
+  }
+
+  /** A habilidade pedida (params.ability) ou a primeira do personagem. */
+  abilityOf(i, id = null) {
+    const all = this.abilitiesOf(i);
+    if (!id) return all[0] || null;
+    return all.find((a) => a.id === id) || null;
   }
 
   /**
@@ -506,8 +513,8 @@ class Table {
     if (this.status !== 'playing' || !this.match) {
       return fail(this.status === 'paused' ? 'A partida está pausada.' : 'Nenhuma partida em andamento.');
     }
-    const a = this.abilityOf(seat);
-    if (!a) return fail('Este personagem não tem habilidade especial.');
+    const a = this.abilityOf(seat, typeof params.ability === 'string' ? params.ability : null);
+    if (!a) return fail(params.ability ? 'Este personagem não tem essa habilidade.' : 'Este personagem não tem habilidade especial.');
     const s = this.seats[seat];
     if (byAI) {
       if (s.kind !== 'bot' || this.humanControlled(seat)) return fail('Só a IA do próprio bot decide isso.');
@@ -522,7 +529,7 @@ class Table {
     const ev = r.events[0];
     const who = this.displayName(seat);
     const target = ev.target != null ? ` em ${this.displayName(ev.target)}` : '';
-    const note = ev.swapped === false ? ' (nada melhor para trocar)' : '';
+    const note = ev.swapped === false ? ' (nada melhor para trocar)' : ev.ability === 'cerveja' && ev.left === 0 ? ' (ficou sem cartas)' : '';
     this.addLog(`${who} usou ${a.name}${target}${note}.`);
     this.afterEvents(r.events, seat, { type: 'ability' });
     this.emit(r.events);
@@ -569,12 +576,11 @@ class Table {
 
   aiAct(i, reason) {
     const view = E.getView(this.match, i);
-    // bots com habilidade (Dália) decidem antes de jogar a carta
+    // bots com habilidades decidem antes de jogar a carta (no máximo uma por vaza)
     if (reason === 'ai' && this.seats[i].kind === 'bot') {
-      const a = this.abilityOf(i);
-      const st = a ? AB.status(this.match, i, a.id) : null;
-      if (st && st.usable) {
-        const want = AI.decideAbility(view, this.aiConfigFor(i), st);
+      const statuses = this.abilitiesOf(i).map((a) => AB.status(this.match, i, a.id)).filter((st) => st && st.usable);
+      if (statuses.length) {
+        const want = AI.decideAbility(view, this.aiConfigFor(i), statuses);
         if (want && this.useAbility(i, want, { byAI: true }).ok) return; // joga depois da animação
       }
     }
@@ -722,14 +728,18 @@ class Table {
 
   abilityReaction(ev) {
     const bots = (pred) => this.seats.map((s, i) => i).filter((i) => this.seats[i].kind === 'bot' && pred(i));
-    const key = { clarividencia: 'abVision', reflexao: 'abBlind', pancada: 'abPancada', manga: 'abManga', substituicao: 'abSubst', moldar: 'abSombra' }[ev.ability];
+    const key = {
+      clarividencia: 'abVision', reflexao: 'abBlind', pancada: 'abPancada', manga: 'abManga', substituicao: 'abSubst', moldar: 'abSombra',
+      telepatia: 'abTelepatia', substituicao_total: 'abSubstTotal', persuasao: 'abPersuasao', falsificacao: 'abFalsif', cerveja: 'abCerveja',
+    }[ev.ability];
     if (!key) return;
-    if (ev.ability === 'substituicao') {
-      // a própria Dália comenta; o alvo (se for bot) reclama em seguida
-      const caster = this.seats[ev.seat];
-      if (caster && caster.kind === 'bot' && caster.controller === 'ai') this.say(ev.seat, ev.swapped ? 'substUse' : 'substFail', null, 1.4);
+    const caster = this.seats[ev.seat];
+    if (caster && caster.kind === 'bot' && caster.controller === 'ai') {
+      // o bot que usou comenta a própria habilidade
+      const own = ev.ability === 'substituicao' ? (ev.swapped ? 'substUse' : 'substFail') : `use_${ev.ability}`;
+      this.say(ev.seat, own, null, 1.4);
       const t = this.seats[ev.target];
-      if (ev.swapped && t && t.kind === 'bot') setTimeout(() => this.say(ev.target, 'abSubst', null, 1.2), 1500).unref?.();
+      if (ev.swapped !== false && t && t.kind === 'bot') setTimeout(() => this.say(ev.target, key, null, 1.2), 1600).unref?.();
       return;
     }
     // o alvo reclama; sem alvo, algum adversário de quem usou comenta
@@ -748,22 +758,14 @@ class Table {
         name: s.name, avatar: s.avatar, online: this.isOnline(s.playerId), autopilot: !!s.autopilot, left: !!s.left,
         muted: this.muted.has(s.playerId),
       });
-      const a = AB.abilityForAvatar(s.avatar);
-      if (a) {
-        base.ability = a.id;
-        base.abilityReadyIn = this.match ? AB.readyIn(this.match, i) : 0;
-      }
+      base.abilities = this.abilityChips(i);
       if (forMaster) Object.assign(base, { playerId: s.playerId, autopilotDifficulty: s.autopilotDifficulty || 'normal' });
     } else if (s.kind === 'bot') {
       Object.assign(base, {
         name: s.displayName, botId: s.botId, title: BOTS[s.botId].title, controller: s.controller,
         difficulty: s.difficulty, online: true,
       });
-      const a = AB.abilityForBot(s.botId);
-      if (a) {
-        base.ability = a.id;
-        base.abilityReadyIn = this.match ? AB.readyIn(this.match, i) : 0;
-      }
+      base.abilities = this.abilityChips(i);
       if (forMaster) base.controllerId = s.controllerId;
     }
     return base;
@@ -817,7 +819,7 @@ class Table {
         role: mySeat >= 0 ? 'player' : ctrl >= 0 ? 'master-bot' : isMaster ? 'master' : 'spectator',
         muted: this.muted.has(player.id),
         autopilot: mySeat >= 0 ? !!this.seats[mySeat].autopilot : false,
-        ability: canAct ? this.abilityStatusFor(viewSeat) : null,
+        abilities: canAct ? this.abilityStatusesFor(viewSeat) : [],
       },
       game,
       actors: act ? { kind: act.kind, seats: act.seats } : null,
@@ -828,15 +830,20 @@ class Table {
     };
   }
 
-  abilityStatusFor(seat) {
-    if (!(seat >= 0)) return null;
-    const a = this.abilityOf(seat);
-    if (!a) return null;
-    if (!this.match) return { id: a.id, name: a.name, cooldown: a.cooldown, readyIn: 0, usable: false, reason: 'Aguardando a partida.', targets: [] };
-    const st = AB.status(this.match, seat, a.id);
-    if (this.status !== 'playing') { st.usable = false; st.reason = 'A partida não está em andamento.'; }
-    else if (!this.humanControlled(seat)) { st.usable = false; st.reason = 'Piloto automático ligado.'; }
-    return st;
+  /** Habilidades públicas do assento para as plaquinhas: id e recarga. */
+  abilityChips(i) {
+    return this.abilitiesOf(i).map((a) => ({ id: a.id, readyIn: this.match ? AB.readyIn(this.match, i, a.id) : 0 }));
+  }
+
+  abilityStatusesFor(seat) {
+    if (!(seat >= 0)) return [];
+    return this.abilitiesOf(seat).map((a) => {
+      if (!this.match) return { id: a.id, name: a.name, cooldown: a.cooldown, readyIn: 0, usable: false, reason: 'Aguardando a partida.', targets: [] };
+      const st = AB.status(this.match, seat, a.id);
+      if (this.status !== 'playing') { st.usable = false; st.reason = 'A partida não está em andamento.'; }
+      else if (!this.humanControlled(seat)) { st.usable = false; st.reason = 'Piloto automático ligado.'; }
+      return st;
+    });
   }
 
   adminSummary(getPlayer) {
@@ -922,6 +929,9 @@ function moodFor(key) {
     winMatch: 'cheer', loseMatch: 'angry', manilha: 'taunt', greet: 'happy', idle: 'idle', iron: 'surprised',
     abVision: 'angry', abBlind: 'surprised', abPancada: 'surprised', abManga: 'angry',
     abSubst: 'angry', substUse: 'taunt', substFail: 'sad', abSombra: 'surprised',
+    abTelepatia: 'surprised', abSubstTotal: 'angry', abPersuasao: 'surprised', abFalsif: 'angry', abCerveja: 'angry',
+    use_pancada: 'cheer', use_manga: 'taunt', use_telepatia: 'taunt', use_substituicao_total: 'taunt',
+    use_persuasao: 'happy', use_falsificacao: 'taunt', use_cerveja: 'laugh',
   }[key] || 'happy';
 }
 

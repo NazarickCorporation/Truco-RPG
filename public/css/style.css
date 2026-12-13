@@ -501,6 +501,35 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 /* baralho de metal: reflexo passando pela lâmina */
 .hand-card.deck-metal::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,0.35) 48%, transparent 60%); background-size: 300% 100%; animation: metal-shine 4s ease-in-out infinite; pointer-events: none; mix-blend-mode: screen; }
 @keyframes metal-shine { 0%, 60% { background-position: 120% 0; } 100% { background-position: -40% 0; } }
+/* arcano violeta (Dália): energia pulsando e faíscas piscando */
+.hand-card.deck-violeta img { animation: violet-pulse 2.4s ease-in-out infinite; }
+@keyframes violet-pulse {
+  0%, 100% { filter: drop-shadow(0 0 3px rgba(170, 90, 255, 0.7)) drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
+  50% { filter: drop-shadow(0 0 12px rgba(214, 120, 255, 0.95)) drop-shadow(0 6px 0 rgba(0,0,0,0.45)) brightness(1.08); }
+}
+.hand-card.deck-violeta::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(circle at 20% 25%, #fff 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 78% 60%, #f0c8ff 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 40% 85%, #ff9ae8 0 1.5px, transparent 2.5px);
+  animation: violet-spark 1.8s steps(2) infinite;
+}
+.hand-card.deck-violeta:nth-child(2)::after { animation-delay: -0.6s; }
+.hand-card.deck-violeta:nth-child(3)::after { animation-delay: -1.2s; }
+@keyframes violet-spark { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
+
+/* reserva do taverneiro (Oren): reflexo de folha de ouro */
+.hand-card.deck-luxo img { filter: drop-shadow(0 0 3px rgba(255, 210, 110, 0.6)) drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
+.hand-card.deck-luxo::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 236, 160, 0.5) 48%, rgba(255, 255, 230, 0.75) 50%, rgba(255, 236, 160, 0.5) 52%, transparent 65%);
+  background-size: 260% 100%;
+  animation: gold-shine 3.6s ease-in-out infinite;
+  mix-blend-mode: screen;
+}
+@keyframes gold-shine { 0%, 55% { background-position: 120% 0; } 100% { background-position: -40% 0; } }
+
 /* baralho de sombras: a carta "respira" escuridão e solta fumaça pelo topo */
 .hand-card.deck-sombra img { animation: shadow-breathe 3.2s ease-in-out infinite; }
 @keyframes shadow-breathe {
@@ -743,6 +772,53 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   100% { filter: drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
 }
 .btn.ability.ab-substituicao { background: #3a1450; --ab: #e0a0ff; }
+.btn.ability.ab-telepatia { background: #2c0e4a; --ab: #e0a0ff; }
+.btn.ability.ab-substituicao_total { background: #4a0e44; --ab: #ff9ae8; }
+.btn.ability.ab-persuasao { background: #4a3210; --ab: #ffd27a; }
+.btn.ability.ab-falsificacao { background: #3a1a0e; --ab: #f0cf6a; }
+.btn.ability.ab-cerveja { background: #4a3008; --ab: #ffc850; }
+.ability-choose.ab-telepatia .dec-title, .ability-choose.ab-substituicao_total .dec-title { color: #f0b0ff; }
+.ability-choose.ab-persuasao .dec-title { color: #ffd27a; }
+.ability-choose.ab-cerveja .dec-title { color: #ffc850; }
+.forge-box.forge-falsificacao .dec-title { color: #f0cf6a; }
+.forge-box.forge-moldar .dec-title { color: #c8bcff; }
+/* Falsificação: a carta escolhida brilha em ouro e é "carimbada" */
+.hand.forge-pick .hand-card { animation: forge-pick 1s ease-in-out infinite !important; }
+.hand.forge-pick .hand-card:hover { transform: translateY(-30px) rotate(0deg) !important; }
+@keyframes forge-pick { 50% { filter: drop-shadow(0 0 4px #fff3c0) drop-shadow(0 0 14px #c8961e); } }
+.hand-card.forge-morph { animation: forge-morph 1s ease-out both !important; z-index: 3; }
+@keyframes forge-morph {
+  0% { filter: sepia(1) brightness(1.6) drop-shadow(0 0 18px #ffd24a); transform: translateY(-30px) scale(1.12) rotate(-4deg); }
+  35% { transform: translateY(-36px) scale(1.18) rotate(3deg); }
+  55% { transform: translateY(-24px) scale(0.96) rotate(0deg); }
+  100% { filter: none; }
+}
+/* Persuasão: a carta mais forte fica presa, as outras apagam */
+.hand.persuaded .hand-card:not(.forced) { filter: grayscale(0.6) brightness(0.65); }
+.hand-card.forced img { box-shadow: 0 0 0 2px #ffd27a, 0 0 18px rgba(255, 210, 122, 0.9); }
+.hand-card.forced { animation: forced 1.6s ease-in-out infinite; }
+@keyframes forced { 50% { transform: translateY(-14px) rotate(0deg); } }
+/* Telepatia: tudo em violeta */
+.hand.mind-read .hand-card img { box-shadow: 0 0 0 2px rgba(210,140,255,0.95), 0 0 14px rgba(180,108,255,0.75); }
+.plate.has-vision.vision-mind { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #6a2a9a, 0 0 18px rgba(200,130,255,0.65); }
+#hud.mind-on::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 58%, rgba(160, 80, 240, 0.24) 100%);
+  animation: vision-vignette 3s ease-in-out infinite;
+}
+.plate-fx.mind { background: #2c0e4a; color: #e8b8ff; }
+.plate-fx.persuaded { background: #ffd27a; color: #3a2406; }
+.plate-abs { display: inline-flex; gap: 0; }
+/* Cerveja: a carta encharcada escorre e some */
+.soaked-ghost {
+  position: fixed; left: 50%; bottom: 40px; width: 110px; margin-left: -55px; z-index: 40; pointer-events: none;
+  image-rendering: pixelated; animation: soaked 2.1s ease-in forwards;
+}
+@keyframes soaked {
+  0% { transform: translateY(0) rotate(0); filter: sepia(0.3) drop-shadow(0 0 0 #f0b840); opacity: 1; }
+  25% { transform: translateY(-40px) rotate(-6deg); filter: sepia(0.9) saturate(1.6) hue-rotate(-10deg) drop-shadow(0 0 16px #f0b840); }
+  100% { transform: translateY(160px) rotate(14deg) scaleY(0.8); filter: sepia(1) brightness(0.6) blur(1px); opacity: 0; }
+}
 .ability-choose.ab-substituicao .dec-title { color: #e0a0ff; }
 
 /* Pancada: as cartas da mão saltam e giram */
@@ -923,6 +999,6 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 
 @media (prefers-reduced-motion: reduce) {
   .hand.playable .hand-card, .btn.truco, .logo-main, .status-banner.mine { animation: none; }
-  .btn.ability.ready, .bg-flare, .bg-label, .plate-vision img, #hud.vision-on::before, .hand-card.deck-sombra img, .hand-card.deck-sombra::before { animation: none !important; }
-  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in, .hand-card.shadow-morph { animation-duration: 0.01s !important; }
+  .btn.ability.ready, .bg-flare, .bg-label, .plate-vision img, #hud.vision-on::before, #hud.mind-on::before, .hand-card.forced, .hand.forge-pick .hand-card, .hand-card.deck-sombra img, .hand-card.deck-sombra::before, .hand-card.deck-violeta img, .hand-card.deck-violeta::after, .hand-card.deck-luxo::after { animation: none !important; }
+  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in, .hand-card.shadow-morph, .hand-card.forge-morph, .soaked-ghost { animation-duration: 0.01s !important; }
 }

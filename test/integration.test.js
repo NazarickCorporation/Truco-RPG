@@ -333,8 +333,8 @@ test('habilidades pela rede: validadas no servidor e sem vazar cartas', async ()
     await s.req({ t: 'join', tableId, seat: 1 });
     assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
     const vk = await k.waitView((v) => v.game && v.game.phase === 'playing');
-    assert.equal(vk.you.ability.id, 'manga');
-    assert.equal(vk.seats[1].ability, 'reflexao');
+    assert.deepEqual(vk.you.abilities.map((a) => a.id), ['manga']);
+    assert.deepEqual(vk.seats[1].abilities.map((a) => a.id), ['reflexao']);
     const turn = vk.game.hand.turn;
     const [first, second] = turn === 0 ? [k, s] : [s, k];
 
@@ -392,12 +392,12 @@ test('Dália: a IA usa a Substituição sozinha e o Mestre pode usá-la ao contr
     t.hooks = { ...t.hooks, onEvents: (tt, evs) => { for (const e of evs) if (e.type === 'ability') seen.push(e); return orig(tt, evs); } };
     assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
     const t0 = Date.now();
-    while (!seen.length && Date.now() - t0 < 15000 && t.status === 'playing') await new Promise((r) => setTimeout(r, 30));
-    assert.ok(seen.length, 'a Dália (IA) usou a habilidade');
-    assert.equal(seen[0].ability, 'substituicao');
-    assert.equal(seen[0].seat, 0);
-    // Dara (sem habilidade) nunca usa nada
-    assert.ok(seen.every((e) => e.seat === 0));
+    const byDalia = () => seen.filter((e) => e.seat === 0);
+    while (!byDalia().length && Date.now() - t0 < 15000 && t.status === 'playing') await new Promise((r) => setTimeout(r, 30));
+    assert.ok(byDalia().length, 'a Dália (IA) usou uma habilidade');
+    assert.ok(byDalia().every((e) => ['substituicao', 'telepatia', 'substituicao_total'].includes(e.ability)));
+    // a Dara só tem a Pancada
+    assert.ok(seen.filter((e) => e.seat === 1).every((e) => e.ability === 'pancada'));
 
     // agora o Mestre assume a Dália (partida reiniciada: habilidade pronta)
     let r = await m.req({ t: 'admin', op: 'takeControl', tableId, seat: 0 });
@@ -410,7 +410,8 @@ test('Dália: a IA usa a Substituição sozinha e o Mestre pode usá-la ao contr
     let v = null;
     while (Date.now() - t1 < 20000) {
       const cur = t.viewFor({ id: m.welcome.playerId }, true);
-      if (cur.you.ability && cur.you.ability.usable) { v = cur; break; }
+      const sub = cur.you.abilities.find((a) => a.id === 'substituicao');
+      if (sub && sub.usable) { v = cur; break; }
       const L = cur.game && cur.game.legal;
       if (L && L.respond) await m.req({ t: 'respond', answer: 'accept' });
       else if (L && L.eleven) await m.req({ t: 'eleven', choice: 'play' });
@@ -418,17 +419,21 @@ test('Dália: a IA usa a Substituição sozinha e o Mestre pode usá-la ao contr
       await new Promise((res) => setTimeout(res, 40));
     }
     assert.ok(v, 'habilidade pronta para o Mestre');
-    assert.equal(v.you.ability.id, 'substituicao');
+    assert.deepEqual(v.you.abilities.map((a) => a.id), ['substituicao', 'telepatia', 'substituicao_total']);
     // um jogador comum não consegue usar pela Dália
     const p = await player(srv, 'Curioso');
     await p.req({ t: 'watch', tableId });
     r = await p.req({ t: 'ability' });
     assert.equal(r.ok, false);
-    r = await m.req({ t: 'ability' });
+    r = await m.req({ t: 'ability', ability: 'substituicao' });
     assert.ok(r.ok, r.error);
     assert.equal(typeof r.data.swapped, 'boolean');
-    r = await m.req({ t: 'ability' });
+    r = await m.req({ t: 'ability', ability: 'substituicao' });
     assert.equal(r.ok, false, 'recarga respeitada');
+    r = await m.req({ t: 'ability', ability: 'telepatia' });
+    assert.equal(r.ok, false, 'só uma habilidade por vaza');
+    r = await m.req({ t: 'ability', ability: 'pancada' });
+    assert.equal(r.ok, false, 'a Dália não tem Pancada');
     for (const x of [m, p]) x.close();
   } finally { await srv.stop(); }
 });
@@ -446,7 +451,7 @@ test('Misumi Makoto pela rede: escolhe o personagem novo e molda uma carta sem v
     const t = srv.game.tables.get(tableId);
     // garante a vez do Makoto
     let v = await u.waitView((x) => x.game && x.game.phase === 'playing');
-    assert.equal(v.you.ability.id, 'moldar');
+    assert.deepEqual(v.you.abilities.map((a) => a.id), ['moldar']);
     if (v.game.hand.turn !== 0) {
       const ov = await o.waitView((x) => x.game && x.game.legal && x.game.legal.play);
       await o.req({ t: 'play', cardId: ov.game.hand.myCards[0] });
@@ -487,5 +492,28 @@ test('atualizações aparecem na hora: arquivos sempre revalidados e versão no 
     const w = await c.hello();
     assert.equal(w.version, version);
     c.close();
+  } finally { await srv.stop(); }
+});
+
+test('mesa só de bots com habilidades: a partida vai até o fim e as habilidades aparecem', async () => {
+  const srv = await startServer({ botDelayMs: 5, handPauseMs: 10 });
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Casa Cheia', mode: '2v2', autoStart: false, turnTime: 0,
+      bots: [{ botId: 'brena', seat: 0, difficulty: 'hard' }, { botId: 'dalia', seat: 1, difficulty: 'hard' },
+        { botId: 'oren', seat: 2, difficulty: 'hard' }, { botId: 'dara', seat: 3, difficulty: 'hard' }] });
+    const t = srv.game.tables.get(tableId);
+    const seen = [];
+    const orig = t.hooks.onEvents;
+    t.hooks = { ...t.hooks, onEvents: (tt, evs) => { for (const e of evs) if (e.type === 'ability') seen.push(e); return orig(tt, evs); } };
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 40000 && !(t.match && t.match.phase === 'matchOver')) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(t.match.phase, 'matchOver', 'a partida terminou');
+    const kinds = new Set(seen.map((e) => e.ability));
+    assert.ok(kinds.size >= 3, `várias habilidades usadas: ${[...kinds]}`);
+    const allowed = { 0: ['cerveja'], 1: ['substituicao', 'telepatia', 'substituicao_total'], 2: ['persuasao', 'falsificacao'], 3: ['pancada'] };
+    for (const e of seen) assert.ok(allowed[e.seat].includes(e.ability), `${e.ability} no assento ${e.seat}`);
+    m.close();
   } finally { await srv.stop(); }
 });

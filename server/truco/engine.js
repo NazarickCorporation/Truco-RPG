@@ -31,12 +31,14 @@ function createMatch({ mode = '1v1', rulesId = 'paulista', firstDealer = null } 
     winnerTeam: null,
     hand: null,
     history: [],
-    abilityReadyAt: {}, // assento → nº da mão em que a habilidade volta
+    abilityReadyAt: {}, // assento → { habilidade: nº da mão em que ela volta }
     blind: {},          // assento → true enquanto estiver ofuscado (Reflexão)
+    persuaded: {},      // assento → quem persuadiu (Persuasão): a próxima carta forte sai virada
   };
 }
 
 const isBlind = (m, seat) => !!(m.blind && m.blind[seat]);
+const isPersuaded = (m, seat) => !!(m.persuaded && m.persuaded[seat] != null && m.persuaded[seat] !== false);
 
 function startHand(m, rng = C.secureRandomInt) {
   if (m.phase === 'matchOver') return fail('A partida já terminou.');
@@ -104,7 +106,7 @@ function legalActions(m, seat) {
   if (!h || seat == null) return res;
   if (m.phase === 'playing' && !h.pending && h.turn === seat) {
     res.play = true;
-    res.cover = canCover(m) && !isBlind(m, seat);
+    res.cover = canCover(m) && !isBlind(m, seat) && !isPersuaded(m, seat);
   }
   if (canBet(m, seat)) res.bet = nextBetValue(m.rules, h.value);
   if (m.phase === 'playing' && h.pending && teamOf(seat) === h.pending.toTeam) {
@@ -187,31 +189,61 @@ function playCard(m, seat, { cardId = null, index = null, covered = false } = {}
   if (h.turn !== seat) return fail('Não é a sua vez.');
   const hand = h.cards[seat];
   const blind = isBlind(m, seat);
+  const persuaded = isPersuaded(m, seat);
   let idx = -1;
-  if (cardId != null) {
-    if (h.special === 'iron') return fail('Na Mão de Ferro escolha a carta pela posição.');
-    if (blind) return fail('Você está ofuscado: escolha a carta pela posição.');
-    idx = hand.indexOf(cardId);
-  } else if (Number.isInteger(index)) {
-    idx = index;
+  if (persuaded) {
+    // Persuasão: a carta mais forte sai virada, seja qual for a escolha
+    idx = bestIndex(hand, h.manilhaRank);
+    covered = true;
+  } else {
+    if (cardId != null) {
+      if (h.special === 'iron') return fail('Na Mão de Ferro escolha a carta pela posição.');
+      if (blind) return fail('Você está ofuscado: escolha a carta pela posição.');
+      idx = hand.indexOf(cardId);
+    } else if (Number.isInteger(index)) {
+      idx = index;
+    }
+    if (!(idx >= 0 && idx < hand.length)) return fail('Essa carta não está na sua mão.');
+    covered = !!covered;
+    if (covered && blind) return fail('Ofuscado não dá para esconder a carta.');
+    if (covered && !canCover(m)) return fail('Carta coberta não é permitida nesta vaza.');
   }
-  if (!(idx >= 0 && idx < hand.length)) return fail('Essa carta não está na sua mão.');
-  covered = !!covered;
-  if (covered && blind) return fail('Ofuscado não dá para esconder a carta.');
-  if (covered && !canCover(m)) return fail('Carta coberta não é permitida nesta vaza.');
+  return autoPassEmpty(m, commitPlay(m, seat, idx, covered, { blind, persuaded }));
+}
 
-  const card = hand.splice(idx, 1)[0];
+/** Índice da carta mais forte da mão (empate: a primeira). */
+function bestIndex(hand, manilhaRank) {
+  let bi = 0;
+  for (let k = 1; k < hand.length; k++) if (C.cardPower(hand[k], manilhaRank) > C.cardPower(hand[bi], manilhaRank)) bi = k;
+  return bi;
+}
+
+/**
+ * Registra a jogada e avança a vaza. idx = -1 é uma "jogada vazia": quem ficou
+ * sem cartas (cerveja derramada) passa a vez e não vale nada naquela vaza.
+ */
+function commitPlay(m, seat, idx, covered, { blind = false, persuaded = false } = {}) {
+  const h = m.hand;
+  const empty = idx < 0;
+  const card = empty ? null : h.cards[seat].splice(idx, 1)[0];
   if (blind) delete m.blind[seat]; // a luz passa depois da jogada às cegas
-  // carta moldada nas sombras: aparece com aura escura quando jogada aberta
+  if (persuaded) delete m.persuaded[seat];
+  // carta moldada (sombra) ou falsificada: aparece marcada quando jogada aberta
   let forged = false;
-  if (h.forged && h.forged.length) {
+  if (!empty && h.forged && h.forged.length) {
     const fi = h.forged.findIndex((f) => f.seat === seat && f.card === card);
-    if (fi >= 0) { forged = !covered; h.forged.splice(fi, 1); }
+    if (fi >= 0) { forged = covered ? false : (h.forged[fi].kind || 'sombra'); h.forged.splice(fi, 1); }
   }
   const trickNo = h.tricks.length - 1;
   const trick = h.tricks[trickNo];
-  trick.plays.push(forged ? { seat, card, covered, forged } : { seat, card, covered });
-  const events = [{ type: 'play', seat, card: covered ? null : card, covered, trickNo, handNo: h.no, blind, forged }];
+  const play = { seat, card, covered: empty ? true : covered };
+  if (forged) play.forged = forged;
+  if (empty) play.empty = true;
+  trick.plays.push(play);
+  const ev = { type: 'play', seat, card: play.covered ? null : card, covered: play.covered, trickNo, handNo: h.no, blind, forged };
+  if (persuaded) ev.persuaded = true;
+  if (empty) ev.empty = true;
+  const events = [ev];
 
   if (trick.plays.length < m.n) {
     h.turn = (seat + 1) % m.n;
@@ -230,6 +262,17 @@ function playCard(m, seat, { cardId = null, index = null, covered = false } = {}
   h.tricks.push({ leader: r.nextLeader, plays: [], winnerTeam: null, winnerSeat: null });
   h.turn = r.nextLeader;
   return ok(events);
+}
+
+/** Quem está sem cartas na própria vez passa automaticamente. */
+function autoPassEmpty(m, res) {
+  let r = res;
+  let guard = 12;
+  while (r.ok && guard-- > 0 && m.phase === 'playing' && m.hand && !m.hand.pending && m.hand.cards[m.hand.turn].length === 0) {
+    const r2 = commitPlay(m, m.hand.turn, -1, true);
+    r = { ...r2, events: [...r.events, ...r2.events] };
+  }
+  return r;
 }
 
 function askBet(m, seat) {
@@ -338,7 +381,8 @@ function getView(m, seat = null) {
         seat: p.seat,
         covered: p.covered,
         card: p.covered ? (isSeat && p.seat === seat ? p.card : null) : p.card,
-        forged: !!p.forged && !p.covered,
+        forged: p.forged && !p.covered ? p.forged : false,
+        empty: !!p.empty,
       })),
     })),
     results: h.results.slice(),
@@ -350,9 +394,11 @@ function getView(m, seat = null) {
     partnerCards: null,
     // efeitos públicos das habilidades (quem está ofuscado / quem observa quem)
     blinded: Object.keys(m.blind || {}).filter((k) => m.blind[k]).map(Number),
-    watching: Object.entries(h.vision || {}).map(([by, target]) => ({ by: Number(by), target })),
+    watching: Object.entries(h.vision || {}).map(([by, target]) => ({ by: Number(by), target, kind: (h.visionKind && h.visionKind[by]) || 'clarividencia' })),
+    persuaded: Object.keys(m.persuaded || {}).filter((k) => isPersuaded(m, Number(k))).map(Number),
     blind: false,
     vision: null,
+    forcedCard: null,
   };
   if (isSeat) {
     const blind = isBlind(m, seat);
@@ -361,10 +407,14 @@ function getView(m, seat = null) {
     if (!blind && m.phase === 'eleven' && m.n === 4 && m.rules.elevenSeesPartner && teamOf(seat) === h.elevenTeam) {
       v.hand.partnerCards = h.cards[(seat + 2) % 4].slice();
     }
-    // Clarividência: só quem usou recebe as cartas do alvo
+    // Clarividência / Telepatia: só quem usou recebe as cartas do alvo
     const target = h.vision ? h.vision[seat] : undefined;
     if (Number.isInteger(target) && h.special !== 'iron' && !blind) {
-      v.hand.vision = { seat: target, cards: h.cards[target].slice() };
+      v.hand.vision = { seat: target, cards: h.cards[target].slice(), kind: (h.visionKind && h.visionKind[seat]) || 'clarividencia' };
+    }
+    // Persuasão: o próprio jogador sabe qual carta vai sair virada
+    if (isPersuaded(m, seat) && v.hand.myCards && v.hand.myCards.length) {
+      v.hand.forcedCard = v.hand.myCards[bestIndex(v.hand.myCards, h.manilhaRank)];
     }
     v.legal = legalActions(m, seat);
   }
@@ -373,5 +423,5 @@ function getView(m, seat = null) {
 
 module.exports = {
   teamOf, createMatch, startHand, playCard, askBet, respondBet, decideEleven, abortMatch,
-  getView, legalActions, pendingActors, handWinner, canCover, canBet, isBlind,
+  getView, legalActions, pendingActors, handWinner, canCover, canBet, isBlind, isPersuaded, bestIndex,
 };

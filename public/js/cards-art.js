@@ -17,12 +17,17 @@ export const DECKS = {
   sangue: { id: 'sangue', name: 'Marcado de sangue', desc: 'Cartas comuns, levemente manchadas de sangue.' },
   metal: { id: 'metal', name: 'Lâminas de aço', desc: 'Cartas de metal com desenhos coloridos e bordas afiadas.' },
   sombra: { id: 'sombra', name: 'Tecidas de sombra', desc: 'Cartas feitas de escuridão viva: a fumaça escorre pelas bordas e as inscrições brilham pálidas no breu.' },
+  violeta: { id: 'violeta', name: 'Arcano violeta', desc: 'Veludo roxo cortado por filetes de energia mágica; as inscrições brilham em violeta e magenta, e o verso traz uma dália de luz.' },
+  luxo: { id: 'luxo', name: 'Reserva do taverneiro', desc: 'Papel de linho marfim, bordas de folha de ouro, tintas carmim e ébano e verso de veludo bordô com o cervo dourado.' },
 };
+export const DECK_BY_BOT = { dalia: 'violeta', oren: 'luxo' };
 export const DECK_BY_AVATAR = { elfo: 'madeira', guerreiro: 'rustico', lupina: 'sangue', cartomante: 'metal', andarilho: 'sombra' };
 
-/** Baralho usado por um assento (informação pública: depende só do avatar). */
+/** Baralho usado por um assento (informação pública: depende só do personagem). */
 export function deckForSeat(seat) {
-  if (!seat || seat.kind !== 'human') return 'normal';
+  if (!seat) return 'normal';
+  if (seat.kind === 'bot') return DECK_BY_BOT[seat.botId] || 'normal';
+  if (seat.kind !== 'human') return 'normal';
   return DECK_BY_AVATAR[seat.avatar] || 'normal';
 }
 
@@ -253,6 +258,101 @@ function surfaceShadow(ctx, w, h, seed) {
   ctx.putImageData(img, 0, 0);
 }
 
+/**
+ * Arcano violeta: veludo roxo com filetes de energia (curvas de nível de um
+ * ruído) e faíscas; borda com aro luminoso e gemas nos cantos.
+ */
+function surfaceViolet(ctx, w, h, seed) {
+  const img = ctx.createImageData(w, h);
+  const d = img.data;
+  const so = (seed % 991) * 0.31;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const t = (x / w + y / h) / 2;
+      let c = mix([30, 8, 54], [64, 18, 104], t);
+      const n = vnoise(x * 0.13 + so, y * 0.13 - so);
+      c = c.map((v) => v + (n - 0.5) * 22);
+      // filetes de energia: onde o ruído cruza um nível
+      const e = vnoise(x * 0.09 + so * 1.7, y * 0.07 + 11);
+      const dist = Math.abs(((e * 5) % 1) - 0.5);
+      if (dist < 0.04) c = mix(c, [150, 84, 230], 0.6);
+      else if (dist < 0.08) c = mix(c, [120, 56, 200], 0.25);
+      if (hash2(x * 5 + seed, y * 9 + seed) > 0.993) c = [236, 210, 255];
+      const edge = Math.min(x, y, w - 1 - x, h - 1 - y);
+      let a = 255;
+      if (edge === 0) c = [16, 4, 32];
+      else if (edge === 1) c = mix([199, 125, 255], [255, 122, 224], hash2(x, y) * 0.5);
+      if (edge === 0 && (x < 1 || x > w - 2) && (y < 1 || y > h - 2)) a = 0;
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = a;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  // gemas nos cantos
+  ctx.fillStyle = '#ff7ae0';
+  for (const [x, y] of [[2, 2], [w - 3, 2], [2, h - 3], [w - 3, h - 3]]) ctx.fillRect(x, y, 1, 1);
+}
+
+/** Tinta de energia violeta: magenta nos naipes vermelhos, lilás nos pretos. */
+export const VIOLET_INK = {
+  red: { deep: [92, 10, 72], mid: [255, 74, 200], bright: [255, 156, 236], core: [255, 238, 252] },
+  dark: { deep: [52, 22, 112], mid: [172, 112, 255], bright: [222, 192, 255], core: [252, 246, 255] },
+};
+const violetPal = (suit) => (suit === 'c' || suit === 'o' ? VIOLET_INK.red : VIOLET_INK.dark);
+
+/** Reserva do taverneiro: marfim de linho, folha de ouro na borda e filete carmim. */
+function surfaceLuxury(ctx, w, h, seed) {
+  silhouette(ctx, w, h, '#3a1a08');
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = (y * w + x) * 4;
+      const edge = Math.min(x, y, w - 1 - x, h - 1 - y);
+      let c;
+      if (edge === 1) {
+        // folha de ouro com brilho diagonal
+        const shine = Math.max(0, 1 - Math.abs(((x - y + 200) % 24) - 12) / 4);
+        c = mix([196, 146, 48], [255, 240, 168], shine * 0.8 + (hash2(x + seed, y) > 0.8 ? 0.2 : 0));
+      } else {
+        c = [248, 241, 222];
+        if ((x + y) % 2 === 0 && hash2(x * 3 + seed, y) > 0.55) c = [240, 230, 205]; // trama de linho
+        if (hash2(x * 11 + seed, y * 7) > 0.992) c = [232, 220, 192];
+      }
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  // filete carmim fino, interrompido nos cantos para não cruzar os índices
+  const lg = w > 30;
+  const m = lg ? 3 : 2, gx = lg ? 9 : 6, gy = lg ? 13 : 9;
+  ctx.fillStyle = '#8e1426';
+  ctx.fillRect(gx, m, w - 2 * gx, 1); ctx.fillRect(gx, h - 1 - m, w - 2 * gx, 1);
+  ctx.fillRect(m, gy, 1, h - 2 * gy); ctx.fillRect(w - 1 - m, gy, 1, h - 2 * gy);
+  // losangos de ouro no meio de cada lado
+  ctx.fillStyle = '#c99a32';
+  const cx = (w / 2) | 0, cy = (h / 2) | 0;
+  for (const [x, y] of [[cx, m], [cx, h - 1 - m], [m, cy], [w - 1 - m, cy]]) {
+    ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3);
+  }
+}
+
+/** Tintas de luxo: carmim profundo e ébano, com brilho de ouro nas figuras. */
+function luxuryInk(ctx, ink, w, h) {
+  const src = ink.getContext('2d').getImageData(0, 0, w, h);
+  const s = src.data;
+  for (let i = 0; i < s.length; i += 4) {
+    if (s[i + 3] < 40) continue;
+    const r = s[i], g = s[i + 1], b = s[i + 2];
+    if (r > 140 && g < 90 && b < 90) { s[i] = 150; s[i + 1] = 14; s[i + 2] = 36; }
+    else if (r < 70 && g < 70 && b < 90) { s[i] = 22; s[i + 1] = 16; s[i + 2] = 26; }
+    else if (r > 200 && g > 140 && b < 110) { s[i] = 232; s[i + 1] = 184; s[i + 2] = 72; }
+  }
+  const tmp = canvas(w, h);
+  tmp.getContext('2d').putImageData(src, 0, 0);
+  ctx.drawImage(tmp, 0, 0);
+}
+
 /** Fiapos de fumaça subindo pela carta (camada clara e translúcida). */
 function shadowWisps(ctx, w, h, rnd, lg) {
   const n = lg ? 3 : 1;
@@ -347,8 +447,8 @@ function inscriptionsLg(ctx, id, w, h, deck, figCtx = null, L = {}) {
     ctx.fillRect(21, 15, 2, 2); ctx.fillRect(21, 46, 2, 2);
     glyph(ctx, sg, 12, 21, col, 3);
   } else {
-    if (deck !== 'madeira' && deck !== 'sombra') {
-      const panel = deck === 'rustico' ? (col === RED ? '#e6c3a6' : '#cbc6c8') : col === RED ? '#f6d7c8' : '#d9ddf0';
+    if (deck !== 'madeira' && deck !== 'sombra' && deck !== 'violeta') {
+      const panel = deck === 'rustico' ? (col === RED ? '#e6c3a6' : '#cbc6c8') : deck === 'luxo' ? (col === RED ? '#f4e2c4' : '#e6e2d4') : col === RED ? '#f6d7c8' : '#d9ddf0';
       const pc = L.panel || ctx;
       pc.fillStyle = panel;
       pc.fillRect(9, 9, 26, 44);
@@ -569,12 +669,14 @@ function drawFace(ctx, id, w, h, size, manilha, deck) {
   else if (deck === 'rustico') surfaceRustic(ctx, w, h, seed, rnd);
   else if (deck === 'metal') surfaceMetal(ctx, w, h, seed);
   else if (deck === 'sombra') surfaceShadow(ctx, w, h, seed);
+  else if (deck === 'violeta') surfaceViolet(ctx, w, h, seed);
+  else if (deck === 'luxo') surfaceLuxury(ctx, w, h, seed);
   else surfacePaper(ctx, w, h, seed % 1000);
 
   if (deck === 'sombra') shadowWisps(ctx, w, h, rnd, lg);
   const ink = canvas(w, h);
   const ic = ink.getContext('2d');
-  const fig = (deck === 'madeira' || deck === 'sombra') && lg ? canvas(w, h) : null;
+  const fig = (deck === 'madeira' || deck === 'sombra' || deck === 'violeta') && lg ? canvas(w, h) : null;
   if (lg) inscriptionsLg(ic, id, w, h, deck, fig ? fig.getContext('2d') : null); else inscriptionsSm(ic, id);
   if (deck === 'madeira') {
     if (fig) magicInk(ctx, fig, w, h, SUIT_GLOW[suit], rnd, 0.7, 'tone');
@@ -584,8 +686,13 @@ function drawFace(ctx, id, w, h, size, manilha, deck) {
     if (fig) magicInk(ctx, fig, w, h, shadowPal(suit), rnd, 0.6, 'tone');
     magicInk(ctx, ink, w, h, shadowPal(suit), rnd, 0.9);
   }
+  else if (deck === 'violeta') {
+    if (fig) magicInk(ctx, fig, w, h, violetPal(suit), rnd, 0.75, 'tone');
+    magicInk(ctx, ink, w, h, violetPal(suit), rnd, 1);
+  }
   else if (deck === 'rustico') worn(ctx, ink, w, h, rnd);
   else if (deck === 'metal') engraved(ctx, ink, w, h);
+  else if (deck === 'luxo') luxuryInk(ctx, ink, w, h);
   else ctx.drawImage(ink, 0, 0);
 
   if (deck === 'madeira') woodLeaves(ctx, w, h, SUIT_GLOW[suit], lg);
@@ -741,8 +848,86 @@ function drawBackShadow(ctx, w, h, size) {
   shadowWisps(ctx, w, h, rng(77 + w), lg);
 }
 
+/** Verso arcano: veludo roxo e uma dália de luz violeta num círculo de runas. */
+function drawBackViolet(ctx, w, h, size) {
+  const lg = size === 'lg';
+  surfaceViolet(ctx, w, h, 4242 + w);
+  const cx = (w - 1) / 2, cy = (h - 1) / 2;
+  const ink = canvas(w, h);
+  const ic = ink.getContext('2d');
+  ic.fillStyle = '#fff';
+  const dot = (x, y) => ic.fillRect(Math.round(x), Math.round(y), 1, 1);
+  if (lg) {
+    // dália: anéis de pétalas
+    for (const [r, n, len] of [[3, 6, 2], [6, 10, 2.5], [9.5, 14, 3]]) {
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + r * 0.3;
+        for (let t = 0; t <= len; t += 0.5) dot(cx + Math.cos(a) * (r + t), cy + Math.sin(a) * (r + t) * 1.15);
+      }
+    }
+    dot(cx, cy); dot(cx + 1, cy); dot(cx, cy + 1); dot(cx + 1, cy + 1);
+    // círculo de runas
+    for (let a = 0; a < Math.PI * 2; a += 0.12) if (Math.sin(a * 7) > -0.3) dot(cx + Math.cos(a) * 16, cy + Math.sin(a) * 22);
+    for (const [x, y] of [[cx, 5], [cx, h - 6], [5, cy], [w - 6, cy]]) { dot(x, y); dot(x - 1, y); dot(x + 1, y); dot(x, y - 1); dot(x, y + 1); }
+  } else {
+    for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; dot(cx + Math.cos(a) * 3, cy + Math.sin(a) * 3.5); dot(cx + Math.cos(a) * 5, cy + Math.sin(a) * 6); }
+    dot(cx, cy);
+  }
+  magicInk(ctx, ink, w, h, VIOLET_INK.dark, rng(9), 1);
+}
+
+const STAG = [
+  '#.#.....#.#',
+  '#.#.#.#.#.#',
+  '.###...###.',
+  '...#...#...',
+  '#...###...#',
+  '.#.#####.#.',
+  '...#.#.#...',
+  '...#####...',
+  '....###....',
+  '....###....',
+  '.....#.....',
+];
+
+/** Verso de luxo: veludo bordô, damasco de ouro e o cervo dourado do Oren. */
+function drawBackLuxury(ctx, w, h, size) {
+  const lg = size === 'lg';
+  silhouette(ctx, w, h, '#2a0a10');
+  ctx.fillStyle = '#5a0f1e';
+  ctx.fillRect(1, 1, w - 2, h - 2);
+  // damasco: losangos finos de ouro velho
+  for (let y = 4; y < h - 4; y++) for (let x = 4; x < w - 4; x++) {
+    const a = (x + y) % 8, b = (x - y + 800) % 8;
+    if (a === 0 || b === 0) { ctx.fillStyle = '#7a1a2a'; ctx.fillRect(x, y, 1, 1); }
+    if (a === 0 && b === 0) { ctx.fillStyle = '#d4a548'; ctx.fillRect(x, y, 1, 1); }
+    if (a === 4 && b === 4) { ctx.fillStyle = '#9a6a1c'; ctx.fillRect(x, y, 1, 1); }
+  }
+  // moldura dupla de ouro
+  rectLine(ctx, 1, 1, w - 2, h - 2, '#c99a32');
+  rectLine(ctx, 3, 3, w - 6, h - 6, '#f0cf6a');
+  const cx = (w / 2) | 0, cy = (h / 2) | 0;
+  if (lg) {
+    // medalhão oval com o cervo
+    for (let y = -14; y <= 14; y++) for (let x = -13; x <= 13; x++) {
+      const dd = (x / 13.4) ** 2 + (y / 14.4) ** 2;
+      if (dd > 1) continue;
+      ctx.fillStyle = dd > 0.78 ? '#f0cf6a' : dd > 0.68 ? '#9a6a1c' : '#3a0812';
+      ctx.fillRect(cx + x, cy + y, 1, 1);
+    }
+    bitmap(ctx, STAG, cx - 11, cy - 11, '#fff0a8', 2);
+    bitmap(ctx, STAG, cx - 11, cy - 10, '#d9a441', 2);
+  } else {
+    ctx.fillStyle = '#f0cf6a'; ctx.fillRect(cx - 3, cy - 4, 6, 8);
+    ctx.fillStyle = '#3a0812'; ctx.fillRect(cx - 2, cy - 3, 4, 6);
+    ctx.fillStyle = '#e8bf58'; ctx.fillRect(cx - 2, cy - 3, 1, 2); ctx.fillRect(cx + 1, cy - 3, 1, 2); ctx.fillRect(cx - 1, cy - 1, 2, 3);
+  }
+}
+
 function drawBack(ctx, w, h, size, deck) {
   if (deck === 'sombra') drawBackShadow(ctx, w, h, size);
+  else if (deck === 'violeta') drawBackViolet(ctx, w, h, size);
+  else if (deck === 'luxo') drawBackLuxury(ctx, w, h, size);
   else if (deck === 'madeira') drawBackWood(ctx, w, h, size);
   else if (deck === 'rustico') drawBackRustic(ctx, w, h, size);
   else if (deck === 'metal') drawBackMetal(ctx, w, h, size);

@@ -24,17 +24,17 @@ test('Clarividência: só quem usou vê as cartas do alvo, que seguem atualizada
   assert.ok(r.ok, r.error);
   assert.deepEqual(r.events, [{ type: 'ability', ability: 'clarividencia', seat: 0, target: 1, handNo: m.handNo }]);
   let v0 = E.getView(m, 0);
-  assert.deepEqual(v0.hand.vision, { seat: 1, cards: ['2o', 'Qe', '7c'] });
+  assert.deepEqual(v0.hand.vision, { seat: 1, cards: ['2o', 'Qe', '7c'], kind: 'clarividencia' });
   // o alvo e os espectadores não recebem nada além do aviso público
   assert.equal(E.getView(m, 1).hand.vision, null);
   assert.equal(E.getView(m, null).hand.vision, null);
-  assert.deepEqual(E.getView(m, null).hand.watching, [{ by: 0, target: 1 }]);
+  assert.deepEqual(E.getView(m, null).hand.watching, [{ by: 0, target: 1, kind: 'clarividencia' }]);
   play(m, 0, '6o');
   play(m, 1, 'Qe');
   v0 = E.getView(m, 0);
   assert.deepEqual(v0.hand.vision.cards, ['2o', '7c']);
   // recarga: 3 mãos
-  assert.equal(AB.readyIn(m, 0), 3);
+  assert.equal(AB.readyIn(m, 0, 'clarividencia'), 3);
   assert.match(AB.useAbility(m, 0, 'clarividencia', {}, rng).error || '', /recarrega|vez|vendo/);
 });
 
@@ -47,7 +47,7 @@ test('Clarividência em dupla exige escolher UM adversário', () => {
   r = AB.useAbility(m, 0, 'clarividencia', { target: 3 }, rng);
   assert.ok(r.ok, r.error);
   const v = E.getView(m, 0);
-  assert.deepEqual(v.hand.vision, { seat: 3, cards: ['Ap', 'Jo', 'Ko'] });
+  assert.deepEqual(v.hand.vision, { seat: 3, cards: ['Ap', 'Jo', 'Ko'], kind: 'clarividencia' });
   // o parceiro (assento 2) não ganha visão
   assert.equal(E.getView(m, 2).hand.vision, null);
   const json = JSON.stringify(v);
@@ -132,7 +132,7 @@ test('Pancada: embaralha todas as mãos mantendo quantidades e o conjunto de car
   assert.notDeepEqual(m.hand.cards, [['3p', 'Kc'], ['2o', 'Qe', '7c'], ['4e', '5e', '6e'], ['Ap', 'Jo', 'Ko']]);
   // evento público não carrega cartas
   assert.ok(!/"[2-7QJKA][oecp]"/.test(JSON.stringify(r.events)));
-  assert.equal(AB.readyIn(m, 1), 4);
+  assert.equal(AB.readyIn(m, 1, 'pancada'), 4);
 });
 
 test('Carta na Manga: carta nova sempre mais forte, vinda do monte', () => {
@@ -158,7 +158,7 @@ test('Carta na Manga: carta nova sempre mais forte, vinda do monte', () => {
   // o Zap não tem como melhorar
   const z = forcedHand({ cards: [['5p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
   assert.match(AB.useAbility(z, 0, 'manga', { cardId: '5p' }, rng).error, /mais forte/);
-  assert.equal(AB.readyIn(z, 0), 0, 'falha não consome a recarga');
+  assert.equal(AB.readyIn(z, 0, 'manga'), 0, 'falha não consome a recarga');
 });
 
 test('recarga conta em mãos e a habilidade volta a ficar pronta', () => {
@@ -167,13 +167,13 @@ test('recarga conta em mãos e a habilidade volta a ficar pronta', () => {
   m.hand.turn = 0;
   assert.ok(AB.useAbility(m, 0, 'pancada', {}, rng).ok);
   for (let k = AB.ABILITIES.pancada.cooldown; k >= 1; k--) {
-    assert.equal(AB.readyIn(m, 0), k);
+    assert.equal(AB.readyIn(m, 0, 'pancada'), k);
     assert.equal(AB.status(m, 0, 'pancada').usable, false);
     m.phase = 'handOver';
     E.startHand(m, C.seededRng(k));
     m.hand.turn = 0;
   }
-  assert.equal(AB.readyIn(m, 0), 0);
+  assert.equal(AB.readyIn(m, 0, 'pancada'), 0);
   assert.equal(AB.status(m, 0, 'pancada').usable, true);
 });
 
@@ -210,7 +210,7 @@ test('Substituição: pior carta da Dália pela melhor do adversário, sem vazar
   const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 0 });
   // vira 4 → manilha 5; pior da Dália: 4c (0); melhor do alvo: 3p (9)
   assert.equal(AB.abilityForBot('dalia').id, 'substituicao');
-  assert.equal(AB.abilityForBot('brena'), null);
+  assert.equal(AB.abilityForBot('leni'), null);
   const r = AB.useAbility(m, 0, 'substituicao', {}, rng);
   assert.ok(r.ok, r.error);
   assert.deepEqual(m.hand.cards[0].slice().sort(), ['3p', '6o', 'Kc']);
@@ -218,7 +218,7 @@ test('Substituição: pior carta da Dália pela melhor do adversário, sem vazar
   assert.equal(r.data.gave, '4c');
   assert.equal(r.data.got, '3p');
   assert.deepEqual(r.events, [{ type: 'ability', ability: 'substituicao', seat: 0, target: 1, swapped: true, handNo: m.handNo }]);
-  assert.equal(AB.readyIn(m, 0), AB.ABILITIES.substituicao.cooldown);
+  assert.equal(AB.readyIn(m, 0, 'substituicao'), AB.ABILITIES.substituicao.cooldown);
 });
 
 test('Substituição: se o adversário não tem nada melhor, nada muda e a recarga é gasta', () => {
@@ -228,7 +228,7 @@ test('Substituição: se o adversário não tem nada melhor, nada muda e a recar
   assert.ok(r.ok);
   assert.equal(r.events[0].swapped, false);
   assert.equal(JSON.stringify(m.hand.cards), before);
-  assert.ok(AB.readyIn(m, 0) > 0);
+  assert.ok(AB.readyIn(m, 0, 'substituicao') > 0);
 });
 
 test('Substituição em dupla: exige escolher um adversário e nunca o parceiro', () => {
@@ -269,7 +269,7 @@ test('Moldar Sombras: transforma uma carta em qualquer outra, com sigilo e recar
   assert.deepEqual(m.hand.cards[1], ['5p', 'Qe', '7c'], 'a mão alheia não muda');
   assert.deepEqual(r.data, { ability: 'moldar', index: 0, oldCard: '4c', newCard: '5p' });
   assert.deepEqual(r.events, [{ type: 'ability', ability: 'moldar', seat: 0, index: 0, handNo: m.handNo }]);
-  assert.equal(AB.readyIn(m, 0), AB.ABILITIES.moldar.cooldown);
+  assert.equal(AB.readyIn(m, 0, 'moldar'), AB.ABILITIES.moldar.cooldown);
   // o adversário não recebe a carta nova
   assert.ok(!JSON.stringify(E.getView(m, 1)).includes('"Kc"'));
   assert.deepEqual(E.getView(m, 1).hand.myCards, ['5p', 'Qe', '7c']);
@@ -282,15 +282,15 @@ test('Moldar Sombras: validações (carta da mão, carta existente, sem repetir 
   assert.equal(AB.useAbility(m, 0, 'moldar', { cardId: '4c', toCard: 'Kc' }, rng).ok, false, 'já tem na mão');
   assert.equal(AB.useAbility(m, 0, 'moldar', { cardId: '4c', toCard: '4c' }, rng).ok, false, 'mesma carta');
   assert.equal(AB.useAbility(m, 0, 'moldar', { cardId: '4c' }, rng).ok, false, 'sem destino');
-  assert.equal(AB.readyIn(m, 0), 0, 'falhas não gastam a recarga');
+  assert.equal(AB.readyIn(m, 0, 'moldar'), 0, 'falhas não gastam a recarga');
 });
 
 test('Moldar Sombras: cópia empata com a verdadeira e aparece marcada ao ser jogada', () => {
   const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['5p', 'Qe', '7c']], vira: '4o', mao: 0 });
   assert.ok(AB.useAbility(m, 0, 'moldar', { cardId: '4c', toCard: '5p' }, rng).ok);
   const r0 = E.playCard(m, 0, { cardId: '5p' });
-  assert.equal(r0.events[0].forged, true);
-  assert.equal(E.getView(m, 1).hand.tricks[0].plays[0].forged, true);
+  assert.equal(r0.events[0].forged, 'sombra');
+  assert.equal(E.getView(m, 1).hand.tricks[0].plays[0].forged, 'sombra');
   const r1 = E.playCard(m, 1, { cardId: '5p' });
   assert.equal(r1.events[0].forged, false, 'o Zap verdadeiro não tem aura');
   assert.equal(m.hand.tricks[0].winnerTeam, 'tie', 'dois Zaps empatam');
@@ -305,7 +305,7 @@ test('Moldar Sombras: a carta forjada segue a Substituição e não vaza quando 
   const s = AB.useAbility(m, 1, 'substituicao', {}, rng);
   assert.ok(s.ok && s.data.swapped);
   assert.equal(s.data.got, '3p');
-  assert.deepEqual(m.hand.forged, [{ seat: 1, card: '3p' }]);
+  assert.deepEqual(m.hand.forged, [{ seat: 1, card: '3p', kind: 'sombra' }]);
   // jogada coberta não revela que era de sombra
   m.hand.tricks[0].plays = [{ seat: 0, card: 'Kc', covered: false }];
   m.hand.cards[0] = m.hand.cards[0].filter((c) => c !== 'Kc');

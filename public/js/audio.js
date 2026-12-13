@@ -400,6 +400,12 @@ export class AudioEngine {
       case 'ab_moldar': this.abShadow(t, out); break;
       case 'ab_substituicao': this.abSubst(t, out, true); break;
       case 'ab_subst_fail': this.abSubst(t, out, false); break;
+      case 'ab_telepatia': this.abTelepathy(t, out); break;
+      case 'ab_subst_total': this.abSubstTotal(t, out); break;
+      case 'ab_persuasao': this.abPersuade(t, out); break;
+      case 'ab_falsificacao': this.abForge(t, out); break;
+      case 'ab_cerveja': this.abBeer(t, out); break;
+      case 'ab_soaked': this.abBeer(t, out, true); break;
       case 'ab_ready': [76, 83, 88].forEach((m, i) => this.bell(midi(m), t + i * 0.07, 0.05, 0.6, out)); break;
       default: break;
     }
@@ -592,5 +598,99 @@ export class AudioEngine {
     n.connect(hp); hp.connect(gn); gn.connect(out); n.start(t + 0.2, Math.random()); n.stop(t + 0.5);
     // arpejo arcano descendente-ascendente
     [79, 75, 82, 86, 91].forEach((m, i) => this.bell(midi(m), t + 0.32 + i * 0.065, 0.035, 0.5, out, (i - 2) * 0.25));
+  }
+
+  // Telepatia: zumbido mental que pulsa (batimento entre vozes) e sinos violeta que ecoam.
+  abTelepathy(t, out) {
+    const c = this.ctx;
+    for (const [m, det] of [[57, 0], [57, 9], [64, -6], [69, 5]]) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = midi(m); o.detune.value = det;
+      const trem = c.createOscillator(); trem.frequency.value = 5.5; const tg = c.createGain(); tg.gain.value = 0.02;
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.03, t + 0.5); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+      trem.connect(tg); tg.connect(g.gain);
+      o.connect(g); g.connect(out); o.start(t); trem.start(t); o.stop(t + 2.3); trem.stop(t + 2.3);
+    }
+    // ondas: sopros que vão e voltam
+    for (let i = 0; i < 3; i++) this.whoosh(t + i * 0.28, 0.5, 600, 1600, 0.05, out, 3);
+    // eco: o mesmo sino cada vez mais baixo, alternando os lados
+    [0, 1, 2, 3, 4].forEach((i) => this.bell(midi(i % 2 ? 84 : 88), t + 0.5 + i * 0.18, 0.04 * 0.72 ** i, 0.8, out, i % 2 ? 0.6 : -0.6));
+  }
+
+  // Substituição Total: redemoinho de cartas (vários glissandos cruzando) e acorde grande.
+  abSubstTotal(t, out) {
+    const c = this.ctx;
+    this.bell(midi(57), t, 0.06, 1.2, out);
+    this.whoosh(t, 1.2, 300, 3000, 0.12, out, 0.9);
+    for (let i = 0; i < 3; i++) {
+      const st = t + 0.2 + i * 0.12;
+      for (const [f0, f1, pan] of [[midi(60 + i * 3), midi(84 - i * 3), -0.7], [midi(84 - i * 3), midi(60 + i * 3), 0.7]]) {
+        const o = c.createOscillator(); o.type = 'triangle';
+        o.frequency.setValueAtTime(f0, st); o.frequency.exponentialRampToValueAtTime(f1, st + 0.8);
+        const g = c.createGain(); g.gain.setValueAtTime(0.0001, st); g.gain.linearRampToValueAtTime(0.04, st + 0.1); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.9);
+        const p = c.createStereoPanner ? c.createStereoPanner() : null;
+        if (p) { p.pan.setValueAtTime(pan, st); p.pan.linearRampToValueAtTime(-pan, st + 0.8); o.connect(g); g.connect(p); p.connect(out); } else { o.connect(g); g.connect(out); }
+        o.start(st); o.stop(st + 1);
+      }
+    }
+    [69, 72, 76, 79, 84, 88].forEach((m, i) => this.bell(midi(m), t + 1.2 + i * 0.05, 0.04, 0.9, out, (i - 2.5) * 0.25));
+  }
+
+  // Persuasão: voz grave e mansa (um "hmm" de taverneiro) e uma melodia de caixinha que hipnotiza.
+  abPersuade(t, out) {
+    const c = this.ctx;
+    this.syllable(110, 0.12, 'o', t, out, 0.45);
+    this.syllable(98, 0.1, 'a', t + 0.4, out, 0.4);
+    [72, 76, 79, 76, 72, 76, 79, 84].forEach((m, i) => this.bell(midi(m), t + 0.25 + i * 0.16, 0.03, 0.5, out, Math.sin(i) * 0.5));
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = midi(48);
+    const vib = c.createOscillator(); vib.frequency.value = 3; const vg = c.createGain(); vg.gain.value = 4; vib.connect(vg); vg.connect(o.frequency);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+    o.connect(g); g.connect(out); o.start(t); vib.start(t); o.stop(t + 1.9); vib.stop(t + 1.9);
+  }
+
+  // Falsificação: pena riscando o papel e o "tum" do carimbo, com um brilho de ouro.
+  abForge(t, out) {
+    const c = this.ctx;
+    for (let i = 0; i < 4; i++) {
+      const n = this.noiseSrc(); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3;
+      bp.frequency.setValueAtTime(3500 + i * 400, t + i * 0.09); bp.frequency.linearRampToValueAtTime(5200, t + i * 0.09 + 0.07);
+      const g = c.createGain(); this.env(g, t + i * 0.09, 0.005, 0.07, 0.08);
+      n.connect(bp); bp.connect(g); g.connect(out); n.start(t + i * 0.09, Math.random()); n.stop(t + i * 0.09 + 0.12);
+    }
+    this.drum(t + 0.55, true, out, 0.9);
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(180, t + 0.55); o.frequency.exponentialRampToValueAtTime(70, t + 0.7);
+    const g = c.createGain(); this.env(g, t + 0.55, 0.002, 0.18, 0.2);
+    o.connect(g); g.connect(out); o.start(t + 0.55); o.stop(t + 0.8);
+    [79, 84, 88, 91].forEach((m, i) => this.bell(midi(m), t + 0.65 + i * 0.05, 0.035, 0.6, out, (i - 1.5) * 0.3));
+  }
+
+  // Jogar Cerveja: líquido derramando (ruído borbulhante) e o "splash" na carta.
+  abBeer(t, out, soaked = false) {
+    const c = this.ctx;
+    if (!soaked) {
+      this.clink(0.1, out);
+      // gargarejo: ruído filtrado com bolhas
+      const n = this.noiseSrc(); const lp = c.createBiquadFilter(); lp.type = 'bandpass'; lp.Q.value = 2;
+      lp.frequency.setValueAtTime(500, t + 0.05); lp.frequency.linearRampToValueAtTime(1400, t + 0.55);
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t + 0.05); g.gain.linearRampToValueAtTime(0.12, t + 0.15); g.gain.linearRampToValueAtTime(0.0001, t + 0.65);
+      n.connect(lp); lp.connect(g); g.connect(out); n.start(t + 0.05, Math.random()); n.stop(t + 0.7);
+      for (let i = 0; i < 9; i++) {
+        const st = t + 0.08 + i * 0.06 + rnd(0, 0.03);
+        const o = c.createOscillator(); o.type = 'sine'; const f = rnd(500, 1100);
+        o.frequency.setValueAtTime(f, st); o.frequency.exponentialRampToValueAtTime(f * 1.8, st + 0.05);
+        const bg = c.createGain(); this.env(bg, st, 0.003, 0.04, 0.06);
+        o.connect(bg); bg.connect(out); o.start(st); o.stop(st + 0.1);
+      }
+    }
+    // splash
+    const s0 = t + (soaked ? 0 : 0.62);
+    const n2 = this.noiseSrc(); const hp = c.createBiquadFilter(); hp.type = 'lowpass';
+    hp.frequency.setValueAtTime(5000, s0); hp.frequency.exponentialRampToValueAtTime(600, s0 + 0.4);
+    const g2 = c.createGain(); this.env(g2, s0, 0.004, 0.2, 0.45);
+    n2.connect(hp); hp.connect(g2); g2.connect(out); n2.start(s0, Math.random()); n2.stop(s0 + 0.5);
+    for (let i = 0; i < 5; i++) {
+      const st = s0 + 0.08 + i * 0.07; const o = c.createOscillator(); o.type = 'sine';
+      const f = rnd(900, 1500); o.frequency.setValueAtTime(f, st); o.frequency.exponentialRampToValueAtTime(f * 0.5, st + 0.06);
+      const bg = c.createGain(); this.env(bg, st, 0.002, 0.03, 0.07); o.connect(bg); bg.connect(out); o.start(st); o.stop(st + 0.1);
+    }
   }
 }

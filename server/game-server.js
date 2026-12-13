@@ -254,7 +254,7 @@ class GameServer {
   catalog() {
     return {
       avatars: AVATARS,
-      bots: BOT_IDS.map((id) => ({ id, name: BOTS[id].name, title: BOTS[id].title, ability: BOTS[id].ability || null })),
+      bots: BOT_IDS.map((id) => ({ id, name: BOTS[id].name, title: BOTS[id].title, abilities: AB.abilitiesForBot(id).map((a) => a.id) })),
       difficulties: Object.values(DIFFICULTIES).map((d) => ({ id: d.id, label: d.label })),
       variants: listVariants(),
       quick: QUICK_MESSAGES,
@@ -353,6 +353,7 @@ class GameServer {
     if (seat < 0) return { ok: false, error: 'Só jogadores sentados usam habilidades.' };
     if (!t.canActFor(seat, p, conn.isMaster)) return { ok: false, error: 'Você não controla esse assento agora.' };
     return t.useAbility(seat, {
+      ability: typeof msg.ability === 'string' ? msg.ability.slice(0, 32) : null,
       target: Number.isInteger(msg.target) ? msg.target : null,
       cardId: typeof msg.cardId === 'string' ? msg.cardId.slice(0, 4) : null,
       index: Number.isInteger(msg.index) ? msg.index : null,

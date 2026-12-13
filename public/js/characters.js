@@ -6,17 +6,20 @@ export const CHARACTERS = {
     id: 'brena', kind: 'bot', name: 'Brena', title: 'A Taverneira',
     desc: 'Ruiva, sardenta e provocadora. Adora blefar e pedir truco com teatro.',
     head: [0.53, 0.17], body: 0.48, facing: 1, scale: 1.0, eyes: [], color: '#c2452d',
+    mug: [0.17, 0.22],
   },
   tovin: {
     id: 'tovin', kind: 'bot', name: 'Tovin', title: 'O Garçom',
     desc: 'Brincalhão e imprevisível. Alterna jogadas ousadas e conservadoras.',
     head: [0.43, 0.16], body: 0.42, facing: 1, scale: 1.0, eyes: [], color: '#b5651d', wide: 'right',
+    sleeve: [0.1, 0.36],
   },
   oren: {
     id: 'oren', kind: 'bot', name: 'Oren', title: 'O Taverneiro',
     desc: 'Experiente e calculista. Observa a mesa e blefa com cautela.',
     head: [0.5, 0.15], body: 0.5, facing: 0, scale: 1.04,
     eyes: [[0.455, 0.142, 0.05], [0.56, 0.155, 0.05]], color: '#8a5a2b',
+    hand: [0.6, 0.62],
   },
   leni: {
     id: 'leni', kind: 'bot', name: 'Leni', title: 'A Escrivã',

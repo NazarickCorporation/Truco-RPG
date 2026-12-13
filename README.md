@@ -7,7 +7,7 @@ Os outros jogadores e os seis bots da casa (Brena, Tovin, Oren, Leni, Dália e D
 - Servidor **Node.js puro, sem dependências**: não há nada para baixar além do próprio Node.
 - WebSocket próprio (RFC 6455) para o tempo real; os navegadores usam o WebSocket nativo.
 - Todas as regras, cartas, pontos, turnos, bots e permissões são decididos **no servidor**.
-- Cada aventureiro tem uma **habilidade especial** com recarga, animação e som próprios (Clarividência, Reflexão, Pancada e Carta na Manga). Entre os bots, a Dália tem a Substituição.
+- Cada aventureiro tem uma **habilidade especial** com recarga, animação e som próprios (Clarividência, Reflexão, Pancada, Carta na Manga e Moldar Sombras). Os bots também têm habilidades: Dara (Pancada), Tovin (Carta na Manga), Oren (Persuasão e Falsificação), Brena (Jogar Cerveja) e Dália (Substituição, Telepatia e Substituição Total). Só a Leni joga sem truques.
 - Arte: os sete personagens enviados (recortados automaticamente), cenário e cartas gerados em pixel art, fonte pixel própria com acentos do português.
 - Som: música medieval, burburinho, lareira, madeira rangendo e canecas **sintetizados no navegador** (Web Audio), com volumes separados e botão de silenciar.
 
@@ -40,7 +40,7 @@ Para jogar com o celular na mesma rede Wi-Fi, use o IP do computador, por exempl
 
 1. Pare o servidor antigo: no terminal onde ele está rodando, aperte **Ctrl+C**. Se o servidor antigo continuar rodando, ele segue mostrando a versão antiga.
 2. Substitua a pasta pelos arquivos novos. Para manter mesas e senha, copie antes a pasta `data/`.
-3. Rode `npm start` de novo e abra o jogo. A versão aparece no rodapé da tela inicial (por exemplo, `versão 1.5.0`).
+3. Rode `npm start` de novo e abra o jogo. A versão aparece no rodapé da tela inicial (por exemplo, `versão 1.6.0`).
 4. Se o servidor estiver hospedado (Render etc.), envie os arquivos novos e faça um novo deploy.
 
 A partir da versão 1.5.0, o navegador sempre confere se há arquivos novos, e a página se recarrega sozinha quando percebe que o servidor foi atualizado. Se algum aparelho ainda mostrar a versão anterior à 1.5.0, faça uma vez um recarregamento forçado: **Ctrl+F5** no computador, ou feche a aba e abra de novo no celular.
@@ -53,7 +53,7 @@ A partir da versão 1.5.0, o navegador sempre confere se há arquivos novos, e a
 npm test        # requer Node 22+ (os testes de integração usam o WebSocket nativo do Node)
 ```
 
-São 71 testes. Eles cobrem:
+São 83 testes. Eles cobrem:
 
 | Área | Arquivo |
 |---|---|
@@ -61,7 +61,8 @@ São 71 testes. Eles cobrem:
 | Distribuição sem duplicatas, vitória das mãos, todos os empates, pontuação, TRUCO/SEIS/NOVE/DOZE, correr, aumentos ilegais, Mão de Onze, Mão de Ferro, cartas cobertas, 1v1 e 2v2, sigilo das cartas, centenas de partidas aleatórias | `test/engine.test.js` |
 | IA: só ações legais, sem acesso a cartas ocultas, decisões coerentes, Difícil vence Fácil | `test/ai.test.js` |
 | Habilidades: recarga, uso só na própria vez, alvo em dupla, sigilo da Clarividência, jogada às cegas da Reflexão (inclusive na mão seguinte), Pancada preservando quantidades, Carta na Manga sempre mais forte e vinda do monte, bot ofuscado, Substituição (troca certa, sem troca quando não há carta melhor, alvo em dupla, IA da Dália decidindo só com a própria visão), Moldar Sombras (qualquer carta, validações, cópia que empata com a verdadeira, aura só em jogada aberta, carta forjada acompanhando a Substituição) | `test/abilities.test.js` |
-| Servidor real via WebSocket: só o Mestre cria mesas, bloqueio de ações administrativas, limite de tentativas de senha, entrada nos assentos (inclusive disputa simultânea), espectadores, senha de mesa, partidas 1v1 e 2v2, cartas ocultas na rede, ações duplicadas, reconexão, controle manual de bot pelo Mestre, chat/anti-spam/silenciar, recuperação após reinício, habilidades pela rede sem vazar cartas, Dália usando a Substituição sozinha e pelo Mestre, Misumi Makoto moldando uma carta sem vazar para o adversário | `test/integration.test.js` |
+| Habilidades dos bots: quais habilidades cada bot tem, recargas independentes e uma habilidade por vaza, Persuasão (carta mais forte sai coberta, inclusive na mão seguinte), Jogar Cerveja (carta some sem ser revelada e não volta pelo monte), passe automático de quem fica sem cartas, Telepatia (visão marcada e usada pela IA), Substituição Total (troca completa e bloqueio com quantidades diferentes), Falsificação (cópia dourada), escolhas válidas da IA para cada habilidade e 12 partidas completas com todas as habilidades | `test/bot-abilities.test.js` |
+| Servidor real via WebSocket: só o Mestre cria mesas, bloqueio de ações administrativas, limite de tentativas de senha, entrada nos assentos (inclusive disputa simultânea), espectadores, senha de mesa, partidas 1v1 e 2v2, cartas ocultas na rede, ações duplicadas, reconexão, controle manual de bot pelo Mestre, chat/anti-spam/silenciar, recuperação após reinício, habilidades pela rede sem vazar cartas, Dália usando a Substituição sozinha e pelo Mestre (com várias habilidades na mão do Mestre), mesa só de bots com habilidades indo até o fim, Misumi Makoto moldando uma carta sem vazar para o adversário | `test/integration.test.js` |
 
 ---
 
@@ -136,7 +137,7 @@ Sem Docker, use `pm2 start server/index.js --name taverna`. Atrás do Nginx, enc
 - **Seleção:** nome (obrigatório) e um dos cinco avatares: Meia Noite (Mago Élfico), Seirios (Guerreiro Blindado), Luci (Guerreira Lupina), Kennay (Mago das Cartas) e Misumi Makoto (Andarilho das Sombras). Cada cartão mostra a habilidade e uma prévia do baralho do avatar.
 
 ### Baralhos personalizados
-Cada avatar humano joga com um baralho próprio. Todos na mesa veem as cartas e os versos de cada jogador no estilo dele. Os bots e a vira usam o baralho clássico da taverna.
+Cada avatar humano joga com um baralho próprio, e dois bots também têm o seu (Dália e Oren). Todos na mesa veem as cartas e os versos de cada jogador no estilo dele. Os outros bots e a vira usam o baralho clássico da taverna.
 
 | Avatar | Baralho |
 |---|---|
@@ -144,6 +145,8 @@ Cada avatar humano joga com um baralho próprio. Todos na mesa veem as cartas e 
 | Seirios | **Rústico de campanha:** papel envelhecido, tinta desbotada e falhada, vinco de dobra, arranhões, marca de caneca e bordas lascadas. |
 | Luci | **Marcado de sangue:** cartas comuns bem manchadas (encharcado num canto, respingos, escorridos e um arrasto), pintadas em textura suave de alta resolução. Os índices dos cantos ficam por cima, com contorno claro, para a leitura continuar fácil. |
 | Misumi Makoto | **Tecidas de sombra:** cartas feitas de escuridão viva. Fumaça violeta gira no breu, as bordas se desfazem em fiapos e as inscrições brilham pálidas (carmim nos naipes vermelhos, lavanda nos pretos). O verso tem uma lua crescente num redemoinho de fumaça. Na mão, as cartas respiram uma aura escura e soltam fumaça pelo topo. |
+| Dália (bot) | **Arcano violeta:** veludo roxo-escuro atravessado por filamentos de energia violeta, borda luminosa e gemas nos cantos; as inscrições brilham em lilás e rosa. O verso tem uma dália de luz dentro de um círculo de runas. Na mão (quando o Mestre a controla), as cartas pulsam e soltam faíscas. |
+| Oren (bot) | **Reserva do taverneiro:** o baralho de luxo da casa. Linho marfim com filete de ouro, moldura carmim interrompida nos cantos, losangos dourados nas laterais e inscrições em carmim, ébano e ouro. O verso é damasco bordô com moldura dupla dourada e um medalhão com o cervo da taverna. Na mão, um brilho de ouro corre pela carta. |
 | Kennay | **Lâminas de aço:** cartas de metal escovado com desenhos coloridos gravados, bordas retas afiadas como fio de faca (com bisel) e pontas chanfradas. Na mão, um reflexo percorre a lâmina. |
 
 Toda a arte é gerada no navegador, em `public/js/cards-art.js`.
@@ -167,15 +170,25 @@ Como usar:
 - A recarga é contada em **mãos** a partir da mão em que a habilidade foi usada. Todas começam prontas, e um toque de sino avisa quando voltam.
 - Os bots reagem às habilidades com falas próprias. O piloto automático não usa habilidades.
 
-#### Substituição (Dália, bot)
+#### Habilidades dos bots
 | Bot | Habilidade | Recarga | Efeito |
 |---|---|---|---|
-| Dália | **Substituição** | 4 mãos | Ela pisca, pétalas violeta voam e as cartas trocam de mão: a **pior carta dela** vai para um adversário e a **melhor carta dele** vem para ela (as duas cruzam a mesa em arcos com rastro roxo). Em dupla, ela escolhe qual adversário. Se o adversário não tiver nenhuma carta mais forte que a pior dela, nada muda, mas a recarga é gasta do mesmo jeito (assim a habilidade não vira uma forma grátis de sondar a mão alheia). |
+| Dara | **Pancada** | 4 mãos | Igual à da Luci: ela bate na mesa (com o braço de ferreira) e todas as cartas das mãos são embaralhadas entre os jogadores. |
+| Tovin | **Carta na Manga** | 5 mãos | Igual à do Kennay: troca a carta mais fraca por uma do monte, sempre mais forte. Só ele sabe qual entrou. |
+| Oren | **Persuasão** | 4 mãos | Com voz mansa e uma espiral dourada, ele convence um adversário: na **próxima jogada** dele, a **carta mais forte** que tiver sai **virada**, sem valer nada, seja qual for a carta clicada. O alvo vê a carta presa em destaque e as outras apagadas, e notas douradas giram sobre a cabeça dele. Se a mão acabar antes, a persuasão vale para a mão seguinte. Persuadido não pode jogar coberta por conta própria (já vai sair coberta). |
+| Oren | **Falsificação** | 6 mãos | Pena, tinta e carimbo: ele transforma uma das cartas dele em **qualquer carta do baralho**, como o Moldar Sombras do Makoto. É uma cópia (pode coexistir com a verdadeira, e as duas empatam na mesma vaza). Jogada aberta, aparece na mesa com um **selo dourado**. |
+| Brena | **Jogar Cerveja** | 4 mãos | Ela "tropeça" com a caneca e derrama cerveja na **melhor carta** de um adversário (em dupla, escolhe qual). A carta encharcada sai do jogo: o dono vê qual era (ela escorre e some da mão), os outros só sabem que ele ficou com uma carta a menos. A carta não volta pelo monte (nem pela Carta na Manga). |
+| Dália | **Substituição** | 4 mãos | Troca a **pior carta dela** pela **melhor carta** de um adversário. Se ele não tiver nenhuma carta mais forte que a pior dela, nada muda, mas a recarga é gasta do mesmo jeito. |
+| Dália | **Telepatia** | 3 mãos | Os olhos dela brilham em violeta e ondas mentais chegam à cabeça do alvo: ela vê as cartas dele até o fim da mão, como a Clarividência do Meia Noite. O alvo é avisado e todos veem um olho violeta sobre ele. |
+| Dália | **Substituição Total** | 6 mãos | Um redemoinho de cartas cruza a mesa: ela troca **todas** as cartas dela com as de um adversário, que fica com as dela. Só funciona se os dois tiverem o **mesmo número de cartas**. |
 
-- Com a IA, Dália decide sozinha, na vez dela e antes de jogar. A decisão usa só as cartas dela e o que está na mesa: no Fácil ela usa ao acaso; no Normal e no Difícil, quando a pior carta dela é fraca. Ela prefere como alvo quem ainda vai jogar na vaza.
-- Quando o Mestre assume a Dália pelo painel, o botão **Substituição** aparece para ele, com escolha de alvo em dupla.
-- Quem perde a carta recebe um aviso dizendo exatamente o que saiu e o que entrou, e a carta nova chega girando em violeta. Os outros só ficam sabendo que houve troca, sem ver as cartas.
-- Som próprio: duas vozes mágicas que se cruzam e sinos violeta. Quando não há troca, o feitiço volta e se desfaz num som abafado.
+Regras comuns às habilidades dos bots (e às dos aventureiros):
+
+- Cada jogador usa **no máximo uma habilidade por vaza**, e cada habilidade tem a **sua própria recarga**. Assim a Dália não encadeia Telepatia e Substituição Total na mesma vaza.
+- Quem fica **sem cartas** (por causa da cerveja) passa a vez automaticamente nas vazas que faltarem; a jogada vazia não vale nada e não aparece na mesa.
+- A IA dos bots decide sozinha, na vez dela e antes de jogar, usando só a própria visão: as cartas dela, a mesa e, no caso da Dália, as cartas que ela leu com a Telepatia (é por isso que ela costuma ler a mente primeiro e só faz a Substituição Total quando a mão do alvo é claramente melhor). Ninguém consulta cartas alheias por fora das regras. A preferência de alvo é quem ainda vai jogar na vaza.
+- Quando o Mestre assume um bot pelo painel, aparece **um botão para cada habilidade** do bot, com a recarga de cada uma. As plaquinhas dos bots mostram todos os ícones.
+- Cada bot tem falas próprias ao usar a habilidade, e quem é alvo reage.
 
 Cada habilidade tem banner, partículas e som sintetizado próprios:
 
@@ -184,6 +197,12 @@ Cada habilidade tem banner, partículas e som sintetizado próprios:
 - **Pancada:** soco na madeira com rosnado, lascas, onda de choque, tremor de câmera, canecas tilintando e o som das cartas sendo embaralhadas.
 - **Carta na Manga:** a carta some na manga e volta trocada, com brilho arcano roxo e o tinido da lâmina de metal.
 - **Moldar Sombras:** a sala escurece, a carta vira fumaça e se refaz. O som tem um zumbido grave, sussurros e um acorde sombrio.
+- **Substituição:** pétalas violeta e duas cartas cruzando a mesa; som de duas vozes mágicas que se cruzam.
+- **Telepatia:** anéis de ondas mentais saindo dos olhos da Dália e chegando à cabeça do alvo; zumbido pulsante e sinos em eco.
+- **Substituição Total:** a tela escurece em roxo e várias cartas cruzam a mesa em leque; glissandos cruzados e um acorde grande.
+- **Persuasão:** espiral dourada e anéis hipnóticos em volta do alvo; um "hmm" grave e uma melodia de caixinha de música. Quando a carta presa é jogada, sai um brilho dourado.
+- **Falsificação:** a pena risca, o carimbo de lacre cai e a carta brilha em ouro; som de pena no papel e o "tum" do carimbo.
+- **Jogar Cerveja:** um arco de cerveja sai da caneca da Brena e espirra espuma na mão do alvo; som de líquido borbulhando e splash.
 
 No servidor, a lógica fica em `server/truco/abilities.js`. O Mestre vê no painel quem usou o quê, em cada mão.
 - **Lobby:** mesas em tempo real, com modalidade, ocupantes, vagas, estado, cadeado de mesa privada e os botões **Entrar** e **Assistir**. Sem mesas, aparece "Os aventureiros aguardam o Mestre preparar as mesas."
@@ -193,7 +212,7 @@ No servidor, a lógica fica em `server/truco/abilities.js`. O Mestre vê no pain
   - indicador de vez com cronômetro
   - suas cartas (manilhas destacadas; o Zap tem selo próprio)
   - botões TRUCO/SEIS/NOVE/DOZE e "Jogar coberta"
-  - botão da habilidade especial do seu aventureiro, com recarga
+  - botão da habilidade especial do seu aventureiro, com recarga (um botão por habilidade quando o Mestre controla um bot)
   - painel de resposta (QUERO / CORRER / aumentar) e decisão da Mão de Onze, mostrando as cartas do parceiro
   - chat recolhível com mensagens rápidas, regras e configurações
 
@@ -273,8 +292,9 @@ Variantes selecionáveis por mesa (valem só a partir da próxima partida, nunca
   - **Tovin** (o Garçom): imprevisível, brincalhão.
   - **Oren** (o Taverneiro): paciente e calculista; lê os blefes dos adversários mesmo no Normal.
   - **Leni** (a Escrivã): metódica, anota tudo; também lê os blefes dos adversários.
-  - **Dália** (a Ilusionista): charmosa, blefa muito e usa a Substituição.
+  - **Dália** (a Ilusionista): charmosa, blefa muito; lê mentes e troca cartas.
   - **Dara** (a Ferreira): a mais agressiva da casa; pede truco como quem bate na bigorna.
+- **Habilidades:** a IA escolhe entre as habilidades prontas por prioridade (Telepatia antes de tudo; Substituição Total só com vantagem clara ou em desespero; Persuasão em quem ainda vai jogar; Cerveja cedo ou com a mão valendo mais; Falsificação da pior carta; Carta na Manga e Pancada com mão fraca). No Difícil ela usa com mais critério; no Fácil, mais ao acaso.
 - Todos podem ser colocados em qualquer mesa e assumidos pelo Mestre pelo painel.
 - Cada bot tem falas próprias, sem repetições seguidas.
 
@@ -322,7 +342,7 @@ Para trocar as artes dos personagens, coloque as imagens novas como `1.png` a `1
 
 - Toda jogada, pedido, resposta e permissão é validada no servidor. O navegador nunca decide cartas, pontos ou acesso de Mestre.
 - Cada jogador recebe apenas a própria mão. As cartas cobertas e as mãos alheias nunca saem do servidor. Os bots também não as veem.
-- Habilidades são decididas e aplicadas no servidor. Só quem usou a Clarividência recebe as cartas do alvo, só Kennay recebe a carta que saiu da manga, só Makoto conhece a carta que moldou, e na Substituição só a Dália (ou o Mestre que a controla) e o alvo conhecem as cartas trocadas. A IA da Dália decide sem acesso a cartas alheias. Os eventos enviados a todos dizem apenas quem usou o quê. O ofuscado deixa de receber a própria mão até jogar.
+- Habilidades são decididas e aplicadas no servidor. Só quem usou a Clarividência recebe as cartas do alvo, só Kennay recebe a carta que saiu da manga, só Makoto conhece a carta que moldou, e na Substituição e na Substituição Total só a Dália (ou o Mestre que a controla) e o alvo conhecem as cartas trocadas, só o dono sabe qual carta a Brena encharcou, e só o Oren conhece a carta falsificada. Na Persuasão, quem escolhe a carta é o servidor. A IA dos bots decide sem acesso a cartas alheias (a Telepatia só entrega à Dália o que a regra permite). Os eventos enviados a todos dizem apenas quem usou o quê. O ofuscado deixa de receber a própria mão até jogar.
 - Ações duplicadas (reenvio após queda) são descartadas pelo identificador da ação.
 - Há limite de mensagens por conexão, anti-spam no chat, sanitização de nomes e textos e CSP sem scripts inline.
 - As senhas do Mestre e das mesas são guardadas só como hash scrypt.

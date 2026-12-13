@@ -145,8 +145,11 @@ export class Scene {
       a.cards = h && view.game.phase !== 'matchOver' ? h.counts[seat] : 0;
       a.active = acting.includes(seat) && view.actors.kind === 'play';
       a.blinded = view.status === 'playing' && blinded.includes(seat);
-      a.watched = watching.some((w) => w.target === seat);
-      a.glowEyes = watching.some((w) => w.by === seat) ? 'rgba(124,255,138,ALPHA)' : null;
+      const seen = watching.find((w) => w.target === seat);
+      a.watched = seen ? (seen.kind || 'clarividencia') : false;
+      const seer = watching.find((w) => w.by === seat);
+      a.glowEyes = seer ? (seer.kind === 'telepatia' ? 'rgba(206,128,255,ALPHA)' : 'rgba(124,255,138,ALPHA)') : null;
+      a.persuaded = view.status === 'playing' && !!(h && h.persuaded && h.persuaded.includes(seat));
       a.faces = vision && vision.seat === seat ? vision.cards : null;
     }
   }
@@ -196,9 +199,15 @@ export class Scene {
         const rel = this.relOf(ev.seat);
         const target = this.spot(rel, k);
         const from = this.sourceOf(ev.seat);
-        this.flights.push({ key, card: ev.covered ? null : ev.card, from, target, start: now, dur: 0.36, rel, deck: this.deckOf(ev.seat) });
         const a = this.actors.get(ev.seat);
-        if (a && Math.random() < 0.25) a.play('glance');
+        if (ev.empty) { if (a) a.play('sad'); continue; }
+        this.flights.push({ key, card: ev.covered ? null : ev.card, from, target, start: now, dur: 0.36, rel, deck: this.deckOf(ev.seat) });
+        if (ev.persuaded) {
+          // a carta mais forte sai virada, puxada pela Persuasão
+          this.fx.burst(from.x, from.y, 26, 'gold', this.u);
+          this.fx.ring(from.x, from.y, { color: '#ffd27a', radius: 22 * this.u, dur: 0.6, u: this.u, squash: 0.7 });
+          if (a) a.play('surprised');
+        } else if (a && Math.random() < 0.25) a.play('glance');
       } else if (ev.type === 'deal') {
         this.highlights = [];
         for (let r = 0; r < 3; r++) {
@@ -392,6 +401,116 @@ export class Scene {
             if (caster) caster.play('sad');
           });
         }
+        break;
+      }
+      case 'telepatia': {
+        const eye = caster && caster.ch.eyes && caster.ch.eyes[0];
+        const from = me ? { x: W / 2, y: H * 0.62 } : this.actorPoint(ev.seat, eye, this.sourceOf(ev.seat));
+        const toMe = this.relOf(ev.target) === 'me';
+        const head = toMe ? { x: W / 2, y: H * 0.55 } : this.actorPoint(ev.target, null, this.sourceOf(ev.target));
+        if (caster) caster.play('think');
+        this.fx.banner('TELEPATIA', { color: '#e0a0ff', outline: '#1c0830', inner: '#fbefff', scale: 0.62, hold: 1.2, y: 0.28 });
+        this.fx.flare(from.x, from.y, { color: '206,128,255', radius: 36 * u, dur: 1.0, rays: 8 });
+        this.fx.burst(from.x, from.y, 40, 'arcane', u);
+        // ondas mentais: anéis que saem da Dália e chegam à cabeça do alvo
+        for (let i = 0; i < 4; i++) {
+          later(140 * i, () => this.fx.ring(from.x, from.y, { color: i % 2 ? '#ff7ae0' : '#c77dff', radius: (18 + i * 8) * u, dur: 0.7, u, squash: 0.8 }));
+          later(700 + 140 * i, () => this.fx.ring(head.x, head.y, { color: i % 2 ? '#ff7ae0' : '#c77dff', radius: (30 - i * 6) * u, dur: 0.6, u, squash: 0.8 }));
+        }
+        this.fx.beam(from, head, { kind: 'motes', colors: ['#c77dff', '#f0d0ff', '#ff7ae0', '#8a5cff'], dur: 1.0, delay: 0.2, width: 3, u, curve: -0.2, count: 50 });
+        if (toMe) later(800, () => this.fx.doFlash('rgba(170,80,255,0.28)', 1.0));
+        else if (me) this.fx.doFlash('rgba(170,80,255,0.2)', 0.9);
+        later(1000, () => {
+          this.fx.burst(head.x, head.y, 30, 'arcane', u);
+          const t = this.actors.get(ev.target);
+          if (t) t.play('surprised');
+        });
+        break;
+      }
+      case 'substituicao_total': {
+        const now = performance.now() / 1000;
+        const toMe = this.relOf(ev.target) === 'me';
+        const from = me ? { x: W / 2, y: H * 0.86, w: 40 * u } : this.sourceOf(ev.seat);
+        const to = toMe ? { x: W / 2, y: H * 0.86, w: 40 * u } : this.sourceOf(ev.target);
+        const glow = me ? { x: W / 2, y: H * 0.7 } : this.actorPoint(ev.seat, caster && caster.ch.hand, from);
+        if (caster) caster.play('laugh');
+        this.fx.banner('SUBSTITUIÇÃO TOTAL!', { color: '#ff9ae8', outline: '#2a0624', inner: '#fff0fb', scale: 0.62, hold: 1.3, y: 0.28 });
+        this.fx.doFlash('rgba(120,30,160,0.3)', 0.8);
+        this.fx.flare(glow.x, glow.y, { color: '255,122,224', radius: 52 * u, dur: 1.2, rays: 12 });
+        this.fx.burst(glow.x, glow.y, 70, 'petal', u);
+        // um redemoinho: todas as cartas cruzam a mesa, em leque
+        const n = Math.max(1, ev.count || 3);
+        const wa = from.w || 30 * u, wb = to.w || 30 * u;
+        for (let i = 0; i < n; i++) {
+          const off = (i - (n - 1) / 2) * 14 * u;
+          this.flights.push({ quiet: true, from: { ...from, x: from.x + off, w: wa }, to: { ...to, x: to.x - off, w: wb }, start: now + 0.2 + i * 0.12, dur: 0.8, deck: this.deckOf(ev.seat), spin: 5, glow: '#c77dff' });
+          this.flights.push({ quiet: true, from: { ...to, x: to.x + off, w: wb }, to: { ...from, x: from.x - off, w: wa }, start: now + 0.2 + i * 0.12, dur: 0.8, deck: this.deckOf(ev.target), spin: -5, glow: '#ff7ae0' });
+        }
+        this.fx.beam(from, to, { kind: 'motes', colors: ['#c77dff', '#e9c8ff', '#8a3fd0'], dur: 1.0, delay: 0.2, width: 3, u, curve: 0.3, count: 50 });
+        this.fx.beam(to, from, { kind: 'motes', colors: ['#ff7ae0', '#ffd0f4', '#b45cff'], dur: 1.0, delay: 0.2, width: 3, u, curve: 0.3, count: 50 });
+        if (caster) caster.hideFanUntil = now + 0.2 + n * 0.12 + 0.8;
+        const t = this.actors.get(ev.target);
+        if (t) t.hideFanUntil = now + 0.2 + n * 0.12 + 0.8;
+        later(1300, () => {
+          for (const p of [from, to]) {
+            this.fx.burst(p.x, p.y, 40, 'petal', u);
+            this.fx.ring(p.x, p.y, { color: '#ff7ae0', radius: 30 * u, dur: 0.6, u, squash: 0.6 });
+          }
+          if (t) t.play('angry');
+          if (toMe) this.fx.shake(3 * u / 3);
+        });
+        break;
+      }
+      case 'persuasao': {
+        const toMe = this.relOf(ev.target) === 'me';
+        const from = me ? { x: W / 2, y: H * 0.7 } : this.actorPoint(ev.seat, null, this.sourceOf(ev.seat));
+        const to = toMe ? { x: W / 2, y: H * 0.55 } : this.actorPoint(ev.target, null, this.sourceOf(ev.target));
+        if (caster) caster.play('glance');
+        this.fx.banner('PERSUASÃO', { color: '#ffd27a', outline: '#2a1808', inner: '#fff8e0', scale: 0.62, hold: 1.2, y: 0.28 });
+        this.fx.flare(from.x, from.y, { color: '255,210,122', radius: 34 * u, dur: 0.9, rays: 6 });
+        this.fx.burst(from.x, from.y, 30, 'gold', u);
+        // a voz mansa: espiral dourada que envolve o alvo
+        this.fx.beam(from, to, { kind: 'motes', colors: ['#ffd27a', '#fff3c0', '#e0a83a'], dur: 1.0, delay: 0.15, width: 2, u, curve: 0.35, count: 40 });
+        for (let i = 0; i < 5; i++) later(800 + i * 130, () => this.fx.ring(to.x, to.y, { color: i % 2 ? '#fff3c0' : '#ffd27a', radius: (34 - i * 6) * u, dur: 0.55, u, squash: 0.85 }));
+        later(1000, () => {
+          this.fx.burst(to.x, to.y, 24, 'gold', u);
+          if (toMe) this.fx.doFlash('rgba(255,200,90,0.25)', 0.9);
+          const t = this.actors.get(ev.target);
+          if (t) t.play('think');
+        });
+        break;
+      }
+      case 'falsificacao': {
+        const fan = me ? { x: W / 2, y: H * 0.86 } : this.sourceOf(ev.seat);
+        const quill = me ? fan : this.actorPoint(ev.seat, caster && caster.ch.hand, fan);
+        this.fx.banner('FALSIFICAÇÃO', { color: '#f0cf6a', outline: '#2a1206', inner: '#fff8e0', scale: 0.6, hold: 1.1, y: 0.28 });
+        this.fx.burst(quill.x, quill.y, 30, 'gold', u);
+        this.fx.beam(quill, fan, { kind: 'motes', colors: ['#f0cf6a', '#fff3c0'], dur: 0.5, delay: 0.1, width: 2, u, curve: 0.2, count: 20 });
+        if (caster) { caster.play('think'); caster.hideFanUntil = performance.now() / 1000 + 0.65; }
+        later(600, () => {
+          // o carimbo cai: anel de lacre e brilho de ouro
+          this.fx.ring(fan.x, fan.y, { color: '#c8263a', radius: 22 * u, dur: 0.5, u, squash: 0.7 });
+          this.fx.ring(fan.x, fan.y, { color: '#ffd24a', radius: 34 * u, dur: 0.7, u, squash: 0.7 });
+          this.fx.flare(fan.x, fan.y, { color: '255,210,90', radius: 28 * u, dur: 0.7, rays: 8 });
+          this.fx.burst(fan.x, fan.y, 36, 'gold', u);
+        });
+        break;
+      }
+      case 'cerveja': {
+        const toMe = this.relOf(ev.target) === 'me';
+        const mug = me ? { x: W * 0.5, y: H * 0.72 } : this.actorPoint(ev.seat, caster && caster.ch.mug, this.sourceOf(ev.seat));
+        const to = toMe ? { x: W / 2, y: H * 0.86 } : this.sourceOf(ev.target);
+        if (caster) caster.play('laugh');
+        this.fx.banner('CERVEJA!', { color: '#ffc850', outline: '#3a2008', inner: '#fff6e0', scale: 0.7, hold: 1.0, y: 0.28 });
+        this.fx.burst(mug.x, mug.y, 30, 'beer', u);
+        this.fx.beam(mug, to, { kind: 'motes', colors: ['#f0b840', '#ffd36b', '#fff6e0', '#c88a20'], dur: 0.6, delay: 0.1, width: 4, u, curve: -0.35, count: 60 });
+        later(650, () => {
+          this.fx.burst(to.x, to.y, 80, 'beer', u);
+          this.fx.ring(to.x, to.y, { color: '#fff6e0', radius: 30 * u, dur: 0.5, u, squash: 0.5 });
+          if (toMe) { this.fx.doFlash('rgba(240,184,64,0.3)', 0.8); this.fx.shake(3 * u / 3); }
+          const t = this.actors.get(ev.target);
+          if (t) t.play('angry');
+        });
         break;
       }
       case 'manga': {
@@ -627,11 +746,12 @@ export class Scene {
     ctx.fillRect(0, 0, img.width, img.height);
     ctx.setTransform((p1.x - p0.x) / img.width, (p1.y - p0.y) / img.width, (p2.x - p0.x) / img.height, (p2.y - p0.y) / img.height, p0.x, p0.y);
     if (shadow) {
-      // carta moldada nas sombras: aura escura que pulsa em volta
+      // carta moldada nas sombras (aura escura) ou falsificada (selo dourado)
       const k = 0.55 + 0.25 * Math.sin(performance.now() / 260);
-      ctx.fillStyle = `rgba(40,24,80,${k})`;
+      const gold = shadow === 'falsa';
+      ctx.fillStyle = gold ? `rgba(90,50,10,${k})` : `rgba(40,24,80,${k})`;
       ctx.fillRect(-4, -4, img.width + 8, img.height + 8);
-      ctx.fillStyle = `rgba(120,96,220,${k * 0.8})`;
+      ctx.fillStyle = gold ? `rgba(255,206,90,${k * 0.85})` : `rgba(120,96,220,${k * 0.8})`;
       ctx.fillRect(-2, -2, img.width + 4, img.height + 4);
     }
     if (glow) {
@@ -663,7 +783,7 @@ export class Scene {
     h.tricks.forEach((t, k) => {
       for (const p of t.plays) {
         const key = `${h.no}:${k}:${p.seat}`;
-        if (flying.has(key)) continue;
+        if (flying.has(key) || p.empty) continue;
         const rel = this.relOf(p.seat);
         const sp = this.spot(rel, k);
         const img = cardCanvas(p.covered && !p.card ? null : p.card, { size: 'sm', deck: this.deckOf(p.seat) });
@@ -671,7 +791,7 @@ export class Scene {
         const win = t.winnerSeat === p.seat && t.winnerTeam !== 'tie' && t.winnerTeam !== null;
         const hl = this.highlights.find((x) => x.key === key);
         const pulse = hl && now - hl.start < 0.6;
-        this.drawCardFlat(img, sp.x, sp.z, { shadow: !!p.forged, lift: jump, rot: (hashRot(key) - 0.5) * 0.25 + jrot(key), alpha: old && !win ? 0.78 : 1, glow: win && (pulse || Math.sin(now * 3) > -0.2) && k <= curTrick });
+        this.drawCardFlat(img, sp.x, sp.z, { shadow: p.forged || false, lift: jump, rot: (hashRot(key) - 0.5) * 0.25 + jrot(key), alpha: old && !win ? 0.78 : 1, glow: win && (pulse || Math.sin(now * 3) > -0.2) && k <= curTrick });
       }
     });
   }
