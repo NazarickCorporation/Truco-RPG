@@ -23,7 +23,7 @@ export const CHARACTERS = {
   },
   leni: {
     id: 'leni', kind: 'bot', name: 'Leni', title: 'A Escrivã',
-    desc: 'Guarda o livro de contas da taverna. Metódica, anota cada blefe.',
+    desc: 'Guarda o livro de contas da taverna. Metódica, anota cada blefe. A única honesta da casa: com ela na mesa, ninguém usa habilidades.',
     head: [0.62, 0.27], body: 0.55, facing: 1, scale: 0.8,
     eyes: [[0.615, 0.285, 0.05], [0.705, 0.335, 0.045]], color: '#b5652b',
   },

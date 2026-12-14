@@ -38,6 +38,32 @@ function createMatch({ mode = '1v1', rulesId = 'paulista', firstDealer = null } 
 }
 
 const isBlind = (m, seat) => !!(m.blind && m.blind[seat]);
+
+/*
+ * Origem das cartas: cada carta tem o verso (o baralho) de quem a recebeu na
+ * distribuição. Quando habilidades trocam cartas de mão (Pancada, Substituição,
+ * Substituição Total), a carta leva o verso junto, como numa mesa de verdade.
+ * h.origin[assento] = { carta: assento de origem }. O verso é público (todos
+ * veem as costas das cartas na mão dos outros), então a lista de versos de
+ * cada mão vai para todos; QUAIS cartas são continua secreto.
+ */
+function originOf(h, seat, card) {
+  const o = h && h.origin && h.origin[seat];
+  const v = o ? o[card] : undefined;
+  return Number.isInteger(v) ? v : seat;
+}
+function setOrigin(h, seat, card, origin) {
+  if (!h.origin) h.origin = h.cards.map(() => ({}));
+  if (!h.origin[seat]) h.origin[seat] = {};
+  h.origin[seat][card] = origin;
+}
+function dropOrigin(h, seat, card) {
+  if (h.origin && h.origin[seat]) delete h.origin[seat][card];
+}
+/** Versos de cada mão, em ordem (público). */
+function handSkins(h) {
+  return h.cards.map((cs, s) => cs.map((c) => originOf(h, s, c)).sort((a, b) => a - b));
+}
 const isPersuaded = (m, seat) => !!(m.persuaded && m.persuaded[seat] != null && m.persuaded[seat] !== false);
 
 function startHand(m, rng = C.secureRandomInt) {
@@ -69,6 +95,7 @@ function startHand(m, rng = C.secureRandomInt) {
     vira,
     manilhaRank: C.manilhaRankFor(vira),
     cards,
+    origin: cards.map((cs, s) => Object.fromEntries(cs.map((c) => [c, s]))),
     tricks: [{ leader: mao, plays: [], winnerTeam: null, winnerSeat: null }],
     results: [],
     turn: mao,
@@ -226,6 +253,8 @@ function commitPlay(m, seat, idx, covered, { blind = false, persuaded = false } 
   const h = m.hand;
   const empty = idx < 0;
   const card = empty ? null : h.cards[seat].splice(idx, 1)[0];
+  const origin = empty ? null : originOf(h, seat, card);
+  if (!empty) dropOrigin(h, seat, card);
   if (blind) delete m.blind[seat]; // a luz passa depois da jogada às cegas
   if (persuaded) delete m.persuaded[seat];
   // carta moldada (sombra) ou falsificada: aparece marcada quando jogada aberta
@@ -237,10 +266,12 @@ function commitPlay(m, seat, idx, covered, { blind = false, persuaded = false } 
   const trickNo = h.tricks.length - 1;
   const trick = h.tricks[trickNo];
   const play = { seat, card, covered: empty ? true : covered };
+  if (!empty) play.origin = origin;
   if (forged) play.forged = forged;
   if (empty) play.empty = true;
   trick.plays.push(play);
   const ev = { type: 'play', seat, card: play.covered ? null : card, covered: play.covered, trickNo, handNo: h.no, blind, forged };
+  if (!empty) ev.origin = origin; // o verso da carta é visível mesmo coberta
   if (persuaded) ev.persuaded = true;
   if (empty) ev.empty = true;
   const events = [ev];
@@ -382,6 +413,7 @@ function getView(m, seat = null) {
         covered: p.covered,
         card: p.covered ? (isSeat && p.seat === seat ? p.card : null) : p.card,
         forged: p.forged && !p.covered ? p.forged : false,
+        origin: Number.isInteger(p.origin) ? p.origin : p.seat,
         empty: !!p.empty,
       })),
     })),
@@ -391,7 +423,10 @@ function getView(m, seat = null) {
     lastRaiserTeam: h.lastRaiserTeam,
     result: h.result ? { ...h.result } : null,
     myCards: null,
+    myOrigins: null,
     partnerCards: null,
+    partnerOrigins: null,
+    skins: handSkins(h),
     // efeitos públicos das habilidades (quem está ofuscado / quem observa quem)
     blinded: Object.keys(m.blind || {}).filter((k) => m.blind[k]).map(Number),
     watching: Object.entries(h.vision || {}).map(([by, target]) => ({ by: Number(by), target, kind: (h.visionKind && h.visionKind[by]) || 'clarividencia' })),
@@ -404,13 +439,15 @@ function getView(m, seat = null) {
     const blind = isBlind(m, seat);
     v.hand.blind = blind;
     v.hand.myCards = h.special === 'iron' || blind ? null : h.cards[seat].slice();
+    if (v.hand.myCards) v.hand.myOrigins = v.hand.myCards.map((c) => originOf(h, seat, c));
     if (!blind && m.phase === 'eleven' && m.n === 4 && m.rules.elevenSeesPartner && teamOf(seat) === h.elevenTeam) {
       v.hand.partnerCards = h.cards[(seat + 2) % 4].slice();
+      v.hand.partnerOrigins = v.hand.partnerCards.map((c) => originOf(h, (seat + 2) % 4, c));
     }
     // Clarividência / Telepatia: só quem usou recebe as cartas do alvo
     const target = h.vision ? h.vision[seat] : undefined;
     if (Number.isInteger(target) && h.special !== 'iron' && !blind) {
-      v.hand.vision = { seat: target, cards: h.cards[target].slice(), kind: (h.visionKind && h.visionKind[seat]) || 'clarividencia' };
+      v.hand.vision = { seat: target, cards: h.cards[target].slice(), origins: h.cards[target].map((c) => originOf(h, target, c)), kind: (h.visionKind && h.visionKind[seat]) || 'clarividencia' };
     }
     // Persuasão: o próprio jogador sabe qual carta vai sair virada
     if (isPersuaded(m, seat) && v.hand.myCards && v.hand.myCards.length) {
@@ -424,4 +461,5 @@ function getView(m, seat = null) {
 module.exports = {
   teamOf, createMatch, startHand, playCard, askBet, respondBet, decideEleven, abortMatch,
   getView, legalActions, pendingActors, handWinner, canCover, canBet, isBlind, isPersuaded, bestIndex,
+  originOf, setOrigin, dropOrigin, handSkins,
 };

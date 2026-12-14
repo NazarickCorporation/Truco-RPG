@@ -15,14 +15,14 @@ export const ABILITY_INFO = {
     long: 'Seirios reflete a luz no escudo e ofusca um adversário. Na próxima jogada dele (nesta mão ou na seguinte) ele não vê as próprias cartas, não pode cobrir e joga às cegas.',
   },
   pancada: {
-    id: 'pancada', avatar: 'lupina', bots: ['dara'], name: 'Pancada', cooldown: 4, color: '#ff8a5a',
+    id: 'pancada', avatar: 'lupina', bots: ['dara'], name: 'Pancada', cooldown: null, uses: 4, color: '#ff8a5a',
     short: 'Bate na mesa e embaralha as cartas de todos.',
-    long: 'Luci soca a mesa: todas as cartas que ainda estão nas mãos voam, são embaralhadas e redistribuídas — cada um fica com a mesma quantidade, mas com cartas sorteadas.',
+    long: 'Luci soca a mesa: todas as cartas que ainda estão nas mãos voam, se misturam no ar e são redistribuídas — cada um fica com a mesma quantidade, mas com cartas sorteadas. Cada carta leva o verso de quem a recebeu na distribuição, então dá para ver de quem eram as cartas que foram parar em cada mão. Como depende da sorte, não tem recarga: são 4 usos por partida, quando e quantas vezes quiser (até na mesma vaza).',
   },
   manga: {
-    id: 'manga', avatar: 'cartomante', bots: ['tovin'], name: 'Carta na Manga', cooldown: 5, color: '#d79bff',
+    id: 'manga', avatar: 'cartomante', bots: ['tovin'], name: 'Carta na Manga', cooldown: null, uses: 3, color: '#d79bff',
     short: 'Troca uma carta sua por outra sempre mais forte.',
-    long: 'Kennay escolhe uma carta da mão e a troca por uma do monte. A força da nova é sorteada, mas ela é sempre mais forte que a trocada.',
+    long: 'Kennay escolhe uma carta da mão e a troca por uma do monte. A força da nova é sorteada, mas ela é sempre mais forte que a trocada. Como depende da sorte, não tem recarga: são 3 usos por partida, quando e quantas vezes quiser (até na mesma vaza).',
   },
   moldar: {
     id: 'moldar', avatar: 'andarilho', name: 'Moldar Sombras', cooldown: 6, color: '#a898ff',
@@ -32,7 +32,7 @@ export const ABILITY_INFO = {
   substituicao: {
     id: 'substituicao', bots: ['dalia'], name: 'Substituição', cooldown: 4, color: '#c77dff',
     short: 'Troca a pior carta dela pela melhor carta de um adversário.',
-    long: 'Dália pisca, pétalas violeta voam e as cartas trocam de mão: a pior carta dela vai para um adversário (em dupla, ela escolhe qual) e a melhor carta dele vem para ela. Se ele não tiver nada melhor, nada muda. Ela decide sozinha quando usar; o Mestre também pode usar quando controla a Dália.',
+    long: 'Dália pisca, pétalas violeta voam e as cartas trocam de mão: a pior carta dela vai para um adversário (em dupla, ela escolhe qual) e a melhor carta dele vem para ela, cada uma com o verso de quem era a dona. Se ele não tiver nada melhor, nada muda. Ela decide sozinha quando usar; o Mestre também pode usar quando controla a Dália.',
   },
   telepatia: {
     id: 'telepatia', bots: ['dalia'], name: 'Telepatia', cooldown: 3, color: '#d79bff',
@@ -42,7 +42,7 @@ export const ABILITY_INFO = {
   substituicao_total: {
     id: 'substituicao_total', bots: ['dalia'], name: 'Substituição Total', cooldown: 6, color: '#ff7ae0',
     short: 'Troca todas as cartas dela com as de um adversário.',
-    long: 'Dália troca a mão inteira com a de um adversário que tenha o mesmo número de cartas: ele fica com as dela e ela com as dele. Depois de ler a mente do alvo, ela só troca quando sai ganhando.',
+    long: 'Dália troca a mão inteira com a de um adversário que tenha o mesmo número de cartas: ele fica com as dela e ela com as dele, e as cartas mantêm os versos de quem era a dona. Depois de ler a mente do alvo, ela só troca quando sai ganhando.',
   },
   persuasao: {
     id: 'persuasao', bots: ['oren'], name: 'Persuasão', cooldown: 4, color: '#ffd27a',
@@ -58,6 +58,11 @@ export const ABILITY_INFO = {
     id: 'cerveja', bots: ['brena'], name: 'Jogar Cerveja', cooldown: 4, color: '#f0b840',
     short: 'Derrama cerveja na melhor carta de um adversário, que fica com uma carta a menos.',
     long: 'Brena "tropeça" com a caneca e derrama cerveja na melhor carta de um adversário. A carta encharcada sai do jogo e ninguém além do dono fica sabendo qual era. Se faltar carta numa vaza, ele passa a vez sem valer nada.',
+  },
+  honestidade: {
+    id: 'honestidade', bots: ['leni'], name: 'Honestidade', passive: true, color: '#f3dc8a',
+    short: 'Passiva: com ela na mesa, nenhuma habilidade funciona.',
+    long: 'A única honesta da taverna. Com a Leni sentada à mesa, ninguém usa habilidade nenhuma, nem os parceiros dela, nem as habilidades que só mexem nas próprias cartas: os botões ficam apagados e os bots jogam só no truco. Se ela chegar no meio de uma mão, quem estava ofuscado, persuadido ou vendo as cartas de alguém volta ao normal na hora. Não tem botão nem recarga: está sempre ativa.',
   },
 };
 
@@ -266,6 +271,29 @@ ICONS.substituicao = {
     '..mmm........m..',
     '...m........m...',
     '....mmmmmmmm....',
+    '................',
+  ],
+};
+
+// Honestidade: escudo de pergaminho com a pena da escrivã
+ICONS.honestidade = {
+  pal: { k: '#2a2010', g: '#e8c35a', w: '#f8f2e0', f: '#7a9cc8', q: '#2a1a10' },
+  rows: [
+    '................',
+    '.kkkkkkkkkkkkkk.',
+    '.kggggggggggggk.',
+    '.kgwwwwwwwwffgk.',
+    '.kgwwwwwwwfffgk.',
+    '.kgwwwwwwfffwgk.',
+    '.kgwwwwwfffwwgk.',
+    '.kgwwwwfffwwwgk.',
+    '.kgwwwfffwwwwgk.',
+    '..kgwwqffwwwgk..',
+    '..kgwqwwwwwwgk..',
+    '...kgqwwwwwgk...',
+    '....kgwwwwgk....',
+    '.....kggggk.....',
+    '......kkkk......',
     '................',
   ],
 };

@@ -151,6 +151,10 @@ export class Scene {
       a.glowEyes = seer ? (seer.kind === 'telepatia' ? 'rgba(206,128,255,ALPHA)' : 'rgba(124,255,138,ALPHA)') : null;
       a.persuaded = view.status === 'playing' && !!(h && h.persuaded && h.persuaded.includes(seat));
       a.faces = vision && vision.seat === seat ? vision.cards : null;
+      // versos de cada carta: depois de uma Pancada ou Substituição, a mão mistura baralhos
+      const skins = h && h.skins && h.skins[seat];
+      a.cardDecks = skins ? skins.map((o) => this.deckOf(o)) : null;
+      a.faceDecks = a.faces && vision.origins ? vision.origins.map((o) => this.deckOf(o)) : null;
     }
   }
 
@@ -201,7 +205,7 @@ export class Scene {
         const from = this.sourceOf(ev.seat);
         const a = this.actors.get(ev.seat);
         if (ev.empty) { if (a) a.play('sad'); continue; }
-        this.flights.push({ key, card: ev.covered ? null : ev.card, from, target, start: now, dur: 0.36, rel, deck: this.deckOf(ev.seat) });
+        this.flights.push({ key, card: ev.covered ? null : ev.card, from, target, start: now, dur: 0.36, rel, deck: this.deckOf(Number.isInteger(ev.origin) ? ev.origin : ev.seat) });
         if (ev.persuaded) {
           // a carta mais forte sai virada, puxada pela Persuasão
           this.fx.burst(from.x, from.y, 26, 'gold', this.u);
@@ -379,8 +383,10 @@ export class Scene {
         if (ev.swapped) {
           // as duas cartas cruzam a mesa em arcos opostos, deixando rastro violeta
           const wa = from.w || 30 * u, wb = to.w || 30 * u;
-          this.flights.push({ quiet: true, from: { ...from, w: wa }, to: { ...to, w: wb }, start: now + 0.25, dur: 0.75, deck: this.deckOf(ev.seat), spin: 4, glow: '#c77dff' });
-          this.flights.push({ quiet: true, from: { ...to, w: wb }, to: { ...from, w: wa }, start: now + 0.25, dur: 0.75, deck: this.deckOf(ev.target), spin: -4, glow: '#ff7ae0' });
+          // cada carta atravessa a mesa com o verso de quem era a dona original
+          const sk = ev.skins || {};
+          this.flights.push({ quiet: true, from: { ...from, w: wa }, to: { ...to, w: wb }, start: now + 0.25, dur: 0.75, deck: this.deckOf(Number.isInteger(sk.gave) ? sk.gave : ev.seat), spin: 4, glow: '#c77dff' });
+          this.flights.push({ quiet: true, from: { ...to, w: wb }, to: { ...from, w: wa }, start: now + 0.25, dur: 0.75, deck: this.deckOf(Number.isInteger(sk.got) ? sk.got : ev.target), spin: -4, glow: '#ff7ae0' });
           this.fx.beam(from, to, { kind: 'motes', colors: ['#c77dff', '#e9c8ff', '#8a3fd0'], dur: 0.9, delay: 0.2, width: 2, u, curve: 0.22, count: 34 });
           this.fx.beam(to, from, { kind: 'motes', colors: ['#ff7ae0', '#ffd0f4', '#b45cff'], dur: 0.9, delay: 0.2, width: 2, u, curve: 0.22, count: 34 });
           later(1000, () => {
@@ -441,10 +447,13 @@ export class Scene {
         // um redemoinho: todas as cartas cruzam a mesa, em leque
         const n = Math.max(1, ev.count || 3);
         const wa = from.w || 30 * u, wb = to.w || 30 * u;
+        const sk = ev.skins || {};
         for (let i = 0; i < n; i++) {
           const off = (i - (n - 1) / 2) * 14 * u;
-          this.flights.push({ quiet: true, from: { ...from, x: from.x + off, w: wa }, to: { ...to, x: to.x - off, w: wb }, start: now + 0.2 + i * 0.12, dur: 0.8, deck: this.deckOf(ev.seat), spin: 5, glow: '#c77dff' });
-          this.flights.push({ quiet: true, from: { ...to, x: to.x + off, w: wb }, to: { ...from, x: from.x - off, w: wa }, start: now + 0.2 + i * 0.12, dur: 0.8, deck: this.deckOf(ev.target), spin: -5, glow: '#ff7ae0' });
+          const gd = sk.gave && Number.isInteger(sk.gave[i]) ? sk.gave[i] : ev.seat;
+          const td = sk.got && Number.isInteger(sk.got[i]) ? sk.got[i] : ev.target;
+          this.flights.push({ quiet: true, from: { ...from, x: from.x + off, w: wa }, to: { ...to, x: to.x - off, w: wb }, start: now + 0.2 + i * 0.12, dur: 0.8, deck: this.deckOf(gd), spin: 5, glow: '#c77dff' });
+          this.flights.push({ quiet: true, from: { ...to, x: to.x + off, w: wb }, to: { ...from, x: from.x - off, w: wa }, start: now + 0.2 + i * 0.12, dur: 0.8, deck: this.deckOf(td), spin: -5, glow: '#ff7ae0' });
         }
         this.fx.beam(from, to, { kind: 'motes', colors: ['#c77dff', '#e9c8ff', '#8a3fd0'], dur: 1.0, delay: 0.2, width: 3, u, curve: 0.3, count: 50 });
         this.fx.beam(to, from, { kind: 'motes', colors: ['#ff7ae0', '#ffd0f4', '#b45cff'], dur: 1.0, delay: 0.2, width: 3, u, curve: 0.3, count: 50 });
@@ -549,10 +558,20 @@ export class Scene {
     this.tableJump = now;
     for (const a of this.actors.values()) if (!a.pendingImpact) a.play('surprised');
     if (this.hooks.onPancada) this.hooks.onPancada();
-    // todas as cartas das mãos voam para o centro, giram e voltam embaralhadas
+    // todas as cartas das mãos voam para o centro, se misturam e voltam para mãos diferentes,
+    // cada uma com o verso de quem era a dona (os versos são públicos: o evento traz antes e depois)
     const center = this.screenOf(0, WORLD.tableY + 0.22, 1.02);
     const counts = (ev && ev.counts) || [];
+    const before = ev && ev.skins && ev.skins.before;
+    const after = ev && ev.skins && ev.skins.after;
     const total = counts.reduce((x, y) => x + y, 0) || 1;
+    // para onde vai cada verso: sorteia, entre as mãos que receberam aquele verso
+    const dest = {};
+    for (let seat = 0; seat < this.n; seat++) {
+      const list = after && after[seat] ? after[seat] : Array.from({ length: counts[seat] || 0 }, () => seat);
+      for (const skin of list) (dest[skin] = dest[skin] || []).push(seat);
+    }
+    for (const k of Object.keys(dest)) dest[k].sort(() => Math.random() - 0.5);
     let j = 0;
     for (let seat = 0; seat < this.n; seat++) {
       const n = counts[seat] || 0;
@@ -561,7 +580,13 @@ export class Scene {
       const a = this.actors.get(seat);
       if (a) a.hideFanUntil = now + 1.55;
       for (let i = 0; i < n; i++, j++) {
-        this.swirls.push({ from: src, center, start: now + 0.04 + j * 0.025, dur: 1.45, ang: (j / total) * Math.PI * 2, r: 40 * u * (this.portrait ? 0.8 : 1), deck: this.deckOf(seat) });
+        const skin = before && before[seat] && Number.isInteger(before[seat][i]) ? before[seat][i] : seat;
+        const toSeat = dest[skin] && dest[skin].length ? dest[skin].pop() : seat;
+        this.swirls.push({
+          from: src, to: this.sourceOf(toSeat), center, start: now + 0.04 + j * 0.025, dur: 1.45,
+          ang: (j / total) * Math.PI * 2, spd: 6 + Math.random() * 7, wob: 0.55 + Math.random() * 0.6,
+          r: 40 * u * (this.portrait ? 0.8 : 1), deck: this.deckOf(skin),
+        });
       }
     }
   }
@@ -573,7 +598,13 @@ export class Scene {
       const k = (now - sw.start) / sw.dur;
       if (k < 0) continue;
       if (k >= 1) { this.swirls.splice(i, 1); continue; }
-      const orbit = (t) => ({ x: sw.center.x + Math.cos(sw.ang + t * 9) * sw.r, y: sw.center.y + Math.sin(sw.ang + t * 9) * sw.r * 0.5 });
+      // cada carta gira numa velocidade e num raio diferentes: elas se cruzam e se misturam no ar
+      const spd = sw.spd || 9;
+      const orbit = (t) => {
+        const rr = sw.r * (1 + (sw.wob ? Math.sin(t * 11 + sw.ang * 3) * (sw.wob - 0.55) : 0));
+        return { x: sw.center.x + Math.cos(sw.ang + t * spd) * rr, y: sw.center.y + Math.sin(sw.ang + t * spd) * rr * 0.5 };
+      };
+      const to = sw.to || sw.from;
       const o = orbit(k);
       const cw = CARD_W * sw.center.s * u * 0.85;
       let x, y, w;
@@ -584,7 +615,7 @@ export class Scene {
         x = o.x; y = o.y - Math.sin((k - 0.28) / 0.44 * Math.PI) * 10 * u; w = cw;
       } else {
         const e = Math.pow((k - 0.72) / 0.28, 2);
-        x = o.x + (sw.from.x - o.x) * e; y = o.y + (sw.from.y - o.y) * e; w = cw + (sw.from.w - cw) * e;
+        x = o.x + (to.x - o.x) * e; y = o.y + (to.y - o.y) * e - Math.sin(e * Math.PI) * 14 * u; w = cw + (to.w - cw) * e;
       }
       const img = cardCanvas(null, { size: 'sm', deck: sw.deck });
       const hgt = w * (img.height / img.width);
@@ -786,7 +817,8 @@ export class Scene {
         if (flying.has(key) || p.empty) continue;
         const rel = this.relOf(p.seat);
         const sp = this.spot(rel, k);
-        const img = cardCanvas(p.covered && !p.card ? null : p.card, { size: 'sm', deck: this.deckOf(p.seat) });
+        // carta virada fica virada na mesa para todos, inclusive para quem jogou (que recebe a carta só para saber qual foi)
+        const img = cardCanvas(p.covered ? null : p.card, { size: 'sm', deck: this.deckOf(Number.isInteger(p.origin) ? p.origin : p.seat) });
         const old = k < curTrick || g.phase === 'handOver' || g.phase === 'matchOver';
         const win = t.winnerSeat === p.seat && t.winnerTeam !== 'tie' && t.winnerTeam !== null;
         const hl = this.highlights.find((x) => x.key === key);

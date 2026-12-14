@@ -24,18 +24,60 @@ test('quem tem o quê: bots com uma, duas ou três habilidades', () => {
   assert.deepEqual(AB.abilitiesForAvatar('cartomante').map((a) => a.id), ['manga']);
 });
 
-test('recargas independentes e no máximo uma habilidade por vaza', () => {
+test('recargas independentes; na mesma vez, várias habilidades diferentes; as de usos, repetidas', () => {
   const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 0 });
+  // Dália: lê a mente e, na mesma vez, faz a Substituição e a Substituição Total
   assert.ok(AB.useAbility(m, 0, 'telepatia', {}, rng).ok);
   const r = AB.useAbility(m, 0, 'substituicao', {}, rng);
-  assert.equal(r.ok, false);
-  assert.match(r.error, /uma habilidade por vaza/);
+  assert.ok(r.ok, r.error);
+  assert.ok(AB.useAbility(m, 0, 'substituicao_total', {}, rng).ok);
   assert.equal(AB.readyIn(m, 0, 'telepatia'), 3);
-  assert.equal(AB.readyIn(m, 0, 'substituicao'), 0, 'a outra continua pronta');
-  // na vaza seguinte, a outra pode ser usada
-  play(m, 0, '6o'); play(m, 1, '7c');
-  m.hand.turn = 0;
-  assert.ok(AB.useAbility(m, 0, 'substituicao', {}, rng).ok);
+  assert.equal(AB.readyIn(m, 0, 'substituicao'), 4);
+  assert.equal(AB.readyIn(m, 0, 'substituicao_total'), 6);
+  assert.equal(m.hand.turn, 0, 'usar habilidades não gasta a vez');
+  // a mesma habilidade de recarga não se repete na vaza
+  const again0 = AB.useAbility(m, 0, 'telepatia', {}, rng);
+  assert.equal(again0.ok, false);
+  // as de usos por partida: quantas vezes quiser, na mesma vaza, até acabarem
+  const m2 = forcedHand({ cards: [['4c', 'Kc', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 0 });
+  for (let k = 0; k < 4; k++) {
+    const st = AB.status(m2, 0, 'pancada');
+    assert.equal(st.usable, true, `Pancada ${k + 1}: ${st.reason}`);
+    assert.equal(st.usedNow, k > 0);
+    assert.ok(AB.useAbility(m2, 0, 'pancada', {}, rng).ok);
+  }
+  const over = AB.useAbility(m2, 0, 'pancada', {}, rng);
+  assert.equal(over.ok, false);
+  assert.match(over.error, /os 4 usos desta partida já foram gastos/);
+  // Carta na Manga três vezes seguidas na mesma vaza
+  const m3 = forcedHand({ cards: [['4c', '5e', '6o'], ['3p', 'Qe', '7c']], vira: 'Ko', mao: 0 });
+  for (let k = 0; k < 3; k++) {
+    const pw = (c) => C.cardPower(c, m3.hand.manilhaRank);
+    const weakest = m3.hand.cards[0].slice().sort((a, b) => pw(a) - pw(b))[0];
+    const g = AB.useAbility(m3, 0, 'manga', { cardId: weakest }, rng);
+    assert.ok(g.ok, g.error);
+  }
+  assert.equal(AB.usesLeft(m3, 0, 'manga'), 0);
+  assert.equal(m3.hand.turn, 0, 'continua sendo a vez dele');
+});
+
+test('IA da Dália encadeia: Telepatia e, sabendo as cartas, Substituição só se compensar', () => {
+  // ela: 4, 6, 6 (fracas); ele: 3 de espadas e cartas médias → a troca compensa
+  const m = forcedHand({ cards: [['4c', '6e', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 0 });
+  const sts = () => ['telepatia', 'substituicao'].map((id) => AB.status(m, 0, id)).filter((s) => s.usable);
+  const first = AI.decideAbility(E.getView(m, 0), { difficulty: 'hard' }, sts());
+  assert.equal(first.ability, 'telepatia');
+  assert.ok(AB.useAbility(m, 0, first.ability, first, rng).ok);
+  const second = AI.decideAbility(E.getView(m, 0), { difficulty: 'hard' }, sts());
+  assert.deepEqual(second, { ability: 'substituicao', target: 1 });
+  const r = AB.useAbility(m, 0, 'substituicao', second, rng);
+  assert.ok(r.ok && r.data.swapped);
+  assert.ok(m.hand.cards[0].includes('3p'), 'ficou com o 3 de espadas');
+  // quando a mente lida mostra que não há nada melhor, ela não desperdiça a Substituição
+  const m3 = forcedHand({ cards: [['3p', '2c', 'Ao'], ['4c', '6e', '5o']], vira: '7o', mao: 0 });
+  m3.hand.vision = { 0: 1 }; m3.hand.visionKind = { 0: 'telepatia' };
+  const st = AB.status(m3, 0, 'substituicao');
+  for (let k = 0; k < 20; k++) assert.equal(AI.decideAbility(E.getView(m3, 0), { difficulty: 'hard' }, [st]), null);
 });
 
 test('Persuasão: a carta mais forte do alvo sai virada, mesmo que ele escolha outra', () => {
@@ -101,7 +143,7 @@ test('Telepatia: visão violeta só para a Dália, e a IA usa o que leu', () => 
   const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 0 });
   assert.ok(AB.useAbility(m, 0, 'telepatia', {}, rng).ok);
   const v = E.getView(m, 0);
-  assert.deepEqual(v.hand.vision, { seat: 1, cards: ['3p', 'Qe', '7c'], kind: 'telepatia' });
+  assert.deepEqual(v.hand.vision, { seat: 1, cards: ['3p', 'Qe', '7c'], origins: [1, 1, 1], kind: 'telepatia' });
   assert.deepEqual(E.getView(m, null).hand.watching, [{ by: 0, target: 1, kind: 'telepatia' }]);
   const ctx = AI.buildContext(v);
   assert.deepEqual(ctx.hands[1], ['3p', 'Qe', '7c']);
@@ -113,7 +155,7 @@ test('Substituição Total: troca as mãos inteiras (mesmo número de cartas)', 
   const r = AB.useAbility(m, 0, 'substituicao_total', {}, rng);
   assert.ok(r.ok, r.error);
   assert.deepEqual(m.hand.cards, [['3p', 'Qe', '7c'], ['4c', 'Kc', '6o']]);
-  assert.deepEqual(r.events[0], { type: 'ability', ability: 'substituicao_total', seat: 0, handNo: m.handNo, target: 1, count: 3 });
+  assert.deepEqual(r.events[0], { type: 'ability', ability: 'substituicao_total', seat: 0, handNo: m.handNo, target: 1, count: 3, skins: { gave: [0, 0, 0], got: [1, 1, 1] } });
   // com quantidades diferentes não dá
   const m2 = forcedHand({ cards: [['4c', 'Kc', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 1 });
   play(m2, 1, '7c');
@@ -133,6 +175,7 @@ test('Falsificação: qualquer carta do baralho, marcada como falsa ao ser jogad
 test('IA: cada habilidade dos bots gera uma escolha válida', () => {
   // mão fraca de propósito (vira 4 → manilha 5): 4, 6 e 6
   const m = forcedHand({ mode: '2v2', cards: [['4c', '6e', '6o'], ['3p', 'Qe', '7c'], ['5c', '6c', '7o'], ['Ap', 'Jo', 'Ko']], vira: '4o', mao: 0 });
+  m.hand.value = 3; // mão valendo mais: hora de gastar até as habilidades de uso limitado
   const view = E.getView(m, 0);
   for (const id of ['cerveja', 'persuasao', 'falsificacao', 'manga', 'pancada', 'telepatia', 'substituicao_total', 'substituicao']) {
     const st = AB.status(m, 0, id);

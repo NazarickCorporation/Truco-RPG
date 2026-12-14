@@ -874,7 +874,20 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .plate-ab { display: inline-flex; align-items: center; gap: 2px; margin-right: 8px; vertical-align: middle; }
 .plate-ab img { width: 24px; height: 24px; image-rendering: pixelated; }
 .plate-ab b { font-weight: normal; font-size: 20px; line-height: 1; color: var(--muted); }
+.plate-ab.limited.ready b.uses { color: var(--gold); }
+/* Honestidade: com a Leni na mesa, os botões ficam apagados e selados */
+.btn.ability.sealed { background: #3a3430; }
+.btn.ability.sealed .ab-icon, .btn.ability.sealed .ab-text { filter: grayscale(1) brightness(0.8); }
+.btn.ability.sealed .ab-pips i.on { background: rgba(0,0,0,0.55); box-shadow: 0 0 0 1px var(--ink); }
+.ab-seal { position: absolute; left: -8px; top: -10px; width: 22px; height: 22px; image-rendering: pixelated; filter: drop-shadow(0 0 3px rgba(255, 240, 190, 0.9)); }
+.plate-ab.sealed { opacity: 0.55; }
+.ab-cd.uses { background: #3a2a10; color: var(--gold-l); box-shadow: 0 0 0 2px var(--gold); }
+.ab-pips.uses i.on { background: var(--gold); box-shadow: 0 0 4px rgba(255, 210, 74, 0.8); }
 .plate-ab.ready img { filter: drop-shadow(0 0 3px rgba(255, 230, 150, 0.9)); }
+/* Honestidade (passiva): escudo sempre aceso, com um brilho calmo */
+.plate-ab.passive img { filter: drop-shadow(0 0 2px #fff6d0) drop-shadow(0 0 5px rgba(232, 195, 90, 0.85)); animation: honest-glow 3.2s ease-in-out infinite; }
+@keyframes honest-glow { 50% { filter: drop-shadow(0 0 3px #fffbe8) drop-shadow(0 0 9px rgba(232, 195, 90, 1)); } }
+@media (prefers-reduced-motion: reduce) { .plate-ab.passive img { animation: none; } }
 .plate-status { display: flex; gap: 6px; justify-content: center; }
 .plate-fx { font-size: 20px; padding: 0 4px 2px; box-shadow: 0 0 0 2px var(--ink); }
 .plate-fx.blind { background: #fff3a0; color: #3a2a06; }

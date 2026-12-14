@@ -262,7 +262,8 @@ export class Actor {
     const fz = this.rel === 'far' ? sw.z - 0.28 : sw.z - 0.14;
     const lift = this.fanLift * 0.05 + offsetByAnim;
     const c = cam.project(fx, WORLD.tableY + 0.13 + lift, fz);
-    const img = cardCanvas(null, { size: 'sm', deck: this.deck || 'normal' });
+    const backOf = (i) => (this.cardDecks && this.cardDecks[i]) || this.deck || 'normal';
+    const img = cardCanvas(null, { size: 'sm', deck: backOf(0) });
     const ch = 0.1 * c.s * u, cw = ch * (img.width / img.height);
     ctx.save();
     ctx.translate(c.x * u + off.x, c.y * u + off.y);
@@ -275,13 +276,13 @@ export class Actor {
       ctx.rotate(a);
       if (faces) {
         // cartas reveladas pela Clarividência: contorno verde pulsando
-        const fimg = cardCanvas(faces[i], { size: 'sm', deck: this.deck || 'normal' });
+        const fimg = cardCanvas(faces[i], { size: 'sm', deck: (this.faceDecks && this.faceDecks[i]) || this.deck || 'normal' });
         const k = 1.25;
         const pulse = 0.55 + 0.35 * Math.sin(now * 5 + i);
         ctx.fillStyle = `rgba(124,255,138,${pulse})`;
         ctx.fillRect(-cw * k / 2 - u, -ch * k - u, cw * k + 2 * u, ch * k + 2 * u);
         ctx.drawImage(fimg, -cw * k / 2, -ch * k, cw * k, ch * k);
-      } else ctx.drawImage(img, -cw / 2, -ch, cw, ch);
+      } else ctx.drawImage(i === 0 ? img : cardCanvas(null, { size: 'sm', deck: backOf(i) }), -cw / 2, -ch, cw, ch);
       ctx.restore();
     }
     ctx.restore();

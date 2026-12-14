@@ -25,11 +25,11 @@ function loadDotEnv(file = path.join(ROOT, '.env')) {
 
 loadDotEnv();
 
-// Hash scrypt da senha inicial do Mestre ("TavernA!M3stre#9K4v27P").
+// Hash scrypt da senha inicial do Mestre ("makhyma").
 // Usado apenas se nenhuma senha tiver sido configurada. Troque-a pelo painel
 // do Mestre ou definindo MASTER_PASSWORD_HASH (veja o README).
 const DEFAULT_MASTER_HASH =
-  'scrypt$16384$8$1$gV98bf+2FRXlJ+my8bmimQ==$VVyQGRMvj9Ox/PZeBRzSbhON4ymS8iKa9oF+baAj2Rs8Qbd0S5rhjHaCt622Sf6+55gUr6E97RA9FBX5uZXSvg==';
+  'scrypt$16384$8$1$zq0h/mI86Zc3WjApV0r8LA==$2O2MUI6fwV5k/Yw4/AmEPJnQBv5lFYpEx2Kl8+rBQ3EXc8GMS/wMkrDMh1EKPMRVWtdoR7A/txEdBhNC8pk1Yg==';
 
 const config = {
   root: ROOT,

@@ -254,11 +254,12 @@ class GameServer {
   catalog() {
     return {
       avatars: AVATARS,
-      bots: BOT_IDS.map((id) => ({ id, name: BOTS[id].name, title: BOTS[id].title, abilities: AB.abilitiesForBot(id).map((a) => a.id) })),
+      bots: BOT_IDS.map((id) => ({ id, name: BOTS[id].name, title: BOTS[id].title, abilities: AB.abilitiesForBot(id).map((a) => a.id), passive: (AB.passiveForBot(id) || {}).id || null })),
       difficulties: Object.values(DIFFICULTIES).map((d) => ({ id: d.id, label: d.label })),
       variants: listVariants(),
       quick: QUICK_MESSAGES,
       abilities: AB.list(),
+      passives: AB.listPassives(),
     };
   }
 

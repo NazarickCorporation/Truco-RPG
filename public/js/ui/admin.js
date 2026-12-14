@@ -4,7 +4,7 @@ import { h, clear, modal, toast, button } from './dom.js';
 import { portraitURL } from '../characters.js';
 import { difficultyLabel } from './game.js';
 
-const ABILITY_NAMES = { clarividencia: 'Clarividência', reflexao: 'Reflexão', pancada: 'Pancada', manga: 'Carta na Manga', substituicao: 'Substituição', moldar: 'Moldar Sombras', telepatia: 'Telepatia', substituicao_total: 'Substituição Total', persuasao: 'Persuasão', falsificacao: 'Falsificação', cerveja: 'Jogar Cerveja' };
+const ABILITY_NAMES = { clarividencia: 'Clarividência', reflexao: 'Reflexão', pancada: 'Pancada', manga: 'Carta na Manga', substituicao: 'Substituição', moldar: 'Moldar Sombras', telepatia: 'Telepatia', substituicao_total: 'Substituição Total', persuasao: 'Persuasão', falsificacao: 'Falsificação', cerveja: 'Jogar Cerveja', honestidade: 'Honestidade' };
 
 const STATUS = { waiting: 'Aguardando', playing: 'Em jogo', paused: 'Pausada', finished: 'Finalizada' };
 const TURN_OPTIONS = [[0, 'Sem limite'], [15, '15 s'], [20, '20 s'], [30, '30 s'], [45, '45 s'], [60, '60 s'], [90, '90 s'], [120, '2 min']];
@@ -81,7 +81,11 @@ export class AdminPanel {
     const app = this.app;
     const op = (name, extra) => () => this.req(name, t.id, extra);
     const catalog = app.catalog || { bots: [], difficulties: [] };
-    const botOpts = catalog.bots.map((b) => [b.id, `${b.name} — ${b.title}${(b.abilities || []).length ? ` ✦ ${b.abilities.map((x) => ABILITY_NAMES[x] || x).join(', ')}` : ''}`]);
+    const botOpts = catalog.bots.map((b) => {
+      const ab = (b.abilities || []).map((x) => ABILITY_NAMES[x] || x);
+      if (b.passive) ab.push(`${ABILITY_NAMES[b.passive] || b.passive} (passiva)`);
+      return [b.id, `${b.name} — ${b.title}${ab.length ? ` ✦ ${ab.join(', ')}` : ''}`];
+    });
     const diffOpts = catalog.difficulties.map((d) => [d.id, d.label]);
     const seatOpts = (except) => t.seats.filter((s) => s.index !== except).map((s) => [s.index, `assento ${s.index + 1}`]);
     const playing = t.status === 'playing' || t.status === 'paused';

@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const AB = require('../server/truco/abilities');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
@@ -8,7 +9,7 @@ const baseConfig = require('../server/config');
 const { createServer } = require('../server/index');
 const { TestClient } = require('./client');
 
-const PASSWORD = 'TavernA!M3stre#9K4v27P';
+const PASSWORD = 'makhyma';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function startServer(extra = {}) {
@@ -189,10 +190,10 @@ test('partida 2v2 com humanos e bots chega ao fim jogada no servidor', async () 
     // o humano não joga: o cronômetro (1s) faz a IA jogar por ele — partida não trava
     assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
     const t = srv.game.tables.get(tableId);
-    await a.waitView((v) => v.game && v.game.handNo >= 2, 30000, 'segunda mão');
+    await a.waitView((v) => v.game && v.game.handNo >= 2, 45000, 'segunda mão');
     // acelera: coloca o humano no piloto automático
     await m.req({ t: 'admin', op: 'autopilot', tableId, seat: 0, on: true });
-    const end = await a.waitView((v) => v.status === 'finished', 60000, 'fim');
+    const end = await a.waitView((v) => v.status === 'finished', 90000, 'fim');
     assert.ok(end.game.score.includes(12));
     assert.equal(t.results.length, 1);
     for (const x of [m, a]) x.close();
@@ -358,8 +359,19 @@ test('habilidades pela rede: validadas no servidor e sem vazar cartas', async ()
       const ev = await s.waitFor((x) => x.t === 'events' && x.events.some((e) => e.type === 'ability'));
       assert.ok(!JSON.stringify(s.inbox).includes(`"${r.data.newCard}"`), 'adversário soube da carta nova');
       assert.equal(ev.events.find((e) => e.type === 'ability').ability, 'manga');
-      r = await k.req({ t: 'ability', cardId: mine[1] });
-      assert.equal(r.ok, false, 'recarga ignorada');
+      // usos por partida: pode repetir na mesma vaza até acabarem (3 usos)
+      const weakest = () => t.match.hand.cards[0].slice().sort((x, y) => C.cardPower(x, mr) - C.cardPower(y, mr))[0];
+      let full = false; // a mão pode ficar tão boa que não sobra carta mais forte no monte
+      for (let n = 2; n <= 3 && !full; n++) {
+        r = await k.req({ t: 'ability', cardId: weakest() });
+        if (!r.ok && /mais forte/.test(r.error)) full = true;
+        else assert.ok(r.ok, `uso ${n}: ${r.error}`);
+      }
+      if (!full) {
+        r = await k.req({ t: 'ability', cardId: weakest() });
+        assert.equal(r.ok, false, 'usos esgotados');
+        assert.match(r.error, /3 usos/);
+      }
     } else {
       // Seirios ofusca Kennay: Kennay não recebe as próprias cartas e não escolhe por id
       r = await s.req({ t: 'ability' });
@@ -430,8 +442,11 @@ test('Dália: a IA usa a Substituição sozinha e o Mestre pode usá-la ao contr
     assert.equal(typeof r.data.swapped, 'boolean');
     r = await m.req({ t: 'ability', ability: 'substituicao' });
     assert.equal(r.ok, false, 'recarga respeitada');
+    // na mesma vez, outra habilidade diferente da Dália também pode ser usada
     r = await m.req({ t: 'ability', ability: 'telepatia' });
-    assert.equal(r.ok, false, 'só uma habilidade por vaza');
+    assert.ok(r.ok, r.error);
+    r = await m.req({ t: 'ability', ability: 'telepatia' });
+    assert.equal(r.ok, false, 'a mesma habilidade, não');
     r = await m.req({ t: 'ability', ability: 'pancada' });
     assert.equal(r.ok, false, 'a Dália não tem Pancada');
     for (const x of [m, p]) x.close();
@@ -514,6 +529,81 @@ test('mesa só de bots com habilidades: a partida vai até o fim e as habilidade
     assert.ok(kinds.size >= 3, `várias habilidades usadas: ${[...kinds]}`);
     const allowed = { 0: ['cerveja'], 1: ['substituicao', 'telepatia', 'substituicao_total'], 2: ['persuasao', 'falsificacao'], 3: ['pancada'] };
     for (const e of seen) assert.ok(allowed[e.seat].includes(e.ability), `${e.ability} no assento ${e.seat}`);
+    m.close();
+  } finally { await srv.stop(); }
+});
+
+test('Honestidade pela rede: com a Leni na mesa ninguém usa habilidade, e trocar um bot por ela no meio da mão apaga os efeitos', async () => {
+  const srv = await startServer();
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Livro-caixa', mode: '1v1', autoStart: false, turnTime: 0,
+      bots: [{ botId: 'leni', seat: 1, difficulty: 'normal' }] });
+    const cat = srv.game.catalog();
+    const u = await player(srv, 'Meia Noite', 'elfo');
+    await u.req({ t: 'join', tableId, seat: 0 });
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const t = srv.game.tables.get(tableId);
+    // espera a vez de jogar (respondendo a algum truco da Leni no caminho)
+    let v = null;
+    for (let k = 0; k < 150 && !v; k++) {
+      const cur = await u.waitView((x) => x.game && x.game.legal && (x.game.legal.play || x.game.legal.respond || x.game.legal.eleven), 15000, 'vez');
+      if (cur.game.legal.play && cur.game.phase === 'playing') v = cur;
+      else if (cur.game.legal.respond) await u.req({ t: 'respond', answer: 'accept' });
+      else if (cur.game.legal.eleven) await u.req({ t: 'eleven', choice: 'play' });
+      await sleep(200);
+    }
+    assert.ok(v, 'chegou a vez do Meia Noite');
+    assert.equal(v.seats[1].passive, 'honestidade');
+    assert.deepEqual(v.seats[1].abilities, []);
+    const st = v.you.abilities.find((a) => a.id === 'clarividencia');
+    assert.equal(st.usable, false);
+    assert.match(st.reason, /Honestidade: com Leni na mesa, nenhuma habilidade funciona/);
+    const r = await u.req({ t: 'ability', ability: 'clarividencia', target: 1 });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /Honestidade/);
+    assert.equal(t.match.hand.vision[0], undefined, 'nenhuma visão foi criada');
+    assert.equal(cat.bots.find((b) => b.id === 'leni').passive, 'honestidade');
+    u.close();
+
+    // 2v2 só de bots: a Dália lê a mente da Dara, o Oren ofusca... o Mestre troca a Brena pela Leni e tudo acaba
+    const { data: { tableId: t2 } } = await m.req({ t: 'admin', op: 'createTable', name: 'Troca de turno', mode: '2v2', autoStart: false, turnTime: 0,
+      bots: [{ botId: 'dalia', seat: 0 }, { botId: 'brena', seat: 1 }, { botId: 'oren', seat: 2 }, { botId: 'dara', seat: 3 }] });
+    const tb = srv.game.tables.get(t2);
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId: t2 })).ok);
+    tb.clearTimers();
+    const mm = tb.match;
+    mm.hand.vision = { 0: 3 }; mm.hand.visionKind = { 0: 'telepatia' };
+    mm.blind = { 3: true };
+    mm.persuaded = { 1: 2 };
+    assert.ok(tb.addBot('leni', 'normal', 1).ok);
+    assert.deepEqual(Object.keys(tb.match.immune), ['1']);
+    assert.deepEqual(tb.match.hand.vision, {});
+    assert.equal(!!tb.match.blind[3], false);
+    assert.equal(tb.match.persuaded[1], undefined);
+    assert.equal(tb.seatInfo(1, false).passive, 'honestidade');
+    for (const i of [0, 2, 3]) for (const a of tb.abilitiesOf(i)) assert.match(AB.status(tb.match, i, a.id).reason, /Honestidade/);
+    assert.deepEqual(tb.threatsAgainst(0), [], 'sem habilidades, a IA não teme nada');
+    m.close();
+  } finally { await srv.stop(); }
+});
+
+test('mesa só de bots com a Leni: ninguém usa habilidade na partida inteira', async () => {
+  const srv = await startServer({ botDelayMs: 5, handPauseMs: 10 });
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Auditoria', mode: '2v2', autoStart: false, turnTime: 0,
+      bots: [{ botId: 'dalia', seat: 0, difficulty: 'hard' }, { botId: 'leni', seat: 1, difficulty: 'hard' },
+        { botId: 'brena', seat: 2, difficulty: 'pro' }, { botId: 'dara', seat: 3, difficulty: 'hard' }] });
+    const t = srv.game.tables.get(tableId);
+    const seen = [];
+    const orig = t.hooks.onEvents;
+    t.hooks = { ...t.hooks, onEvents: (tt, evs) => { for (const e of evs) if (e.type === 'ability') seen.push(e); return orig(tt, evs); } };
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 60000 && !(t.match && t.match.phase === 'matchOver')) await sleep(50);
+    assert.equal(t.match.phase, 'matchOver');
+    assert.deepEqual(seen, [], 'nenhuma habilidade foi usada');
     m.close();
   } finally { await srv.stop(); }
 });

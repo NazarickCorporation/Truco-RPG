@@ -226,14 +226,14 @@ export function openRules(app) {
       h('h3', 'Mão de Ferro'),
       h('p', 'Se as duas equipes tiverem 11, ninguém vê as próprias cartas: todos jogam às cegas e quem vencer a mão vence a partida.'),
       h('h3', 'Habilidades especiais'),
-      h('p', 'Cada aventureiro tem uma habilidade. Use-a na sua vez, antes de jogar a carta (não vale com pedido de truco pendente nem na Mão de Ferro). Depois de usada, ela recarrega por algumas mãos. Os bots da casa também têm habilidades (a Dália tem três e o Oren tem duas): eles decidem sozinhos quando usar, e o Mestre pode usá-las quando controla um bot. Cada jogador usa no máximo uma habilidade por vaza, e cada habilidade tem a sua própria recarga.'),
+      h('p', 'Cada aventureiro tem uma habilidade. Use-a na sua vez, antes de jogar a carta (não vale com pedido de truco pendente nem na Mão de Ferro). Depois de usada, ela recarrega por algumas mãos. Os bots da casa também têm habilidades (a Dália tem três e o Oren tem duas): eles decidem sozinhos quando usar, e o Mestre pode usá-las quando controla um bot. Na sua vez, quem tem mais de uma habilidade pode usar várias (a Dália lê a mente e em seguida faz a Substituição). As de recarga, uma vez; as de usos por partida (Pancada e Carta na Manga), quantas vezes quiser, até acabarem os usos. Cartas que mudam de mão (Pancada, Substituições) levam o verso de quem era a dona. Pancada e Carta na Manga dependem da sorte: em vez de recarga, têm um número de usos por partida. Com a Leni, a única honesta da casa, sentada à mesa, nenhuma habilidade funciona.'),
       h('div.rules-abilities', Object.values(ABILITY_INFO).map((base) => {
         const a = abilityInfo(app, base.id);
         const owners = [...(a.avatar ? [a.avatar] : []), ...(a.bots || [])].map((id) => CHARACTERS[id] ? (CHARACTERS[id].kind === 'bot' ? `${CHARACTERS[id].name}, bot` : CHARACTERS[id].name) : id);
         const who = owners.join(' e ');
         return h('div.rules-ability',
           h('img', { src: abilityIconURL(a.id, { size: 32 }), alt: '' }),
-          h('div', h('b', `${a.name} (${who}) — recarga ${a.cooldown} mãos. `), a.long));
+          h('div', h('b', `${a.name} (${who}) — ${a.passive ? 'passiva' : a.uses ? `${a.uses} usos por partida` : `recarga ${a.cooldown} mãos`}. `), a.long));
       })),
       h('h3', 'Na mesa'),
       h('p', 'Toque/clique numa carta da sua mão para jogá-la (ative a confirmação nas Configurações, se preferir). Arraste na cena ou mova o mouse para olhar ao redor. Abra o chat pelo balão no canto.'),

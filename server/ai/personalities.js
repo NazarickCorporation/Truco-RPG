@@ -42,9 +42,17 @@ const BOTS = {
 };
 
 const DIFFICULTIES = {
-  easy: { id: 'easy', label: 'Fácil', samples: 24, noise: 0.16, bluffMul: 0.6, gullible: 0.16, modelOpponents: false, play: 'simple' },
-  normal: { id: 'normal', label: 'Normal', samples: 80, noise: 0.06, bluffMul: 1.0, gullible: 0.05, modelOpponents: false, play: 'heuristic' },
-  hard: { id: 'hard', label: 'Difícil', samples: 260, noise: 0.015, bluffMul: 1.1, gullible: 0, modelOpponents: true, play: 'montecarlo' },
+  // threatAware: quanto o bot leva em conta as habilidades que os adversários
+  // ainda podem usar na mão (Moldar Sombras, Falsificação, Carta na Manga...).
+  easy: { id: 'easy', label: 'Fácil', samples: 24, noise: 0.16, bluffMul: 0.6, gullible: 0.16, modelOpponents: false, play: 'simple', threatAware: 0.15 },
+  normal: { id: 'normal', label: 'Normal', samples: 80, noise: 0.06, bluffMul: 1.0, gullible: 0.05, modelOpponents: false, play: 'heuristic', threatAware: 0.55 },
+  hard: { id: 'hard', label: 'Difícil', samples: 260, noise: 0.015, bluffMul: 1.1, gullible: 0, modelOpponents: true, play: 'montecarlo', threatAware: 0.9 },
+  // Profissional: simula mais, não erra por distração, lê os blefes de cada
+  // adversário e também o que significa ele ACEITAR um pedido, só aumenta com
+  // mão bem segura, conta com todas as habilidades que os outros ainda podem
+  // usar e guarda as habilidades de uso limitado para a hora certa.
+  pro: { id: 'pro', label: 'Profissional', samples: 520, noise: 0, bluffMul: 1.1, gullible: 0, modelOpponents: true, play: 'montecarlo', threatAware: 1, pro: true,
+    readsAccepts: true, askShift: 0.03, raiseShift: 0.08 },
 };
 
 const PHRASES = {
@@ -153,7 +161,7 @@ const PHRASES = {
     partnerWin: ['Bem jogado.'],
   },
   leni: {
-    greet: ['Nome, mesa e aposta. Pronto, anotado no livro.', 'Boa noite. Tudo o que acontecer aqui vai para o registro.', 'Sentem-se. Minha pena está afiada e minha memória também.'],
+    greet: ['Nome, mesa e aposta. Pronto, anotado no livro.', 'Aqui não tem truque nenhum: comigo, só cartas e contas.', 'Podem guardar as mágicas. Enquanto eu estiver na mesa, ninguém usa.', 'Mesa honesta: nada de olhos brilhando nem cartas saindo da manga.', 'Boa noite. Tudo o que acontecer aqui vai para o registro.', 'Sentem-se. Minha pena está afiada e minha memória também.'],
     truco: ['Truco. Anote aí: foi você que pediu para perder.', 'TRUCO. Está escrito.', 'Truco. Conferi as contas antes de pedir.'],
     six: ['SEIS. A conta não fecha para você.', 'Seis. Vou precisar de outra página.'],
     nine: ['NOVE. Registro histórico.'],
@@ -173,17 +181,17 @@ const PHRASES = {
     elevenRun: ['A conta não fecha. Corro.'],
     iron: ['Mão de ferro. Nem o livro prevê isto.'],
     idle: ['Alguém pagou a cerveja da mesa três?', 'Deixa eu molhar a pena...', 'A lanterna está fraca, joguem antes que apague.'],
-    abVision: ['Espiar as cartas dos outros também vai para o registro.', 'Olhos curiosos... anotado.'],
-    abBlind: ['Ai! Borrei a página inteira!', 'Não enxergo nem a minha letra!'],
-    abPancada: ['Minha tinta! Derrubou meu tinteiro!', 'Cuidado com o livro, por favor!'],
+    abVision: ['Espiar as cartas dos outros. Anotado como trapaça.', 'Olhos curiosos... ainda bem que os meus são honestos.'],
+    abBlind: ['Ofuscar adversário. Página de infrações, linha nova.', 'Brilho no escudo, sombra na reputação.'],
+    abPancada: ['Pode bater na mesa: minhas cartas ficam onde estão.', 'Embaralhem as suas. As minhas estão registradas e não saem daqui.', 'Mão honesta não se mistura.'],
     abManga: ['Essa carta não estava no inventário.', 'De onde saiu isso? Vou conferir o baralho.'],
     abSubst: ['Dália! Isso não estava no acordo!', 'Troca não autorizada. Vou registrar queixa.'],
     abSombra: ['A tinta das sombras não fica no meu livro.', 'Uma carta sem registro... curioso.'],
-    abTelepatia: ['Minha mente tem cadeado e livro-caixa.', 'Pode ler. Está tudo em código.'],
-    abSubstTotal: ['Troca total? Isso exige um termo assinado.', 'Vou ter que refazer o inventário inteiro.'],
-    abPersuasao: ['Oren... você sabe que eu anoto tudo o que você fala.', 'Argumento convincente. Contra a minha vontade.'],
+    abTelepatia: ['Ler mentes alheias. Comigo isso não funciona, Dália.', 'Minha mente é um livro aberto, e por isso mesmo ninguém lê.'],
+    abSubstTotal: ['Troca total? Isso exige um termo assinado.', 'Vou ter que refazer o inventário inteiro... dos outros.'],
+    abPersuasao: ['Oren, comigo esse papo não cola. Nunca colou.', 'Argumento convincente. Para quem não é honesto.'],
     abFalsif: ['Carta sem número de série. Suspeito.', 'Essa assinatura não confere, Oren.'],
-    abCerveja: ['Meu livro! Molhou meu livro!', 'Brena, cerveja e papel não combinam!'],
+    abCerveja: ['Brena, nem tente: cerveja não gruda em carta honesta.', 'Cerveja nas cartas dos outros. Registrado.'],
     partnerWin: ['Bela jogada. Vai para os destaques.'],
   },
   dalia: {

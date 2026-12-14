@@ -207,6 +207,10 @@ export class GameUI {
     } else if (show && h1.myCards) cards = h1.myCards; // Mestre assistindo bot que controla
     const playable = !!(view.you.canAct && legal.play);
     const deck = vs !== null && vs !== undefined ? deckForSeat(view.seats[vs]) : 'normal';
+    // cada carta com o verso de quem a recebeu na distribuição (muda depois de Pancada e Substituições)
+    const origins = (h1 && h1.myOrigins && h1.myCards && h1.myOrigins.length === cards.length) ? h1.myOrigins : null;
+    const deckAt = (i) => (origins && Number.isInteger(origins[i]) ? deckForSeat(view.seats[origins[i]]) : deck);
+    if (origins) this.lastOrigins = Object.fromEntries(cards.map((c, i) => [c, origins[i]]));
     const now = Date.now();
     const swap = this.mangaSwap && now < this.mangaSwap.until ? this.mangaSwap : null;
     const shuffling = now < this.shuffleUntil;
@@ -216,7 +220,7 @@ export class GameUI {
     const forced = h1 && h1.forcedCard;
     const morph = this.moldarSwap && now < this.moldarSwap.until ? this.moldarSwap : null;
     const subst = this.substSwap && now < this.substSwap.until ? (this.substSwap.cards || []).join('+') : '';
-    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}|${this.abilityMode}|${this.activeAbility}|${morph ? morph.newCard : ''}|${forced || ''}`;
+    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${origins ? origins.join('') : ''}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}|${this.abilityMode}|${this.activeAbility}|${morph ? morph.newCard : ''}|${forced || ''}`;
     if (key === this.handKey) return;
     const isNewHand = !this.handKey.startsWith(`${h1 ? h1.no : 0}|`) && cards.length === 3;
     this.handKey = key;
@@ -240,10 +244,11 @@ export class GameUI {
       const swapped = swap && id === swap.newCard && i === swap.index;
       const substIn = !!(this.substSwap && now < this.substSwap.until && (this.substSwap.cards || []).includes(id));
       const morphed = !!(morph && id === morph.newCard && i === morph.index);
-      if (deck === 'madeira') style['--glow'] = id ? SUIT_GLOW[id[1]].css : SUIT_GLOW.p.css;
-      const el = h('button.hand-card.deck-' + deck + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand && !shuffling ? '.deal-in' : '') + (swapped ? '.manga-in' : '') + (substIn ? '.subst-in' : '') + (morphed ? (morph.kind === 'falsificacao' ? '.forge-morph' : '.shadow-morph') : '') + (forced && id === forced ? '.forced' : ''),
+      const cdeck = deckAt(i);
+      if (cdeck === 'madeira') style['--glow'] = id ? SUIT_GLOW[id[1]].css : SUIT_GLOW.p.css;
+      const el = h('button.hand-card.deck-' + cdeck + (cdeck !== deck ? '.foreign' : '') + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand && !shuffling ? '.deal-in' : '') + (swapped ? '.manga-in' : '') + (substIn ? '.subst-in' : '') + (morphed ? (morph.kind === 'falsificacao' ? '.forge-morph' : '.shadow-morph') : '') + (forced && id === forced ? '.forced' : ''),
         { 'aria-label': label, title: label, disabled: !playable, onclick: () => this.onCardClick(i, id) },
-        h('img', { src: cardDataURL(id, { size: 'lg', manilha, deck }), alt: label, draggable: false }),
+        h('img', { src: cardDataURL(id, { size: 'lg', manilha, deck: cdeck }), alt: label, draggable: false }),
         manilha ? h('span.manilha-tag', id[1] === 'p' ? 'ZAP' : 'MANILHA') : null,
         blind ? h('span.blind-tag', '?') : null);
       for (const [k, v] of Object.entries(style)) el.style.setProperty(k.startsWith('--') ? k : k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), v);
@@ -325,7 +330,11 @@ export class GameUI {
     } else if (legal.eleven) {
       this.decisionEl.classList.add('show');
       const partner = h1.partnerCards && h1.partnerCards.length
-        ? h('div.partner-cards', h('div.pc-lbl', 'Cartas do seu parceiro:'), h('div.pc-row', h1.partnerCards.map((id) => h(isSmoothDeck(deckForSeat(view.seats[(view.you.viewSeat + 2) % 4])) ? 'img.smooth' : 'img', { src: cardDataURL(id, { size: 'lg', manilha: id[0] === h1.manilhaRank, deck: deckForSeat(view.seats[(view.you.viewSeat + 2) % 4]) }), alt: cardName(id, h1.manilhaRank), title: cardName(id, h1.manilhaRank) }))))
+        ? h('div.partner-cards', h('div.pc-lbl', 'Cartas do seu parceiro:'), h('div.pc-row', h1.partnerCards.map((id, i) => {
+          const o = h1.partnerOrigins && Number.isInteger(h1.partnerOrigins[i]) ? h1.partnerOrigins[i] : (view.you.viewSeat + 2) % 4;
+          const pd = deckForSeat(view.seats[o]);
+          return h(isSmoothDeck(pd) ? 'img.smooth' : 'img', { src: cardDataURL(id, { size: 'lg', manilha: id[0] === h1.manilhaRank, deck: pd }), alt: cardName(id, h1.manilhaRank), title: cardName(id, h1.manilhaRank) });
+        })))
         : null;
       this.decisionEl.append(h('div.panel.decision-box.eleven',
         h('div.dec-title', 'MÃO DE ONZE'),
@@ -481,13 +490,19 @@ export class GameUI {
   /** Ícones das habilidades de um assento, com a recarga. */
   abilityChips(s) {
     const list = s.abilities || [];
-    if (!list.length) return null;
-    return h('span.plate-abs', list.map((a) => {
+    const passive = s.passive ? abilityInfo(this.app, s.passive) : null;
+    if (!list.length && !passive) return null;
+    return h('span.plate-abs', passive ? h('span.plate-ab.passive', { title: `${passive.name} (passiva): ${passive.short.replace(/^Passiva: /, '')}` },
+      h('img', { src: abilityIconURL(s.passive, { size: 16 }), alt: '' })) : null, list.map((a) => {
       const info = abilityInfo(this.app, a.id) || { name: a.id };
-      const cd = a.readyIn > 0;
-      return h('span.plate-ab' + (cd ? '.cd' : '.ready'), { title: `${info.name}${cd ? ` — recarrega em ${a.readyIn} mão(s)` : ' — pronta'}` },
-        h('img', { src: abilityIconURL(a.id, { gray: cd, size: 16 }), alt: '' }),
-        cd ? h('b', String(a.readyIn)) : null);
+      const limited = a.usesLeft !== null && a.usesLeft !== undefined;
+      const off = a.sealed || (limited ? a.usesLeft <= 0 : a.readyIn > 0);
+      const title = a.sealed ? `${info.name} — sem efeito: a Honestidade da Leni está na mesa` : limited
+        ? `${info.name} — ${a.usesLeft > 0 ? `${a.usesLeft} uso(s) restante(s) nesta partida` : 'usos esgotados nesta partida'}`
+        : `${info.name}${off ? ` — recarrega em ${a.readyIn} mão(s)` : ' — pronta'}`;
+      return h('span.plate-ab' + (off ? '.cd' : '.ready') + (limited ? '.limited' : '') + (a.sealed ? '.sealed' : ''), { title },
+        h('img', { src: abilityIconURL(a.id, { gray: off, size: 16 }), alt: '' }),
+        a.sealed ? null : limited ? h('b.uses', `×${a.usesLeft}`) : off ? h('b', String(a.readyIn)) : null);
     }));
   }
 
@@ -541,18 +556,24 @@ export class GameUI {
         const info = abilityInfo(this.app, ab.id) || { name: ab.name, short: '', cooldown: ab.cooldown };
         const cd = ab.readyIn > 0;
         const on = !!this.abilityMode;
-        const total = info.cooldown || ab.cooldown || 3;
-        return h('button.btn.ability.ab-' + ab.id + (ab.usable ? '.ready' : '') + (cd ? '.cooling' : '') + (on ? '.on' : ''), {
+        const limited = !!ab.uses;
+        const total = limited ? ab.uses : info.cooldown || ab.cooldown || 3;
+        // recarga: os tracinhos enchem até ficar pronta; usos: um tracinho aceso por uso que resta
+        const lit = limited ? ab.usesLeft : total - ab.readyIn;
+        return h('button.btn.ability.ab-' + ab.id + (ab.usable ? '.ready' : '') + (cd ? '.cooling' : '') + (on ? '.on' : '') + (ab.sealed ? '.sealed' : ''), {
           title: on ? 'Cancelar' : ab.usable ? `${info.name}: ${info.short}` : `${info.name} — ${ab.reason || 'indisponível'}`,
           'aria-label': on ? `Cancelar ${info.name}` : `Usar ${info.name}`,
           disabled: !ab.usable && !on,
           onclick: () => this.onAbilityClick(ab.id),
         },
         h('img.ab-icon', { src: abilityIconURL(ab.id, { gray: !ab.usable && !on, size: 32 }), alt: '' }),
+        ab.sealed ? h('img.ab-seal', { src: abilityIconURL('honestidade', { size: 16 }), alt: '', title: 'Honestidade: com a Leni na mesa, nenhuma habilidade funciona' }) : null,
         h('span.ab-text',
           h('span.ab-name', on ? 'Cancelar' : info.name),
-          h('span.ab-pips', { 'aria-hidden': 'true' }, Array.from({ length: total }, (_, i) => h('i' + (i < total - ab.readyIn ? '.on' : ''))))),
-        cd ? h('span.ab-cd', { title: `Recarrega em ${ab.readyIn} mão(s)` }, String(ab.readyIn)) : null);
+          h('span.ab-pips' + (limited ? '.uses' : ''), { 'aria-hidden': 'true', title: limited ? `${ab.usesLeft} de ${ab.uses} usos nesta partida` : null },
+            Array.from({ length: total }, (_, i) => h('i' + (i < lit ? '.on' : ''))))),
+        limited ? h('span.ab-cd.uses', { title: `${ab.usesLeft} de ${ab.uses} usos nesta partida` }, `×${ab.usesLeft}`)
+          : cd ? h('span.ab-cd', { title: `Recarrega em ${ab.readyIn} mão(s)` }, String(ab.readyIn)) : null);
       });
   }
 
@@ -702,7 +723,8 @@ export class GameUI {
   soak(card, sp) {
     toast(`${sp.by} derramou cerveja no seu ${cardName(card, sp.mr)}! Você ficou com uma carta a menos.`, 'warn', 5000);
     const vs = this.view && this.view.you.viewSeat;
-    const deck = vs !== null && vs !== undefined ? deckForSeat(this.view.seats[vs]) : 'normal';
+    const o = this.lastOrigins && Number.isInteger(this.lastOrigins[card]) ? this.lastOrigins[card] : vs;
+    const deck = o !== null && o !== undefined ? deckForSeat(this.view.seats[o]) : 'normal';
     const ghost = h('img.soaked-ghost', { src: cardDataURL(card, { size: 'lg', deck }), alt: '' });
     this.root.append(ghost);
     setTimeout(() => ghost.remove(), 2200);
@@ -782,11 +804,11 @@ export class GameUI {
 
   visionCards(view, v) {
     const s = view.seats[v.seat];
-    const deck = deckForSeat(s);
     const mr = view.game.hand.manilhaRank;
+    const deckOf = (i) => deckForSeat(view.seats[v.origins && Number.isInteger(v.origins[i]) ? v.origins[i] : v.seat]);
     return h('div.plate-vision', { title: `${v.kind === 'telepatia' ? 'Telepatia' : 'Clarividência'}: cartas de ${s ? s.name : '?'}` },
       v.cards.length
-        ? v.cards.map((id) => h(isSmoothDeck(deck) ? 'img.smooth' : 'img', { src: cardDataURL(id, { size: 'lg', manilha: id[0] === mr, deck }), alt: cardName(id, mr), title: cardName(id, mr) }))
+        ? v.cards.map((id, i) => h(isSmoothDeck(deckOf(i)) ? 'img.smooth' : 'img', { src: cardDataURL(id, { size: 'lg', manilha: id[0] === mr, deck: deckOf(i) }), alt: cardName(id, mr), title: cardName(id, mr) }))
         : h('span.vp-empty', 'sem cartas'));
   }
 
@@ -963,7 +985,7 @@ export class GameUI {
 }
 
 export function difficultyLabel(d) {
-  return { easy: 'Fácil', normal: 'Normal', hard: 'Difícil' }[d] || d || '';
+  return { easy: 'Fácil', normal: 'Normal', hard: 'Difícil', pro: 'Profissional' }[d] || d || '';
 }
 
 export { SUIT_GLYPH, nextRank, CHARACTERS };

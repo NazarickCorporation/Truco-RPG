@@ -102,6 +102,7 @@ class Table {
   }
 
   changed() {
+    this.syncPassives();
     this.version += 1;
     if (this.hooks.onChange) this.hooks.onChange(this);
   }
@@ -383,6 +384,7 @@ class Table {
     if (this.status === 'paused' && this.match) return this.resume();
     this.clearTimers();
     this.match = E.createMatch({ mode: this.mode, rulesId: this.rulesId, firstDealer: crypto.randomInt(this.n) });
+    this.syncPassives();
     this.status = 'playing';
     this.pauseReason = null;
     this.handAskers = [];
@@ -469,6 +471,7 @@ class Table {
         break;
       case 'respond':
         r = E.respondBet(m, seat, action.answer);
+        if (r && r.ok) AI.observeResponse(this.botMemory, seat, action.answer); // público: todos viram a resposta
         break;
       case 'eleven':
         r = E.decideEleven(m, seat, action.choice);
@@ -495,6 +498,26 @@ class Table {
     if (s.kind === 'human') return AB.abilitiesForAvatar(s.avatar);
     if (s.kind === 'bot') return AB.abilitiesForBot(s.botId);
     return [];
+  }
+
+  /** Passiva do personagem (a Honestidade da Leni) ou null. */
+  passiveOf(i) {
+    const s = this.seats[i];
+    if (!s) return null;
+    if (s.kind === 'bot') return AB.passiveForBot(s.botId);
+    if (s.kind === 'human') return AB.passiveForAvatar(s.avatar);
+    return null;
+  }
+
+  /** Informa à partida quem está protegido pela Honestidade (os assentos podem mudar no meio da partida). */
+  syncPassives() {
+    if (!this.match) return;
+    const map = {};
+    this.seats.forEach((s, i) => {
+      const p = this.passiveOf(i);
+      if (p && p.id === 'honestidade') map[i] = { passive: p.id, name: this.displayName(i) };
+    });
+    AB.applyImmunity(this.match, map);
   }
 
   /** A habilidade pedida (params.ability) ou a primeira do personagem. */
@@ -532,6 +555,8 @@ class Table {
     const note = ev.swapped === false ? ' (nada melhor para trocar)' : ev.ability === 'cerveja' && ev.left === 0 ? ' (ficou sem cartas)' : '';
     this.addLog(`${who} usou ${a.name}${target}${note}.`);
     this.afterEvents(r.events, seat, { type: 'ability' });
+    // dá tempo de a animação terminar antes da próxima ação dos bots (inclusive outra habilidade)
+    this.abilityHoldUntil = Date.now() + Math.min(1900, this.cfg.botDelayMs * 1.7);
     this.emit(r.events);
     this.changed();
     this.schedule();
@@ -570,8 +595,25 @@ class Table {
   // ------------------------------------------------------- bots e cronômetro
   aiConfigFor(i) {
     const s = this.seats[i];
-    if (s.kind === 'bot') return { botId: s.botId, difficulty: s.difficulty, memory: this.botMemory };
-    return { botId: 'oren', difficulty: s.autopilotDifficulty || 'normal', memory: this.botMemory };
+    const threats = this.threatsAgainst(i);
+    if (s.kind === 'bot') return { botId: s.botId, difficulty: s.difficulty, memory: this.botMemory, threats };
+    return { botId: 'oren', difficulty: s.autopilotDifficulty || 'normal', memory: this.botMemory, threats };
+  }
+
+  /**
+   * Habilidades que os adversários ainda podem usar nesta mão (informação
+   * pública: plaquinhas e anúncios da mesa). A IA usa isso para não apostar
+   * tudo numa mão que ainda pode mudar, como a do Makoto com o Moldar Sombras pronto.
+   */
+  threatsAgainst(i) {
+    const m = this.match;
+    if (!m || !m.hand) return [];
+    const out = [];
+    for (let o = 0; o < this.n; o++) {
+      if (this.teamOf(o) === this.teamOf(i)) continue;
+      for (const a of this.abilitiesOf(o)) if (AB.couldUseThisHand(m, o, a.id)) out.push({ seat: o, ability: a.id });
+    }
+    return out;
   }
 
   aiAct(i, reason) {
@@ -615,9 +657,10 @@ class Table {
       const s = this.seats[i];
       const persona = s.kind === 'bot' ? BOTS[s.botId] : BOTS.oren;
       const base = this.cfg.botDelayMs;
-      const delay = act.kind === 'play'
+      const hold = Math.max(0, (this.abilityHoldUntil || 0) - Date.now());
+      const delay = hold + (act.kind === 'play'
         ? base * (0.7 + Math.random() * 0.8) * (persona.id === 'oren' || persona.id === 'leni' ? 1.2 : 1)
-        : base * (1 + Math.random());
+        : base * (1 + Math.random()));
       this.timers.ai = setTimeout(() => {
         this.timers.ai = null;
         if (this.version !== version || this.status !== 'playing') return;
@@ -766,6 +809,8 @@ class Table {
         difficulty: s.difficulty, online: true,
       });
       base.abilities = this.abilityChips(i);
+      const passive = this.passiveOf(i);
+      if (passive) base.passive = passive.id;
       if (forMaster) base.controllerId = s.controllerId;
     }
     return base;
@@ -832,13 +877,18 @@ class Table {
 
   /** Habilidades públicas do assento para as plaquinhas: id e recarga. */
   abilityChips(i) {
-    return this.abilitiesOf(i).map((a) => ({ id: a.id, readyIn: this.match ? AB.readyIn(this.match, i, a.id) : 0 }));
+    return this.abilitiesOf(i).map((a) => ({
+      id: a.id,
+      readyIn: this.match ? AB.readyIn(this.match, i, a.id) : 0,
+      usesLeft: a.uses ? (this.match ? AB.usesLeft(this.match, i, a.id) : a.uses) : null,
+      sealed: !!(this.match && AB.honestyAtTable(this.match)),
+    }));
   }
 
   abilityStatusesFor(seat) {
     if (!(seat >= 0)) return [];
     return this.abilitiesOf(seat).map((a) => {
-      if (!this.match) return { id: a.id, name: a.name, cooldown: a.cooldown, readyIn: 0, usable: false, reason: 'Aguardando a partida.', targets: [] };
+      if (!this.match) return { id: a.id, name: a.name, cooldown: a.cooldown, readyIn: 0, uses: a.uses || null, usesLeft: a.uses || null, usable: false, reason: 'Aguardando a partida.', targets: [] };
       const st = AB.status(this.match, seat, a.id);
       if (this.status !== 'playing') { st.usable = false; st.reason = 'A partida não está em andamento.'; }
       else if (!this.humanControlled(seat)) { st.usable = false; st.reason = 'Piloto automático ligado.'; }
@@ -895,6 +945,7 @@ class Table {
       t.resumeWhenReady = true;
     }
     t.spectators.clear();
+    t.syncPassives();
     return t;
   }
 
