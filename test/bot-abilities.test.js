@@ -40,25 +40,37 @@ test('recargas independentes; na mesma vez, várias habilidades diferentes; as d
   assert.equal(again0.ok, false);
   // as de usos por partida: quantas vezes quiser, na mesma vaza, até acabarem
   const m2 = forcedHand({ cards: [['4c', 'Kc', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 0 });
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < 10; k++) {
     const st = AB.status(m2, 0, 'pancada');
+    assert.equal(st.usesLeft, 10 - k);
     assert.equal(st.usable, true, `Pancada ${k + 1}: ${st.reason}`);
     assert.equal(st.usedNow, k > 0);
     assert.ok(AB.useAbility(m2, 0, 'pancada', {}, rng).ok);
   }
   const over = AB.useAbility(m2, 0, 'pancada', {}, rng);
   assert.equal(over.ok, false);
-  assert.match(over.error, /os 4 usos desta partida já foram gastos/);
-  // Carta na Manga três vezes seguidas na mesma vaza
+  assert.match(over.error, /os 10 usos desta partida já foram gastos/);
+  // Carta na Manga várias vezes seguidas na mesma vaza (até 6; a mão pode ficar tão boa
+  // que não sobra carta mais forte no monte, e aí o uso não é gasto)
   const m3 = forcedHand({ cards: [['4c', '5e', '6o'], ['3p', 'Qe', '7c']], vira: 'Ko', mao: 0 });
-  for (let k = 0; k < 3; k++) {
+  let done = 0;
+  for (let k = 0; k < 6; k++) {
     const pw = (c) => C.cardPower(c, m3.hand.manilhaRank);
     const weakest = m3.hand.cards[0].slice().sort((a, b) => pw(a) - pw(b))[0];
     const g = AB.useAbility(m3, 0, 'manga', { cardId: weakest }, rng);
-    assert.ok(g.ok, g.error);
+    if (!g.ok) { assert.match(g.error, /mais forte/); break; }
+    assert.ok(pw(g.data.newCard) > pw(weakest));
+    done++;
   }
-  assert.equal(AB.usesLeft(m3, 0, 'manga'), 0);
+  assert.ok(done >= 3, `usou ${done} vezes seguidas`);
+  assert.equal(AB.usesLeft(m3, 0, 'manga'), 6 - done);
   assert.equal(m3.hand.turn, 0, 'continua sendo a vez dele');
+  // esgotados os 6 usos, acabou até a próxima partida
+  const m4 = forcedHand({ cards: [['4c', '5e', '6o'], ['3p', 'Qe', '7c']], vira: 'Ko', mao: 0 });
+  m4.abilityUses = { 0: { manga: 6 } };
+  const end = AB.useAbility(m4, 0, 'manga', { cardId: '4c' }, rng);
+  assert.equal(end.ok, false);
+  assert.match(end.error, /os 6 usos desta partida já foram gastos/);
 });
 
 test('IA da Dália encadeia: Telepatia e, sabendo as cartas, Substituição só se compensar', () => {

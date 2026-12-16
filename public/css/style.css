@@ -1061,6 +1061,8 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   .btn.ability.on .ab-name { display: inline; }
   .btn.ability .ab-icon { width: 24px; height: 24px; }
   .ab-pips i { width: 7px; height: 5px; }
+  /* muitos usos (Pancada): duas fileiras, para o botão não crescer por cima da vira */
+  .ab-pips.many { flex-wrap: wrap; width: 47px; row-gap: 2px; }
   .plate-vision img { width: 38px; height: 54px; }
   .forge-card img { width: 29px; height: 41px; }
   .forge-grid { gap: 1px; }

@@ -664,7 +664,7 @@ export class GameUI {
         ab.sealed ? h('img.ab-seal', { src: abilityIconURL('honestidade', { size: 16 }), alt: '', title: 'Honestidade: com a Leni na mesa, nenhuma habilidade funciona' }) : null,
         h('span.ab-text',
           h('span.ab-name', on ? 'Cancelar' : info.name),
-          h('span.ab-pips' + (limited ? '.uses' : ''), { 'aria-hidden': 'true', title: limited ? `${ab.usesLeft} de ${ab.uses} usos nesta partida` : null },
+          h('span.ab-pips' + (limited ? '.uses' : '') + (total > 6 ? '.many' : ''), { 'aria-hidden': 'true', title: limited ? `${ab.usesLeft} de ${ab.uses} usos nesta partida` : null },
             Array.from({ length: total }, (_, i) => h('i' + (i < lit ? '.on' : ''))))),
         limited ? h('span.ab-cd.uses', { title: `${ab.usesLeft} de ${ab.uses} usos nesta partida` }, `×${ab.usesLeft}`)
           : cd ? h('span.ab-cd', { title: `Recarrega em ${ab.readyIn} mão(s)` }, String(ab.readyIn)) : null);

@@ -16,12 +16,12 @@ test('catálogo: uma habilidade por personagem, com recarga ou com usos por part
   assert.equal(AB.abilityForAvatar('cartomante').id, 'manga');
   assert.equal(AB.abilityForAvatar('brena'), null);
   for (const a of AB.list()) {
-    if (a.uses) assert.ok(a.cooldown === null && a.uses >= 3 && a.uses <= 4, a.id);
+    if (a.uses) assert.ok(a.cooldown === null && a.uses >= 2 && a.uses <= 10, a.id);
     else assert.ok(a.cooldown >= 3 && a.cooldown <= 6, a.id);
   }
   // as que dependem de sorte trocaram a recarga por usos
-  assert.equal(AB.ABILITIES.pancada.uses, 4);
-  assert.equal(AB.ABILITIES.manga.uses, 3);
+  assert.equal(AB.ABILITIES.pancada.uses, 10);
+  assert.equal(AB.ABILITIES.manga.uses, 6);
 });
 
 test('Clarividência: só quem usou vê as cartas do alvo, que seguem atualizadas', () => {
@@ -139,7 +139,7 @@ test('Pancada: embaralha todas as mãos mantendo quantidades e o conjunto de car
   // evento público não carrega cartas
   assert.ok(!/"[2-7QJKA][oecp]"/.test(JSON.stringify(r.events)));
   assert.equal(AB.readyIn(m, 1, 'pancada'), 0, 'sem recarga');
-  assert.equal(AB.usesLeft(m, 1, 'pancada'), 3, 'gastou 1 dos 4 usos');
+  assert.equal(AB.usesLeft(m, 1, 'pancada'), 9, 'gastou 1 dos 10 usos');
 });
 
 test('Carta na Manga: carta nova sempre mais forte, vinda do monte', () => {

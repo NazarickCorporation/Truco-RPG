@@ -64,7 +64,7 @@ test('a mesa só aponta ameaças que o adversário ainda pode usar nesta mão', 
   m.abilityReadyAt = { 1: { moldar: m.handNo + 2 } };
   assert.equal(AB.couldUseThisHand(m, 1, 'moldar'), false);
   // usos esgotados
-  m.abilityUses = { 1: { pancada: 4 } };
+  m.abilityUses = { 1: { pancada: 10 } };
   assert.equal(AB.couldUseThisHand(m, 1, 'pancada'), false);
   assert.equal(AB.couldUseThisHand(m, 1, 'manga'), true);
   // já usou nesta vaza e só tem a carta desta vaza
@@ -100,8 +100,8 @@ test('usos limitados: o bot esperto guarda a Carta na Manga no começo e usa qua
   const m = forcedHand({ cards: [['4c', '6e', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 0 });
   const st = () => AB.status(m, 0, 'manga');
   const tries = (diff) => { let n = 0; for (let i = 0; i < 20; i++) if (AI.decideAbility(E.getView(m, 0), { difficulty: diff }, [st()])) n++; return n; };
-  assert.equal(st().usesLeft, 3);
-  m.abilityUses = { 0: { manga: 2 } }; // resta 1 uso
+  assert.equal(st().usesLeft, 6);
+  m.abilityUses = { 0: { manga: 5 } }; // resta 1 uso
   assert.equal(st().usesLeft, 1);
   assert.equal(tries('pro'), 0, '0 a 0, mão valendo 1: guarda');
   assert.equal(tries('hard'), 0);

@@ -15,14 +15,14 @@ export const ABILITY_INFO = {
     long: 'Seirios reflete a luz no escudo e ofusca um adversário. Na próxima jogada dele (nesta mão ou na seguinte) ele não vê as próprias cartas, não pode cobrir e joga às cegas.',
   },
   pancada: {
-    id: 'pancada', avatar: 'lupina', bots: ['dara'], name: 'Pancada', cooldown: null, uses: 4, color: '#ff8a5a',
+    id: 'pancada', avatar: 'lupina', bots: ['dara'], name: 'Pancada', cooldown: null, uses: 10, color: '#ff8a5a',
     short: 'Bate na mesa e embaralha as cartas de todos.',
-    long: 'Luci soca a mesa: todas as cartas que ainda estão nas mãos voam, se misturam no ar e são redistribuídas — cada um fica com a mesma quantidade, mas com cartas sorteadas. Cada carta leva o verso de quem a recebeu na distribuição, então dá para ver de quem eram as cartas que foram parar em cada mão. Como depende da sorte, não tem recarga: são 4 usos por partida, quando e quantas vezes quiser (até na mesma vaza).',
+    long: 'Luci soca a mesa: todas as cartas que ainda estão nas mãos voam, se misturam no ar e são redistribuídas — cada um fica com a mesma quantidade, mas com cartas sorteadas. Cada carta leva o verso de quem a recebeu na distribuição, então dá para ver de quem eram as cartas que foram parar em cada mão. Como depende da sorte, não tem recarga: são 10 usos por partida, quando e quantas vezes quiser (até na mesma vaza).',
   },
   manga: {
-    id: 'manga', avatar: 'cartomante', bots: ['tovin'], name: 'Carta na Manga', cooldown: null, uses: 3, color: '#d79bff',
+    id: 'manga', avatar: 'cartomante', bots: ['tovin'], name: 'Carta na Manga', cooldown: null, uses: 6, color: '#d79bff',
     short: 'Troca uma carta sua por outra sempre mais forte.',
-    long: 'Kennay escolhe uma carta da mão e a troca por uma do monte. A força da nova é sorteada, mas ela é sempre mais forte que a trocada. Como depende da sorte, não tem recarga: são 3 usos por partida, quando e quantas vezes quiser (até na mesma vaza).',
+    long: 'Kennay escolhe uma carta da mão e a troca por uma do monte. A força da nova é sorteada, mas ela é sempre mais forte que a trocada. Como depende da sorte, não tem recarga: são 6 usos por partida, quando e quantas vezes quiser (até na mesma vaza).',
   },
   moldar: {
     id: 'moldar', avatar: 'andarilho', name: 'Moldar Sombras', cooldown: 6, color: '#a898ff',

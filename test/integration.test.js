@@ -360,10 +360,10 @@ test('habilidades pela rede: validadas no servidor e sem vazar cartas', async ()
       const ev = await s.waitFor((x) => x.t === 'events' && x.events.some((e) => e.type === 'ability'));
       assert.ok(!JSON.stringify(s.inbox).includes(`"${r.data.newCard}"`), 'adversário soube da carta nova');
       assert.equal(ev.events.find((e) => e.type === 'ability').ability, 'manga');
-      // usos por partida: pode repetir na mesma vaza até acabarem (3 usos)
+      // usos por partida: pode repetir na mesma vaza até acabarem (6 usos)
       const weakest = () => t.match.hand.cards[0].slice().sort((x, y) => C.cardPower(x, mr) - C.cardPower(y, mr))[0];
       let full = false; // a mão pode ficar tão boa que não sobra carta mais forte no monte
-      for (let n = 2; n <= 3 && !full; n++) {
+      for (let n = 2; n <= 6 && !full; n++) {
         r = await k.req({ t: 'ability', cardId: weakest() });
         if (!r.ok && /mais forte/.test(r.error)) full = true;
         else assert.ok(r.ok, `uso ${n}: ${r.error}`);
@@ -371,7 +371,7 @@ test('habilidades pela rede: validadas no servidor e sem vazar cartas', async ()
       if (!full) {
         r = await k.req({ t: 'ability', cardId: weakest() });
         assert.equal(r.ok, false, 'usos esgotados');
-        assert.match(r.error, /3 usos/);
+        assert.match(r.error, /6 usos/);
       }
     } else {
       // Seirios ofusca Kennay: Kennay não recebe as próprias cartas e não escolhe por id

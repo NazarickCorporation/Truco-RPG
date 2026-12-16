@@ -58,11 +58,11 @@ const ABILITIES = {
     short: 'Ofusca um adversário: na próxima jogada ele joga às cegas.',
   },
   pancada: {
-    id: 'pancada', name: 'Pancada', avatars: ['lupina'], bots: ['dara'], cooldown: null, uses: 4, target: null,
+    id: 'pancada', name: 'Pancada', avatars: ['lupina'], bots: ['dara'], cooldown: null, uses: 10, target: null,
     short: 'Bate na mesa e embaralha as cartas de todos os jogadores.',
   },
   manga: {
-    id: 'manga', name: 'Carta na Manga', avatars: ['cartomante'], bots: ['tovin'], cooldown: null, uses: 3, target: 'card',
+    id: 'manga', name: 'Carta na Manga', avatars: ['cartomante'], bots: ['tovin'], cooldown: null, uses: 6, target: 'card',
     short: 'Troca uma carta sua por outra sempre mais forte (força sorteada).',
   },
   moldar: {
