@@ -40,6 +40,10 @@ class Table {
     this.rulesId = getRules(opts.rulesId).id;
     this.autoStart = opts.autoStart !== false;
     this.locked = !!opts.locked;
+    // espectadores veem as cartas de todos? (o Mestre pode desligar por mesa; ele próprio sempre vê)
+    this.openCards = opts.openCards !== false;
+    // perspectiva escolhida por cada espectador: id do jogador → assento (ausente = mesa inteira)
+    this.pov = new Map();
     this.seats = opts.seats || Array.from({ length: this.n }, emptySeat);
     this.spectators = new Set(opts.spectators || []);
     this.banned = new Set(opts.banned || []);
@@ -179,8 +183,23 @@ class Table {
     return ok({ seat: idx });
   }
 
+  /**
+   * Espectador escolhe de onde assiste: um assento (perspectiva daquele jogador)
+   * ou null (mesa inteira). Quem está jogando não troca de perspectiva.
+   */
+  setPov(player, seat, isMaster = false) {
+    if (this.seatOf(player.id) >= 0) return fail('Você está jogando nesta mesa.');
+    if (isMaster && this.controlledSeatOf(player.id) >= 0) return fail('Devolva o bot à IA para trocar de perspectiva.');
+    if (seat === null || seat === undefined) { this.pov.delete(player.id); return ok({ pov: null }); }
+    if (!Number.isInteger(seat) || seat < 0 || seat >= this.n) return fail('Assento inválido.');
+    if (this.seats[seat].kind === 'empty') return fail('Não há ninguém nesse assento.');
+    this.pov.set(player.id, seat);
+    return ok({ pov: seat });
+  }
+
   leave(player) {
     this.spectators.delete(player.id);
+    this.pov.delete(player.id);
     const i = this.seatOf(player.id);
     if (i >= 0) {
       if (this.status === 'playing' || this.status === 'paused') {
@@ -220,6 +239,7 @@ class Table {
     if (Number.isInteger(o.turnTime)) this.turnTime = Math.max(0, Math.min(300, o.turnTime));
     if (o.locked !== undefined) this.locked = !!o.locked;
     if (o.autoStart !== undefined) this.autoStart = !!o.autoStart;
+    if (o.openCards !== undefined) this.openCards = !!o.openCards;
     if (o.rulesId) this.rulesId = getRules(o.rulesId).id; // vale a partir da próxima partida
     this.changed();
     this.schedule();
@@ -351,6 +371,7 @@ class Table {
       }
     }
     this.spectators.delete(playerId);
+    this.pov.delete(playerId);
     this.banned.add(playerId);
     this.muted.delete(playerId);
     this.addLog(`${name || 'Um espectador'} foi expulso pelo Mestre.`);
@@ -635,12 +656,21 @@ class Table {
     }
   }
 
+  /** Identifica a decisão pendente (mão, fase, vaza, jogadas e pedido). Muda a cada ação de jogo. */
+  decisionKey() {
+    const m = this.match;
+    const h = m && m.hand;
+    if (!h) return m ? `${m.handNo}:${m.phase}` : '';
+    return `${m.handNo}:${m.phase}:${h.tricks.length}:${h.tricks[h.tricks.length - 1].plays.length}:${h.pending ? h.pending.proposed : 0}`;
+  }
+
   schedule() {
     if (this.timers.ai) { clearTimeout(this.timers.ai); this.timers.ai = null; }
     if (this.timers.turn) { clearTimeout(this.timers.turn); this.timers.turn = null; }
     if (this.timers.next) { clearTimeout(this.timers.next); this.timers.next = null; }
     if (this.timers.idle) { clearTimeout(this.timers.idle); this.timers.idle = null; }
     this.deadline = null;
+    if (this.closed) return; // servidor encerrando
     if (this.status !== 'playing' || !this.match) return;
     const m = this.match;
     const version = this.version;
@@ -663,7 +693,10 @@ class Table {
         : base * (1 + Math.random()));
       this.timers.ai = setTimeout(() => {
         this.timers.ai = null;
-        if (this.version !== version || this.status !== 'playing') return;
+        if (this.status !== 'playing' || !this.match) return;
+        // Algo mudou na mesa sem mexer no jogo (alguém entrou para assistir, saiu, foi silenciado...):
+        // reavalia de quem é a vez em vez de abandonar a jogada, senão a mesa ficaria parada.
+        if (this.version !== version) { this.schedule(); return; }
         this.aiAct(i, 'ai');
       }, delay);
       return;
@@ -680,8 +713,7 @@ class Table {
         const s = this.seats[i];
         return s.kind === 'bot' ? true : this.isOnline(s.playerId);
       });
-      const h = m.hand;
-      const key = `${m.handNo}:${m.phase}:${h.tricks.length}:${h.tricks[h.tricks.length - 1].plays.length}:${h.pending ? h.pending.proposed : 0}`;
+      const key = this.decisionKey();
       let ms = (anyOnline ? this.turnTime : Math.min(this.turnTime, 20)) * 1000;
       const now = Date.now();
       // reconexões não reiniciam o relógio da mesma decisão
@@ -691,7 +723,10 @@ class Table {
       this.deadline = now + ms;
       this.timers.turn = setTimeout(() => {
         this.timers.turn = null;
-        if (this.version !== version || this.status !== 'playing') return;
+        if (this.status !== 'playing' || !this.match) return;
+        // vale enquanto a MESMA decisão estiver pendente; mudanças que não mexem no jogo
+        // (plateia entrando ou saindo) não cancelam o tempo esgotado
+        if (this.decisionKey() !== key) return;
         const who = act.kind === 'play' ? act.seats[0] : (aiSeats[0] ?? humanSeats[0]);
         this.aiAct(who, 'timeout');
       }, ms);
@@ -826,6 +861,7 @@ class Table {
       score: this.match ? this.match.score.slice() : [0, 0],
       canJoin: !this.locked && (this.status === 'waiting' || this.status === 'finished') && free > 0 && this.humans() < this.maxHumans,
       canWatch: !this.locked,
+      openCards: this.openCards,
       rulesName: getRules(this.rulesId).name,
     };
   }
@@ -834,10 +870,27 @@ class Table {
   viewFor(player, isMaster) {
     const mySeat = this.seatOf(player.id);
     const ctrl = isMaster ? this.controlledSeatOf(player.id) : -1;
-    const viewSeat = mySeat >= 0 ? mySeat : ctrl >= 0 ? ctrl : null;
-    const canAct = viewSeat !== null && this.canActFor(viewSeat, player, isMaster);
-    const game = this.match ? E.getView(this.match, viewSeat) : null;
+    const seated = mySeat >= 0 || ctrl >= 0;
+    // Espectador: escolhe a perspectiva (mesa inteira ou um jogador). As cartas só
+    // vão para ele se a mesa permitir (ou se for o Mestre). Quem está sentado nunca
+    // entra aqui: a decisão é do servidor, pelo assento, não por nada que o cliente diga.
+    let spectate = null;
+    let pov = null;
+    if (!seated) {
+      const want = this.pov.get(player.id);
+      if (Number.isInteger(want) && want >= 0 && want < this.n && this.seats[want].kind !== 'empty') pov = want;
+      spectate = { open: !!isMaster || this.openCards, pov };
+    }
+    const viewSeat = mySeat >= 0 ? mySeat : ctrl >= 0 ? ctrl : pov;
+    const canAct = seated && this.canActFor(viewSeat, player, isMaster);
+    const game = this.match ? E.getView(this.match, seated || spectate.open ? viewSeat : null) : null;
     if (game && !canAct) game.legal = null;
+    if (spectate && spectate.open && this.match && this.match.hand && this.match.phase !== 'matchOver') {
+      const h = this.match.hand;
+      spectate.hands = h.cards.map((cs) => cs.slice());
+      spectate.origins = h.cards.map((cs, s) => cs.map((c) => E.originOf(h, s, c)));
+      spectate.forged = (h.forged || []).filter((f) => h.cards[f.seat] && h.cards[f.seat].includes(f.card)).map((f) => ({ seat: f.seat, card: f.card, kind: f.kind }));
+    }
     const act = this.match && this.status === 'playing' ? E.pendingActors(this.match) : null;
     return {
       id: this.id,
@@ -862,11 +915,14 @@ class Table {
         viewSeat,
         canAct,
         role: mySeat >= 0 ? 'player' : ctrl >= 0 ? 'master-bot' : isMaster ? 'master' : 'spectator',
+        spectating: !seated,
         muted: this.muted.has(player.id),
         autopilot: mySeat >= 0 ? !!this.seats[mySeat].autopilot : false,
         abilities: canAct ? this.abilityStatusesFor(viewSeat) : [],
       },
       game,
+      spectate,
+      openCards: this.openCards,
       actors: act ? { kind: act.kind, seats: act.seats } : null,
       deadline: this.deadline,
       serverNow: Date.now(),
@@ -923,7 +979,7 @@ class Table {
     return {
       id: this.id, name: this.name, mode: this.mode, isPrivate: this.isPrivate, passwordHash: this.passwordHash,
       maxHumans: this.maxHumans, turnTime: this.turnTime, rulesId: this.rulesId, autoStart: this.autoStart,
-      locked: this.locked, seats: this.seats.map((s) => {
+      locked: this.locked, openCards: this.openCards, seats: this.seats.map((s) => {
         const c = { ...s };
         delete c._recent;
         return c;

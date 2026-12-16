@@ -37,6 +37,7 @@ export class GameUI {
     this.viraEl = h('div.vira-box');
     this.statusEl = h('div.status-banner');
     this.timerEl = h('div.timer-bar', h('div.timer-fill'));
+    this.watchersEl = h('div.watchers-chip');
     this.platesEl = h('div.plates');
     this.bubblesEl = h('div.bubbles');
     this.handEl = h('div.hand');
@@ -51,14 +52,14 @@ export class GameUI {
     add(this.root,
       h('div.hud-top',
         h('div.hud-left', this.scoreEl, this.viraEl),
-        h('div.hud-center', this.statusEl, this.timerEl),
+        h('div.hud-center', this.statusEl, this.timerEl, this.watchersEl),
         h('div.hud-right',
           this.chatBtn,
           h('button.icon-btn', { title: 'Regras', 'aria-label': 'Regras', onclick: () => openRules(app) }, '?'),
           h('button.icon-btn', { title: 'Configurações', 'aria-label': 'Configurações', onclick: () => openSettings(app) }, '⚙'),
           h('button.icon-btn.leave', { title: 'Sair da mesa', 'aria-label': 'Sair da mesa', onclick: () => this.leave() }, '⏏'))),
       this.platesEl, this.bubblesEl, this.glareEl, this.centerEl, this.decisionEl,
-      h('div.hand-area', this.actionsEl, this.handEl),
+      (this.handAreaEl = h('div.hand-area', this.actionsEl, this.handEl)),
       this.masterEl, this.chatEl);
     app.hudEl.append(this.root);
     this.raf = requestAnimationFrame(() => this.tick());
@@ -191,6 +192,68 @@ export class GameUI {
     const mine = view.you.canAct && view.game && view.game.legal && (view.game.legal.play || view.game.legal.respond || view.game.legal.eleven);
     this.statusEl.classList.toggle('mine', !!mine);
     this.statusEl.classList.toggle('alert', !!(view.game && view.game.hand && view.game.hand.pending));
+    // quem está jogando fica sabendo que há gente assistindo (e se ela vê as cartas)
+    const n = view.spectators || 0;
+    const showW = n > 0 && !view.you.spectating && (view.status === 'playing' || view.status === 'paused');
+    this.watchersEl.classList.toggle('show', showW);
+    this.watchersEl.textContent = showW ? `👁 ${n} assistindo${view.openCards ? ' (veem as cartas)' : ''}` : '';
+    this.watchersEl.title = showW && view.openCards ? 'Nesta mesa, quem assiste vê as cartas de todos. O Mestre pode desligar isso no painel.' : '';
+  }
+
+  // ---------------------------------------------------------------- espectador
+  /** Cartas abertas que o servidor mandou para o espectador (null se a mesa não permite). */
+  openHands(view) {
+    const sp = view.you.spectating ? view.spectate : null;
+    return sp && sp.open && sp.hands ? sp : null;
+  }
+
+  async setPov(seat) {
+    this.app.sfx('click');
+    const r = await this.app.net.request({ t: 'pov', seat });
+    if (!r.ok) { toast(r.error, 'error'); this.app.sfx('error'); }
+  }
+
+  /** Barra do espectador: mesa inteira ou a perspectiva de um dos jogadores. */
+  spectatorBar(view) {
+    const pov = view.you.viewSeat;
+    const whole = pov === null || pov === undefined;
+    const open = !!(view.spectate && view.spectate.open);
+    const seats = view.seats.filter((s) => s.kind !== 'empty');
+    return h('div.spec-bar', { role: 'group', 'aria-label': 'Perspectiva do espectador' },
+      h('span.spec-lbl', '👁 Assistindo'),
+      h('button.spec-btn.whole' + (whole ? '.on' : ''), { 'aria-pressed': whole ? 'true' : 'false', title: open ? 'Ver todos os jogadores e as cartas de cada um' : 'Ver todos os jogadores', onclick: () => this.setPov(null) },
+        h('span.spec-ico', { 'aria-hidden': 'true' }, '▦'), h('span.spec-name', 'Mesa inteira')),
+      seats.map((s) => h('button.spec-btn.team' + s.team + (pov === s.index ? '.on' : ''), {
+        'aria-pressed': pov === s.index ? 'true' : 'false', 'aria-label': `Perspectiva de ${s.name}`,
+        title: open ? `Ver o jogo pelos olhos de ${s.name}, com as cartas na mão` : `Ver o jogo do lugar de ${s.name}`,
+        onclick: () => this.setPov(s.index),
+      }, h('img', { src: portraitURL(s.kind === 'bot' ? s.botId : s.avatar), alt: '' }), h('span.spec-name', s.name))),
+      open ? null : h('span.spec-note', { title: 'O Mestre desligou as cartas abertas para espectadores nesta mesa.' }, 'cartas fechadas'));
+  }
+
+  /** Telas estreitas: as mãos de todos num painel sobre a barra (as plaquinhas não cabem com as cartas). */
+  spectatorHands(view, sp) {
+    const acting = (view.actors && view.status === 'playing' && view.actors.seats) || [];
+    return h('div.spec-hands', view.seats.filter((s) => s.kind !== 'empty').map((s) => h('div.sh-cell.team' + s.team + (acting.includes(s.index) ? '.acting' : ''),
+      h('div.sh-name', s.name), this.openCardsRow(view, s.index, sp))));
+  }
+
+  /** Cartas de um jogador na plaquinha dele (visão da mesa inteira). */
+  openCardsRow(view, seat, sp) {
+    const h1 = view.game.hand;
+    const mr = h1.manilhaRank;
+    const cards = sp.hands[seat] || [];
+    const deckOf = (i) => deckForSeat(view.seats[sp.origins && sp.origins[seat] && Number.isInteger(sp.origins[seat][i]) ? sp.origins[seat][i] : seat]);
+    const forged = (id) => (sp.forged || []).find((f) => f.seat === seat && f.card === id);
+    return h('div.plate-vision.plate-open',
+      cards.length
+        ? cards.map((id, i) => {
+          const f = forged(id);
+          const name = cardName(id, mr) + (f ? (f.kind === 'sombra' ? ' (moldada nas sombras)' : ' (falsificada)') : '');
+          return h('span.po-card' + (id[0] === mr ? '.manilha' : '') + (f ? '.forged-' + f.kind : ''), { title: name },
+            h(isSmoothDeck(deckOf(i)) ? 'img.smooth' : 'img', { src: cardDataURL(id, { size: 'lg', manilha: id[0] === mr, deck: deckOf(i) }), alt: name }));
+        })
+        : h('span.vp-empty', 'sem cartas'));
   }
 
   renderHand(view) {
@@ -204,11 +267,20 @@ export class GameUI {
     if (show && view.you.canAct) {
       if (h1.myCards) cards = h1.myCards;
       else { blind = true; cards = Array.from({ length: h1.counts[vs] }, () => null); }
-    } else if (show && h1.myCards) cards = h1.myCards; // Mestre assistindo bot que controla
+    } else if (show && h1.myCards) cards = h1.myCards; // Mestre assistindo bot que controla; espectador na perspectiva de um jogador
+    // espectador na perspectiva de quem está ofuscado ou na Mão de Ferro: o jogador não vê as cartas, mas quem assiste vê
+    const sp = this.openHands(view);
+    let specHidden = false;
+    if (show && view.you.spectating && !h1.myCards) {
+      if (sp && sp.hands[vs]) { cards = sp.hands[vs]; specHidden = true; }
+      else cards = Array.from({ length: h1.counts[vs] }, () => null); // mesa de cartas fechadas: só os versos
+    }
+    const specForged = (id) => (sp && sp.forged ? sp.forged.find((f) => f.seat === vs && f.card === id) : null);
     const playable = !!(view.you.canAct && legal.play);
     const deck = vs !== null && vs !== undefined ? deckForSeat(view.seats[vs]) : 'normal';
     // cada carta com o verso de quem a recebeu na distribuição (muda depois de Pancada e Substituições)
-    const origins = (h1 && h1.myOrigins && h1.myCards && h1.myOrigins.length === cards.length) ? h1.myOrigins : null;
+    const origins = (h1 && h1.myOrigins && h1.myCards && h1.myOrigins.length === cards.length) ? h1.myOrigins
+      : (specHidden && sp.origins && sp.origins[vs] && sp.origins[vs].length === cards.length ? sp.origins[vs] : null);
     const deckAt = (i) => (origins && Number.isInteger(origins[i]) ? deckForSeat(view.seats[origins[i]]) : deck);
     if (origins) this.lastOrigins = Object.fromEntries(cards.map((c, i) => [c, origins[i]]));
     const now = Date.now();
@@ -220,7 +292,8 @@ export class GameUI {
     const forced = h1 && h1.forcedCard;
     const morph = this.moldarSwap && now < this.moldarSwap.until ? this.moldarSwap : null;
     const subst = this.substSwap && now < this.substSwap.until ? (this.substSwap.cards || []).join('+') : '';
-    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${origins ? origins.join('') : ''}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}|${this.abilityMode}|${this.activeAbility}|${morph ? morph.newCard : ''}|${forced || ''}`;
+    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${origins ? origins.join('') : ''}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}|${this.abilityMode}|${this.activeAbility}|${morph ? morph.newCard : ''}|${forced || ''}|${view.you.spectating ? `S${specHidden ? 1 : 0}${sp && sp.forged ? sp.forged.map((f) => f.seat + f.card).join('') : ''}` : ''}`;
+    this.handAreaEl.classList.toggle('spectating', !!view.you.spectating);
     if (key === this.handKey) return;
     const isNewHand = !this.handKey.startsWith(`${h1 ? h1.no : 0}|`) && cards.length === 3;
     this.handKey = key;
@@ -234,7 +307,8 @@ export class GameUI {
     this.handEl.classList.toggle('shuffling', shuffling);
     this.handEl.classList.toggle('watched', watched && watchedBy.kind !== 'telepatia');
     this.handEl.classList.toggle('mind-read', watched && watchedBy.kind === 'telepatia');
-    this.handEl.classList.toggle('blinded', !!(h1 && h1.blind));
+    this.handEl.classList.toggle('blinded', !!(h1 && h1.blind) && !view.you.spectating);
+    this.handEl.classList.toggle('spec-hand', !!view.you.spectating);
     cards.forEach((id, i) => {
       const manilha = id && h1 && id[0] === h1.manilhaRank;
       const label = id ? cardName(id, h1.manilhaRank) : `Carta oculta ${i + 1}`;
@@ -250,10 +324,14 @@ export class GameUI {
         { 'aria-label': label, title: label, disabled: !playable, onclick: () => this.onCardClick(i, id) },
         h('img', { src: cardDataURL(id, { size: 'lg', manilha, deck: cdeck }), alt: label, draggable: false }),
         manilha ? h('span.manilha-tag', id[1] === 'p' ? 'ZAP' : 'MANILHA') : null,
+        id && specForged(id) ? h('span.forge-tag.' + specForged(id).kind, specForged(id).kind === 'sombra' ? 'SOMBRA' : 'FALSA') : null,
         blind ? h('span.blind-tag', '?') : null);
       for (const [k, v] of Object.entries(style)) el.style.setProperty(k.startsWith('--') ? k : k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), v);
       this.handEl.append(el);
     });
+    if (specHidden && cards.length) {
+      this.handEl.append(h('div.spec-hidden-note', h1.special === 'iron' ? 'Mão de Ferro: o jogador não vê estas cartas' : 'Ofuscado: o jogador não vê estas cartas'));
+    }
   }
 
   async onCardClick(i, id) {
@@ -282,6 +360,16 @@ export class GameUI {
     const g = view.game;
     const legal = (view.you.canAct && g && g.legal) || {};
     clear(this.actionsEl);
+    const overview = !!view.you.spectating && (view.you.viewSeat === null || view.you.viewSeat === undefined);
+    this.handAreaEl.classList.toggle('spec-overview', overview);
+    this.root.classList.toggle('spectating', !!view.you.spectating);
+    this.root.classList.toggle('spec-overview', overview && (view.status === 'playing' || view.status === 'paused'));
+    if (view.you.spectating && (view.status === 'playing' || view.status === 'paused')) {
+      const sp = this.openHands(view);
+      if (sp && overview && g && g.hand && g.phase !== 'matchOver') this.actionsEl.append(this.spectatorHands(view, sp));
+      this.actionsEl.append(this.spectatorBar(view));
+      return;
+    }
     for (const b of this.abilityButtons(view)) this.actionsEl.append(b);
     if (legal.bet && view.status === 'playing' && !this.abilityMode) {
       this.actionsEl.append(h('button.btn.truco.lvl' + legal.bet, {
@@ -389,10 +477,6 @@ export class GameUI {
       this.centerEl.classList.add('show', 'paused');
       this.centerEl.append(h('div.panel.paused-box', h('div.big-result', '⏸ Partida pausada'), h('div', view.pauseReason || '')));
     }
-    if (view.you.role === 'spectator' && view.status === 'playing') {
-      this.centerEl.append(h('div.spectator-tag', '👁 Você está assistindo'));
-      this.centerEl.classList.add('spectating');
-    }
   }
 
   renderPlates(view) {
@@ -400,6 +484,10 @@ export class GameUI {
     this.plates = {};
     const g = view.game;
     const h1 = g && g.hand;
+    // espectador vendo a mesa inteira: as cartas de cada um aparecem na plaquinha
+    const sp = this.openHands(view);
+    const overview = !!view.you.spectating && (view.you.viewSeat === null || view.you.viewSeat === undefined);
+    const showOpen = !!(sp && overview && h1 && view.status !== 'waiting' && g.phase !== 'matchOver');
     for (const s of view.seats) {
       if (s.index === view.you.viewSeat || s.kind === 'empty') continue;
       const tags = [];
@@ -424,6 +512,7 @@ export class GameUI {
         tags.length ? h('div.plate-tags', tags.join(' • ')) : null,
         status.length ? h('div.plate-status', status) : null,
         vision ? this.visionCards(view, vision) : null,
+        showOpen ? this.openCardsRow(view, s.index, sp) : null,
         h('div.plate-timer', h('i')));
       this.platesEl.append(el);
       this.plates[s.index] = el;
@@ -436,7 +525,12 @@ export class GameUI {
       if (h1 && view.status !== 'waiting' && h1.mao === s.index) tags.push('mão');
       if (view.you.autopilot) tags.push('IA jogando por você');
       if (h1 && h1.blind && view.status === 'playing') tags.push('ofuscado');
-      this.platesEl.append(h('div.plate.me.team' + s.team, h('div.plate-name', view.you.role === 'master-bot' ? `Mestre como ${s.name}` : 'Você'), tags.length ? h('div.plate-tags', tags.join(' • ')) : null));
+      if (view.you.spectating) {
+        if (s.kind === 'bot') tags.unshift(s.controller === 'master' ? 'Mestre' : `Bot ${difficultyLabel(s.difficulty)}`);
+        if (h1 && h1.persuaded && h1.persuaded.includes(s.index) && view.status === 'playing') tags.push('persuadido');
+      }
+      const label = view.you.spectating ? [this.abilityChips(s), `👁 ${s.name}`] : view.you.role === 'master-bot' ? `Mestre como ${s.name}` : 'Você';
+      this.platesEl.append(h('div.plate.me.team' + s.team + (view.you.spectating ? '.pov' : ''), h('div.plate-name', label), tags.length ? h('div.plate-tags', tags.join(' • ')) : null));
     }
   }
 
@@ -731,7 +825,7 @@ export class GameUI {
   }
 
   onAbilityEvent(view, ev) {
-    const vs = view.you.viewSeat;
+    const vs = view.you.spectating ? null : view.you.viewSeat; // para quem assiste, tudo é narrado em terceira pessoa
     const mine = vs !== null && vs !== undefined && ev.seat === vs;
     const who = view.seats[ev.seat] ? view.seats[ev.seat].name : '?';
     const target = ev.target !== undefined && ev.target !== null && view.seats[ev.target] ? view.seats[ev.target].name : '';

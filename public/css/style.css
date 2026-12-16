@@ -600,6 +600,67 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .rules-name { text-align: center; margin-top: 6px; }
 .spectator-tag { background: rgba(26,13,7,0.85); padding: 6px 12px 8px; box-shadow: 0 0 0 2px var(--ink); color: var(--parch); }
 
+/* ---------- espectador: escolher a perspectiva e ver as cartas ---------- */
+.spec-bar {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+  background: rgba(26, 13, 7, 0.88); padding: 6px 10px 8px; pointer-events: auto;
+  box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 2px #5c3a22;
+  max-width: calc(100vw - 16px);
+}
+.spec-lbl { color: var(--gold-l); text-shadow: 2px 2px 0 var(--ink); margin-right: 2px; white-space: nowrap; }
+.spec-note { color: var(--muted); white-space: nowrap; }
+.spec-btn {
+  font-family: inherit; font-size: 20px; color: var(--parch); cursor: pointer;
+  display: flex; align-items: center; gap: 6px;
+  background: rgba(0, 0, 0, 0.35); border: 0; padding: 3px 9px 5px 4px; min-height: 40px;
+  box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px #6b4226;
+}
+.spec-btn img { width: 32px; height: 32px; object-fit: cover; object-position: top; box-shadow: 0 0 0 2px var(--ink); image-rendering: pixelated; }
+.spec-btn .spec-ico { width: 32px; height: 32px; display: grid; place-items: center; font-size: 26px; color: var(--gold-l); }
+.spec-btn .spec-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spec-btn.team0 { box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px #6b4226, inset 0 -5px 0 var(--team0); }
+.spec-btn.team1 { box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px #6b4226, inset 0 -5px 0 var(--team1); }
+.spec-btn:hover, .spec-btn:focus-visible { color: var(--gold-l); outline: none; background: rgba(90, 58, 20, 0.6); }
+.spec-btn.on { background: var(--gold); color: #2a1206; box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px var(--gold-l), 0 0 12px rgba(255, 200, 90, 0.7); }
+.spec-btn.on .spec-ico { color: #2a1206; }
+.hand-area.spectating .hand:empty { height: 0; margin-bottom: 0; }
+.hand-area.spectating .actions { margin-bottom: 8px; }
+/* painel com as mãos de todos (só em telas estreitas; nas largas, as cartas vão nas plaquinhas) */
+.spec-hands { display: none; }
+.sh-cell { background: rgba(26, 13, 7, 0.88); padding: 2px 6px 5px; box-shadow: 0 0 0 2px var(--ink); min-width: 0; }
+.sh-cell.team0 { box-shadow: 0 0 0 2px var(--ink), inset 0 -3px 0 var(--team0); }
+.sh-cell.team1 { box-shadow: 0 0 0 2px var(--ink), inset 0 -3px 0 var(--team1); }
+.sh-cell.acting { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold), 0 0 12px rgba(255, 200, 90, 0.6); }
+.sh-name { color: var(--parch); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-cell.acting .sh-name::before { content: '▶ '; color: var(--gold-l); }
+.sh-cell .plate-vision { margin-top: 2px; min-height: 48px; align-items: center; }
+.hand.spec-hand .hand-card { filter: drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
+.spec-hidden-note {
+  position: absolute; left: 50%; bottom: calc(100% + 2px); transform: translateX(-50%);
+  background: rgba(26,13,7,0.88); color: #fff3a0; padding: 2px 10px 4px; white-space: nowrap;
+  box-shadow: 0 0 0 2px var(--ink); font-size: 20px;
+}
+.hand { position: relative; }
+.forge-tag {
+  position: absolute; left: 50%; bottom: 50px; transform: translateX(-50%);
+  font-size: 20px; padding: 1px 6px 3px; white-space: nowrap; box-shadow: 0 0 0 2px var(--ink);
+}
+.forge-tag.sombra { background: #2c1f5c; color: #d6ccff; }
+.forge-tag.falsa { background: #f0cf6a; color: #3a2406; }
+.plate.me.pov .plate-name { color: var(--gold-l); }
+/* cartas abertas na plaquinha (mesa inteira) */
+.plate-vision.plate-open { gap: 3px; }
+.plate-open .po-card { position: relative; display: block; line-height: 0; }
+.plate-vision.plate-open img { width: 50px; height: 70px; animation: none; filter: none; transform: none; box-shadow: 0 0 0 2px var(--ink); }
+.plate-vision.plate-open .po-card.manilha img { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold-l); }
+.plate-vision.plate-open .po-card.forged-sombra img { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #8a6cff; }
+.plate-vision.plate-open .po-card.forged-falsa img { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #f0cf6a; }
+.watchers-chip {
+  display: none; margin-top: 6px; font-size: 20px; color: var(--muted);
+  background: rgba(26, 13, 7, 0.75); padding: 1px 10px 3px; box-shadow: 0 0 0 2px var(--ink); pointer-events: auto;
+}
+.watchers-chip.show { display: block; }
+
 /* barra do Mestre */
 .master-bar {
   position: absolute; right: 14px; top: 46%;
@@ -908,6 +969,14 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 /* ------------------------------------------------------------------ responsivo */
 @media (min-width: 601px) and (min-height: 521px) {
   .actions { position: absolute; left: calc(50% + 230px); bottom: calc(40px + var(--safe-b)); margin: 0; flex-direction: column; align-items: flex-start; }
+  /* espectador: painel fixo no canto, no mesmo lugar em qualquer perspectiva */
+  .hand-area.spectating .actions { left: auto; right: 14px; bottom: calc(14px + var(--safe-b)); margin: 0; align-items: stretch; }
+  .spec-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 300px; padding: 8px 10px 10px; }
+  .spec-lbl, .spec-note, .spec-btn.whole { grid-column: 1 / -1; text-align: center; margin: 0; }
+  .spec-btn.whole { justify-content: center; }
+  .spec-btn .spec-name { max-width: none; }
+  /* Mestre assistindo: os controles dele ficam logo acima do painel de perspectiva */
+  #hud.spectating .master-bar { top: auto; bottom: calc(206px + var(--safe-b)); width: 300px; padding: 8px 10px; }
 }
 
 @media (max-width: 1100px) {
@@ -937,6 +1006,19 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 
 /* celular em pé */
 @media (max-width: 600px) {
+  /* espectador no celular: só os retratos (o escolhido mostra o nome) e as mãos num painel */
+  .spec-bar { gap: 4px; padding: 4px 5px 6px; flex-wrap: nowrap; }
+  .spec-lbl, .spec-note { display: none; }
+  .spec-btn { padding: 2px 3px 4px; min-height: 36px; gap: 4px; }
+  .spec-btn img, .spec-btn .spec-ico { width: 28px; height: 28px; }
+  .spec-btn .spec-name { display: none; }
+  .spec-btn.on .spec-name { display: block; max-width: 64px; padding-right: 3px; }
+  .plates .plate-open { display: none; }
+  .plate-vision.plate-open img { width: 34px; height: 48px; }
+  /* a vira sobe para não ficar atrás do painel das mãos */
+  #hud.spec-overview .vira-box { bottom: calc(290px + var(--safe-b)); }
+  .hand-area.spec-overview .actions { align-self: center; margin-right: 0; flex-direction: column; gap: 6px; }
+  .spec-hands { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: calc(100vw - 16px); pointer-events: auto; }
   .hud-top { padding: calc(8px + var(--safe-t)) 8px 0; gap: 6px; }
   .hud-left { flex-direction: column; gap: 10px; }
   .hud-center { position: absolute; left: 8px; right: 8px; top: calc(78px + var(--safe-t)); }

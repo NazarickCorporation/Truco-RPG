@@ -34,6 +34,8 @@ export class Camera {
     this.sideSeat = { x, z };
     this.tableHalfW = Math.max(portrait ? 0.34 : 0.4, Math.min(0.78, x - (portrait ? 0.16 : 0.2)));
     this.sideCardX = Math.min(0.4, this.tableHalfW - 0.13);
+    // Dupla do fundo (visão do espectador com quatro jogadores): lado a lado, do outro lado da mesa.
+    this.farPairX = portrait ? 0.27 : Math.max(0.36, Math.min(0.52, this.tableHalfW * 0.76));
   }
 
   /** Mundo → tela (pixels de baixa resolução). */

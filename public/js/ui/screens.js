@@ -154,7 +154,7 @@ export function renderLobbyList(app) {
         h('div.tc-info', `Vagas: ${t.free} • Humanos ${t.humans}/${t.maxHumans}`, t.status !== 'waiting' ? ` • Placar ${t.score[0]} × ${t.score[1]}` : '', t.spectators ? ` • 👁 ${t.spectators}` : ''),
         h('div.tc-btns',
           t.canJoin || app.isMaster ? button('Entrar', join, 'gold') : null,
-          t.canWatch || app.isMaster ? button('Assistir', watch) : null))));
+          t.canWatch || app.isMaster ? h('span', { title: t.openCards === false && !app.isMaster ? 'Assistir (nesta mesa, sem ver as cartas dos jogadores)' : 'Assistir vendo a mesa inteira e as cartas de todos, ou pela perspectiva de um jogador' }, button('Assistir', watch)) : null))));
   }
 }
 

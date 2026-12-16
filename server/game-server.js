@@ -191,6 +191,7 @@ class GameServer {
       case 'lobby': this.sendLobby(conn); return { ok: true };
       case 'join': return this.onJoin(conn, msg);
       case 'watch': return this.onWatch(conn, msg);
+      case 'pov': return this.onPov(conn, msg);
       case 'leave': return this.onLeave(conn);
       case 'sit': return this.withTable(p, (t) => t.sit(p, msg.seat));
       case 'play': return this.onGame(conn, msg, { type: 'play', cardId: typeof msg.cardId === 'string' ? msg.cardId : null, index: Number.isInteger(msg.index) ? msg.index : null, covered: !!msg.covered });
@@ -321,6 +322,17 @@ class GameServer {
     this.send(conn, { t: 'chatHistory', tableId: t.id, messages: t.chat.slice(-40) });
     this.tableChanged(t);
     return { ok: true, data: { tableId: t.id, spectator: true } };
+  }
+
+  /** Espectador troca de perspectiva: mesa inteira (seat null) ou um dos jogadores. */
+  onPov(conn, msg) {
+    const p = conn.player;
+    const t = p.tableId && this.tables.get(p.tableId);
+    if (!t) return { ok: false, error: 'Você não está em uma mesa.' };
+    const r = t.setPov(p, Number.isInteger(msg.seat) ? msg.seat : null, conn.isMaster);
+    if (!r.ok) return r;
+    for (const c of this.viewersOf(t)) if (c.player === p) this.send(c, { t: 'table', view: t.viewFor(p, c.isMaster) });
+    return { ok: true, data: { pov: r.pov } };
   }
 
   onLeave(conn) {
@@ -502,6 +514,7 @@ class GameServer {
     if (msg.rulesId !== undefined) o.rulesId = String(msg.rulesId);
     if (msg.autoStart !== undefined) o.autoStart = !!msg.autoStart;
     if (msg.locked !== undefined) o.locked = !!msg.locked;
+    if (msg.openCards !== undefined) o.openCards = !!msg.openCards;
     for (const k of Object.keys(o)) if (o[k] === undefined || Number.isNaN(o[k])) delete o[k];
     return o;
   }
@@ -607,7 +620,8 @@ class GameServer {
   }
 
   shutdown() {
-    for (const t of this.tables.values()) t.clearTimers();
+    // as mesas param de vez: conexões que fecharem depois disso não reagendam jogadas
+    for (const t of this.tables.values()) { t.closed = true; t.clearTimers(); }
     this.store.saveNow();
   }
 }

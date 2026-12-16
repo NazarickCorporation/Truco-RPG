@@ -162,7 +162,8 @@ export class AdminPanel {
         h('div.adm-title', t.isPrivate ? '🔒 ' : '', t.name),
         h('div.badges', h('span.badge.mode', t.mode), h('span.badge.st-' + t.status, STATUS[t.status]), t.locked ? h('span.badge.locked', 'Entrada bloqueada') : null,
           h('span.badge', `Placar ${t.score[0]}×${t.score[1]}`), t.handNo ? h('span.badge', `Mão ${t.handNo} • vale ${t.value}`) : null,
-          h('span.badge', `⏱ ${t.turnTime ? t.turnTime + 's' : 'livre'}`), h('span.badge', `👤 ${t.humans}/${t.maxHumans}`))),
+          h('span.badge', `⏱ ${t.turnTime ? t.turnTime + 's' : 'livre'}`), h('span.badge', `👤 ${t.humans}/${t.maxHumans}`),
+          h('span.badge', { title: t.openCards === false ? 'Quem assiste não vê as cartas (o Mestre sempre vê)' : 'Quem assiste vê as cartas de todos' }, t.openCards === false ? '👁 cartas fechadas' : '👁 cartas abertas'))),
       t.pauseReason && t.status === 'paused' ? h('div.small', t.pauseReason) : null,
       h('div.adm-btns',
         button('👁 Assistir', async () => { const r = await this.req('watch', t.id); if (r.ok) { this.close(); app.expectTable(t.id); } }, 'small'),
@@ -197,6 +198,7 @@ export class AdminPanel {
       rulesId: select(variants.map((v) => [v.id, v.name]), t ? t.rulesId : 'paulista'),
       autoStart: h('input', { type: 'checkbox', checked: t ? t.autoStart : true }),
       locked: h('input', { type: 'checkbox', checked: t ? t.locked : false }),
+      openCards: h('input', { type: 'checkbox', checked: t ? t.openCards !== false : true }),
     };
     const row = (label, el, hint) => h('label.form-row', h('span.form-label', label), el, hint ? h('span.form-hint', hint) : null);
     const body = h('div.form',
@@ -208,6 +210,7 @@ export class AdminPanel {
       row('Tempo por jogada', f.turnTime, 'ao esgotar, a IA joga pelo jogador'),
       row('Regras', f.rulesId, t ? 'mudanças valem a partir da próxima partida' : 'variantes não se misturam numa partida'),
       row('Início automático', f.autoStart, 'começa sozinha quando todos os lugares estiverem ocupados'),
+      row('Espectadores veem as cartas', f.openCards, 'quem assiste vê as cartas de todos; desligue em partidas a sério, pois um jogador poderia espiar por outra janela (o Mestre sempre vê)'),
       t ? row('Entrada bloqueada', f.locked) : null);
     return { f, body };
   }
@@ -240,7 +243,7 @@ export class AdminPanel {
       actions: [button('Cancelar', () => m.close()), button('Criar mesa', async () => {
         const r = await app.net.request({
           t: 'admin', op: 'createTable', name: f.name.value, mode: f.mode.value, isPrivate: f.isPrivate.checked, password: f.password.value,
-          maxHumans: +f.maxHumans.value, turnTime: +f.turnTime.value, rulesId: f.rulesId.value, autoStart: f.autoStart.checked,
+          maxHumans: +f.maxHumans.value, turnTime: +f.turnTime.value, rulesId: f.rulesId.value, autoStart: f.autoStart.checked, openCards: f.openCards.checked,
           bots: botSel.filter((x) => x.b.value).map((x) => ({ seat: x.seat, botId: x.b.value, difficulty: x.d.value })),
         });
         if (!r.ok) { err.textContent = r.error; app.sfx('error'); return; }
@@ -260,7 +263,7 @@ export class AdminPanel {
       title: `Configurar: ${t.name}`,
       body,
       actions: [button('Cancelar', () => m.close()), button('Salvar', async () => {
-        const payload = { name: f.name.value, isPrivate: f.isPrivate.checked, maxHumans: +f.maxHumans.value, turnTime: +f.turnTime.value, rulesId: f.rulesId.value, autoStart: f.autoStart.checked, locked: f.locked.checked };
+        const payload = { name: f.name.value, isPrivate: f.isPrivate.checked, maxHumans: +f.maxHumans.value, turnTime: +f.turnTime.value, rulesId: f.rulesId.value, autoStart: f.autoStart.checked, locked: f.locked.checked, openCards: f.openCards.checked };
         if (f.password.value) payload.password = f.password.value;
         if (payload.isPrivate && !t.isPrivate && !f.password.value) { err.textContent = 'Defina uma senha para a mesa privada.'; return; }
         const r = await this.req('updateTable', t.id, payload);

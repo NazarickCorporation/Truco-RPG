@@ -3,7 +3,7 @@
 import { Camera, WORLD } from './camera.js';
 import { renderRoom, RoomAnimator } from './room.js';
 import { renderTable, CANDLE } from './table.js';
-import { Actor, seatWorld } from './actors.js';
+import { Actor, seatWorld, isFar } from './actors.js';
 import { FX } from './fx.js';
 import { cardCanvas, deckForSeat } from '../cards-art.js';
 
@@ -97,6 +97,12 @@ export class Scene {
   // ---------------------------------------------------------------- elenco
   relOf(seat) {
     const n = this.n || 2;
+    if (this.overview) {
+      // espectador vendo a mesa inteira: ninguém é "eu"; todos aparecem em volta da mesa.
+      // Em dupla, a ordem de jogo corre da direita para a esquerda, e parceiros ficam alternados.
+      if (n === 2) return seat === 0 ? 'left' : 'right';
+      return ['right', 'farR', 'farL', 'left'][seat] || 'far';
+    }
     const r = (seat - (this.viewSeat ?? 0) + n) % n;
     if (r === 0) return 'me';
     if (n === 2) return 'far';
@@ -105,7 +111,7 @@ export class Scene {
 
   setTitleCast() {
     this.mode = 'title';
-    this.n = 4; this.viewSeat = 0;
+    this.n = 4; this.viewSeat = 0; this.overview = false;
     this.actors.clear();
     this.seatDecks = {};
     const pool = ['brena', 'tovin', 'oren', 'leni', 'dalia', 'dara'].sort(() => Math.random() - 0.5);
@@ -119,10 +125,14 @@ export class Scene {
   setTable(view) {
     this.mode = 'table';
     const n = view.n;
+    // espectador sem perspectiva escolhida: visão da mesa inteira, com todos os jogadores
+    const overview = !!view.you.spectating && (view.you.viewSeat === null || view.you.viewSeat === undefined);
     const viewSeat = view.you.viewSeat ?? 0;
-    const changedLayout = n !== this.n || viewSeat !== this.viewSeat;
-    this.n = n; this.viewSeat = viewSeat;
-    if (changedLayout) this.actors.clear();
+    const changedLayout = n !== this.n || viewSeat !== this.viewSeat || overview !== !!this.overview;
+    this.n = n; this.viewSeat = viewSeat; this.overview = overview;
+    if (changedLayout) { this.actors.clear(); this.flights = []; this.swirls = []; }
+    // cartas abertas para o espectador (só chegam do servidor quando a mesa permite)
+    const open = view.spectate && view.spectate.open && view.spectate.hands ? view.spectate : null;
     this.seatDecks = {};
     for (const s of view.seats) this.seatDecks[s.index] = deckForSeat(s);
     for (const s of view.seats) {
@@ -151,10 +161,17 @@ export class Scene {
       a.glowEyes = seer ? (seer.kind === 'telepatia' ? 'rgba(206,128,255,ALPHA)' : 'rgba(124,255,138,ALPHA)') : null;
       a.persuaded = view.status === 'playing' && !!(h && h.persuaded && h.persuaded.includes(seat));
       a.faces = vision && vision.seat === seat ? vision.cards : null;
+      a.facesStyle = null;
       // versos de cada carta: depois de uma Pancada ou Substituição, a mão mistura baralhos
       const skins = h && h.skins && h.skins[seat];
       a.cardDecks = skins ? skins.map((o) => this.deckOf(o)) : null;
       a.faceDecks = a.faces && vision.origins ? vision.origins.map((o) => this.deckOf(o)) : null;
+      // mesa inteira com cartas abertas: o leque de cada jogador aparece de frente
+      if (overview && open && open.hands[seat] && a.cards > 0) {
+        a.faces = open.hands[seat];
+        a.facesStyle = 'open';
+        a.faceDecks = open.origins && open.origins[seat] ? open.origins[seat].map((o) => this.deckOf(o)) : null;
+      }
     }
   }
 
@@ -168,10 +185,15 @@ export class Scene {
     const lat = (k - 1) * 0.125;
     const P = this.portrait;
     const px = this.cam.sideCardX;
-    const sz = P ? 0.98 - k * 0.15 : 1.08 - k * 0.11;
+    // na visão do espectador, as cartas das cabeceiras ficam um pouco mais perto da câmera,
+    // para sobrar espaço à frente da dupla do fundo
+    const sz = this.overview && this.n === 4 ? (P ? 0.9 - k * 0.13 : 0.98 - k * 0.11) : P ? 0.98 - k * 0.15 : 1.08 - k * 0.11;
     switch (rel) {
       case 'me': return { x: lat, z: P ? 0.66 : 0.84 };
       case 'far': return { x: lat, z: P ? 1.1 : 1.14 };
+      // dupla do fundo (espectador): cada um joga à sua frente, sem invadir o lado do outro
+      case 'farL': return { x: (P ? -0.12 : -0.2) + (k - 1) * (P ? 0.07 : 0.1), z: P ? 1.12 : 1.1 };
+      case 'farR': return { x: (P ? 0.12 : 0.2) + (k - 1) * (P ? 0.07 : 0.1), z: P ? 1.12 : 1.1 };
       case 'left': return { x: -px - k * 0.035, z: sz };
       case 'right': return { x: px + k * 0.035, z: sz };
       default: return { x: 0, z: 0.9 };
@@ -630,8 +652,10 @@ export class Scene {
     }
   }
 
+  /** Quem vê está jogando (ou é o Mestre no lugar de um bot)? Espectador não tem "nós" e "eles". */
   isPlayerView() {
-    return !!(this.view && this.view.you && this.view.you.viewSeat !== null && this.view.you.viewSeat !== undefined);
+    const you = this.view && this.view.you;
+    return !!(you && !you.spectating && you.viewSeat !== null && you.viewSeat !== undefined);
   }
 
   betImpact(value, at) {
@@ -693,8 +717,8 @@ export class Scene {
     ctx.drawImage(this.bgFrame, Math.round((-this.room.ox + sBg.x) * u + sh.x), Math.round((-this.room.oy + sBg.y) * u + sh.y), this.bgFrame.width * u, this.bgFrame.height * u);
 
     // 2) personagem do fundo, 3) tampo (trás), 4) laterais, 5) tampo (frente)
-    const far = [...this.actors.values()].filter((a) => a.rel === 'far');
-    const sides = [...this.actors.values()].filter((a) => a.rel !== 'far');
+    const far = [...this.actors.values()].filter((a) => isFar(a.rel));
+    const sides = [...this.actors.values()].filter((a) => !isFar(a.rel));
     for (const a of this.actors.values()) a.update(now);
     for (const a of far) this.drawActor(a, now);
     const sT = cam.shiftFor(1.1);
@@ -729,7 +753,7 @@ export class Scene {
     const res = a.draw(this.ctx, this.cam, this.u, now, this.off);
     if (res && res.impact) {
       const sw = seatWorld(this.cam, a.rel);
-      const p = this.screenOf(a.rel === 'far' ? 0 : Math.sign(sw.x) * (this.cam.tableHalfW - 0.08), WORLD.tableY, a.rel === 'far' ? WORLD.tableFar - 0.05 : sw.z - 0.1);
+      const p = this.screenOf(a.rel === 'far' ? 0 : isFar(a.rel) ? sw.x * 0.7 : Math.sign(sw.x) * (this.cam.tableHalfW - 0.08), WORLD.tableY, isFar(a.rel) ? WORLD.tableFar - 0.05 : sw.z - 0.1);
       if (a.pendingImpact && a.pendingImpact.kind === 'pancada') {
         const ev = a.pendingImpact.ev;
         a.pendingImpact = null;

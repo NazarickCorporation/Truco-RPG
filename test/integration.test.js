@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const AB = require('../server/truco/abilities');
+const E2 = require('../server/truco/engine');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
@@ -605,5 +606,191 @@ test('mesa só de bots com a Leni: ninguém usa habilidade na partida inteira', 
     assert.equal(t.match.phase, 'matchOver');
     assert.deepEqual(seen, [], 'nenhuma habilidade foi usada');
     m.close();
+  } finally { await srv.stop(); }
+});
+
+test('espectador: mesa inteira com as cartas de todos, perspectiva de cada jogador, e nada disso para quem está jogando', async () => {
+  const srv = await startServer();
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Arquibancada', mode: '2v2', autoStart: false, turnTime: 0,
+      bots: [{ botId: 'oren', seat: 2, difficulty: 'easy' }, { botId: 'dara', seat: 3, difficulty: 'easy' }] });
+    const a = await player(srv, 'Ana', 'elfo');
+    const b = await player(srv, 'Beto', 'guerreiro');
+    await a.req({ t: 'join', tableId, seat: 0 });
+    await b.req({ t: 'join', tableId, seat: 1 });
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const t = srv.game.tables.get(tableId);
+    t.clearTimers(); // congela os bots: a mão fica parada para comparar
+    const hands = () => t.match.hand.cards.map((c) => c.slice());
+
+    // quem joga não recebe nada de espectador, só as próprias cartas
+    const va = await a.waitView((v) => v.game && v.game.hand && v.game.hand.myCards);
+    assert.equal(va.spectate, null);
+    assert.equal(va.you.spectating, false);
+    assert.deepEqual(va.game.hand.myCards, hands()[0]);
+    for (const c of [...hands()[1], ...hands()[2], ...hands()[3]]) assert.ok(!JSON.stringify(va).includes(`"${c}"`), `Ana recebeu ${c}`);
+    // e não troca de perspectiva, nem "assistindo" a própria mesa
+    let r = await a.req({ t: 'pov', seat: 1 });
+    assert.equal(r.ok, false);
+    await a.req({ t: 'watch', tableId });
+    r = await a.req({ t: 'pov', seat: 1 });
+    assert.equal(r.ok, false);
+    assert.equal(a.view.spectate, null);
+    assert.deepEqual(a.view.game.hand.myCards, hands()[0]);
+
+    // espectador: mesa inteira, com as cartas (e os versos) de todos
+    const e = await player(srv, 'Eva', 'lupina');
+    assert.ok((await e.req({ t: 'watch', tableId })).ok);
+    let ve = await e.waitView((v) => v.spectate && v.spectate.hands);
+    assert.equal(ve.you.role, 'spectator');
+    assert.equal(ve.you.spectating, true);
+    assert.equal(ve.you.viewSeat, null);
+    assert.equal(ve.you.canAct, false);
+    assert.deepEqual(ve.spectate.hands, hands());
+    assert.deepEqual(ve.spectate.origins, [[0, 0, 0], [1, 1, 1], [2, 2, 2], [3, 3, 3]]);
+    assert.equal(ve.spectate.pov, null);
+    assert.equal(ve.game.hand.myCards, null);
+    assert.equal(ve.game.legal, null);
+    // quem joga fica sabendo que há gente assistindo com as cartas abertas
+    const vb = await b.waitView((v) => v.spectators === 1);
+    assert.equal(vb.openCards, true);
+    assert.equal(vb.spectate, null);
+
+    // perspectiva de um jogador: exatamente o que ele vê, com as cartas na mão
+    e.clear();
+    r = await e.req({ t: 'pov', seat: 1 });
+    assert.ok(r.ok, r.error);
+    ve = await e.waitView((v) => v.you.viewSeat === 1);
+    assert.deepEqual(ve.game.hand.myCards, hands()[1]);
+    assert.deepEqual(ve.game.hand.myOrigins, [1, 1, 1]);
+    assert.equal(ve.spectate.pov, 1);
+    assert.equal(ve.you.seat, null);
+    assert.equal(ve.you.canAct, false);
+    assert.equal(ve.game.legal, null);
+    assert.deepEqual(ve.you.abilities, []);
+    // a troca de perspectiva vai só para quem pediu
+    assert.equal(a.view.you.viewSeat, 0);
+    // olhando pela perspectiva, continua sem poder jogar nem usar habilidade
+    r = await e.req({ t: 'play', index: 0, seat: 1 });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /Espectadores não podem jogar/);
+    r = await e.req({ t: 'ability', ability: 'reflexao', target: 0 });
+    assert.equal(r.ok, false);
+    assert.deepEqual(hands()[1].length, 3);
+    // perspectivas inválidas
+    assert.equal((await e.req({ t: 'pov', seat: 7 })).ok, false);
+    // volta para a mesa inteira
+    r = await e.req({ t: 'pov', seat: null });
+    assert.ok(r.ok);
+    ve = await e.waitView((v) => v.you.viewSeat === null && v.spectate.pov === null);
+    assert.equal(ve.game.hand.myCards, null);
+
+    // o Mestre fecha as cartas da mesa: espectador comum deixa de recebê-las
+    e.clear();
+    assert.ok((await m.req({ t: 'admin', op: 'updateTable', tableId, openCards: false })).ok);
+    ve = await e.waitView((v) => v.spectate && v.spectate.open === false);
+    assert.equal(ve.spectate.hands, undefined);
+    assert.equal(ve.openCards, false);
+    await e.req({ t: 'pov', seat: 0 });
+    ve = await e.waitView((v) => v.you.viewSeat === 0);
+    assert.equal(ve.game.hand.myCards, null, 'perspectiva sem cartas');
+    assert.equal(ve.game.seat, null);
+    for (const c of hands().flat()) assert.ok(!JSON.stringify(ve).includes(`"${c}"`), `espectador recebeu ${c} com as cartas fechadas`);
+    // ... mas o Mestre continua vendo tudo
+    assert.ok((await m.req({ t: 'admin', op: 'watch', tableId })).ok);
+    let vm = await m.waitView((v) => v.id === tableId && v.spectate && v.spectate.hands);
+    assert.equal(vm.you.role, 'master');
+    assert.equal(vm.spectate.open, true);
+    assert.deepEqual(vm.spectate.hands, hands());
+    await m.req({ t: 'pov', seat: 3 });
+    vm = await m.waitView((v) => v.you.viewSeat === 3);
+    assert.deepEqual(vm.game.hand.myCards, hands()[3]);
+    // Mestre que assume um bot vira jogador: só as cartas daquele assento
+    m.clear();
+    assert.ok((await m.req({ t: 'admin', op: 'takeControl', tableId, seat: 2 })).ok);
+    vm = await m.waitView((v) => v.you.controlledSeat === 2);
+    assert.equal(vm.spectate, null);
+    assert.equal(vm.you.spectating, false);
+    assert.deepEqual(vm.game.hand.myCards, hands()[2]);
+    for (const c of [...hands()[0], ...hands()[1], ...hands()[3]]) assert.ok(!JSON.stringify(vm).includes(`"${c}"`));
+    assert.equal((await m.req({ t: 'pov', seat: 0 })).ok, false);
+
+    // ofuscado: o jogador não vê as próprias cartas, mas o espectador (cartas abertas) vê
+    assert.ok((await m.req({ t: 'admin', op: 'updateTable', tableId, openCards: true })).ok);
+    t.clearTimers();
+    t.match.blind = { 0: true };
+    t.changed();
+    await e.req({ t: 'pov', seat: 0 });
+    ve = await e.waitView((v) => v.you.viewSeat === 0 && v.game.hand.blind === true && v.spectate.hands);
+    assert.equal(ve.game.hand.myCards, null);
+    assert.deepEqual(ve.spectate.hands[0], hands()[0]);
+    const vblind = await a.waitView((v) => v.game.hand.blind === true);
+    assert.equal(vblind.game.hand.myCards, null);
+    assert.equal(vblind.spectate, null);
+
+    // as cartas falsificadas aparecem marcadas só para quem assiste
+    t.match.blind = {};
+    const fake = '4p';
+    const old = t.match.hand.cards[2][0];
+    t.match.hand.cards[2][0] = fake;
+    t.match.hand.forged = [{ seat: 2, card: fake, kind: 'falsa' }];
+    t.changed();
+    ve = await e.waitView((v) => v.spectate && v.spectate.forged && v.spectate.forged.length === 1);
+    assert.deepEqual(ve.spectate.forged, [{ seat: 2, card: fake, kind: 'falsa' }]);
+    assert.ok(!JSON.stringify(a.view).includes('"falsa"'));
+    void old;
+
+    // a opção fica salva com a mesa
+    assert.equal(t.toJSON().openCards, true);
+    assert.equal(srv.game.lobbyList().find((x) => x.id === tableId).openCards, true);
+    a.close(); b.close(); e.close(); m.close();
+  } finally { await srv.stop(); }
+});
+
+test('entrar para assistir (ou sair) no meio da vez de um bot não trava a mesa, e o relógio do humano continua valendo', async () => {
+  const srv = await startServer({ botDelayMs: 250, handPauseMs: 60 });
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Plateia', mode: '2v2', autoStart: false, turnTime: 0,
+      bots: [{ botId: 'oren', seat: 0 }, { botId: 'brena', seat: 1 }, { botId: 'tovin', seat: 2 }, { botId: 'dara', seat: 3 }] });
+    const t = srv.game.tables.get(tableId);
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const progress = () => `${t.match.handNo}:${t.match.hand ? t.match.hand.tricks.map((x) => x.plays.length).join(',') : ''}:${t.match.score.join('-')}:${(t.match.abilityLog || []).length}`;
+    const e = await player(srv, 'Eva', 'lupina');
+    for (let round = 0; round < 6; round++) {
+      // espera um bot estar "pensando" (jogada agendada) e mexe na plateia bem nessa hora
+      const t0 = Date.now();
+      while (!t.timers.ai && Date.now() - t0 < 3000) await sleep(5);
+      assert.ok(t.timers.ai, 'há uma jogada de bot agendada');
+      const before = progress();
+      const r = round % 2 === 0 ? await e.req({ t: 'watch', tableId }) : await e.req({ t: 'leave' });
+      assert.ok(r.ok, r.error);
+      const t1 = Date.now();
+      while (progress() === before && Date.now() - t1 < 3000) await sleep(20);
+      assert.notEqual(progress(), before, `a mesa travou depois de ${round % 2 === 0 ? 'alguém entrar para assistir' : 'o espectador sair'}`);
+    }
+    t.clearTimers();
+
+    // humano com relógio: a chegada de um espectador não cancela o tempo esgotado
+    const { data: { tableId: t2 } } = await m.req({ t: 'admin', op: 'createTable', name: 'Relógio', mode: '1v1', autoStart: false, turnTime: 5,
+      bots: [{ botId: 'leni', seat: 1, difficulty: 'easy' }] });
+    const tb = srv.game.tables.get(t2);
+    const a = await player(srv, 'Ana', 'elfo');
+    await a.req({ t: 'join', tableId: t2, seat: 0 });
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId: t2 })).ok);
+    const t0 = Date.now();
+    while (!(tb.match && tb.match.phase === 'playing' && E2.pendingActors(tb.match).seats.includes(0) && tb.timers.turn) && Date.now() - t0 < 8000) await sleep(20);
+    assert.ok(tb.timers.turn, 'relógio da Ana correndo');
+    const deadline = tb.deadline;
+    const plays = () => tb.match.hand.tricks.reduce((n, x) => n + x.plays.filter((p) => p.seat === 0).length, 0) + ':' + tb.match.handNo + ':' + tb.match.score.join('-');
+    const before = plays();
+    assert.ok((await e.req({ t: 'watch', tableId: t2 })).ok);
+    assert.equal(tb.deadline, deadline, 'o prazo não muda');
+    const t1 = Date.now();
+    while (plays() === before && Date.now() - t1 < 8000) await sleep(50);
+    assert.notEqual(plays(), before, 'o tempo esgotou e a taverna jogou pela Ana');
+    assert.ok(Date.now() - t0 < 7500, 'dentro do prazo original, sem ganhar tempo extra');
+    a.close(); e.close(); m.close();
   } finally { await srv.stop(); }
 });

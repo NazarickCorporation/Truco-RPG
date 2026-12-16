@@ -40,7 +40,7 @@ Para jogar com o celular na mesma rede Wi-Fi, use o IP do computador, por exempl
 
 1. Pare o servidor antigo: no terminal onde ele está rodando, aperte **Ctrl+C**. Se o servidor antigo continuar rodando, ele segue mostrando a versão antiga.
 2. Substitua a pasta pelos arquivos novos. Para manter mesas e senha, copie antes a pasta `data/`.
-3. Rode `npm start` de novo e abra o jogo. A versão aparece no rodapé da tela inicial (por exemplo, `versão 1.10.0`).
+3. Rode `npm start` de novo e abra o jogo. A versão aparece no rodapé da tela inicial (por exemplo, `versão 1.11.0`).
 4. Se o servidor estiver hospedado (Render etc.), envie os arquivos novos e faça um novo deploy.
 
 A partir da versão 1.5.0, o navegador sempre confere se há arquivos novos, e a página se recarrega sozinha quando percebe que o servidor foi atualizado. Se algum aparelho ainda mostrar a versão anterior à 1.5.0, faça uma vez um recarregamento forçado: **Ctrl+F5** no computador, ou feche a aba e abra de novo no celular.
@@ -53,7 +53,7 @@ A partir da versão 1.5.0, o navegador sempre confere se há arquivos novos, e a
 npm test        # requer Node 22+ (os testes de integração usam o WebSocket nativo do Node)
 ```
 
-São 102 testes. Eles cobrem:
+São 104 testes. Eles cobrem:
 
 | Área | Arquivo |
 |---|---|
@@ -65,7 +65,7 @@ São 102 testes. Eles cobrem:
 | Honestidade da Leni: com ela na mesa nenhuma habilidade funciona para ninguém (adversários, parceiro e habilidades que só mexem nas próprias cartas), com o motivo certo, efeitos em andamento apagados quando ela chega no meio da mão, habilidades de volta quando ela sai, e partidas inteiras sem nenhuma habilidade | `test/honestidade.test.js` |
 | Versos das cartas: cada carta tem o verso de quem a recebeu na distribuição e o leva junto na Pancada (inclusive em Pancadas seguidas), na Substituição e na Substituição Total, até a mesa; Moldar mantém o verso, Carta na Manga traz o do dono, Cerveja tira a carta com o verso; eventos só com versos (nunca cartas); partidas salvas antes disso continuam funcionando | `test/origens.test.js` |
 | IA e habilidades alheias: a Dália que lê a mente do Makoto deixa de confiar na vitória com o Moldar Sombras pronto e nunca aumenta nesse caso, quais ameaças a mesa aponta (recarga, usos, vaza, Mão de Ferro, Leni), Cerveja, Persuasão, Falsificação e Substituição baixando a confiança, bots que guardam Pancada e Carta na Manga para a hora certa, e a dificuldade Profissional jogando partidas inteiras | `test/ai-threats.test.js` |
-| Servidor real via WebSocket: só o Mestre cria mesas, bloqueio de ações administrativas, limite de tentativas de senha, entrada nos assentos (inclusive disputa simultânea), espectadores, senha de mesa, partidas 1v1 e 2v2, cartas ocultas na rede, ações duplicadas, reconexão, controle manual de bot pelo Mestre, chat/anti-spam/silenciar, recuperação após reinício, habilidades pela rede sem vazar cartas, Dália usando a Substituição sozinha e pelo Mestre (com várias habilidades na mão do Mestre), mesa só de bots com habilidades indo até o fim, Honestidade da Leni pela rede (inclusive o Mestre trocando um bot por ela no meio da mão), mesa só de bots com a Leni sem nenhuma habilidade, Misumi Makoto moldando uma carta sem vazar para o adversário | `test/integration.test.js` |
+| Servidor real via WebSocket: só o Mestre cria mesas, bloqueio de ações administrativas, limite de tentativas de senha, entrada nos assentos (inclusive disputa simultânea), espectadores, senha de mesa, partidas 1v1 e 2v2, cartas ocultas na rede, ações duplicadas, reconexão, controle manual de bot pelo Mestre, chat/anti-spam/silenciar, recuperação após reinício, habilidades pela rede sem vazar cartas, Dália usando a Substituição sozinha e pelo Mestre (com várias habilidades na mão do Mestre), mesa só de bots com habilidades indo até o fim, Honestidade da Leni pela rede (inclusive o Mestre trocando um bot por ela no meio da mão), mesa só de bots com a Leni sem nenhuma habilidade, Misumi Makoto moldando uma carta sem vazar para o adversário, modo espectador (mesa inteira com as cartas de todos, perspectiva de cada jogador, nada disso para quem está sentado, mesa de cartas fechadas, Mestre sempre vendo, Mestre que assume um bot vendo só aquele assento), plateia entrando e saindo no meio da vez de um bot sem travar a mesa nem cancelar o relógio do jogador | `test/integration.test.js` |
 
 ---
 
@@ -233,12 +233,24 @@ No servidor, a lógica fica em `server/truco/abilities.js`. O Mestre vê no pain
   - no TRUCO, inclinam-se e batem na mesa
 - SEIS, NOVE e DOZE têm efeitos cada vez mais fortes: clarões, raios, brasas e tremor.
 
+### Assistir a uma partida
+Quem clica em **Assistir** no lobby (ou entra numa partida em andamento) vira espectador e ganha um painel de perspectiva, no canto inferior direito (no celular, uma fileira de retratos acima das cartas):
+
+- **Mesa inteira** (padrão): o espectador não senta no lugar de ninguém e vê **todos os jogadores** em volta da mesa. Em 1v1, um em cada cabeceira; em 2v2, dois nas cabeceiras e dois ao fundo, com parceiros alternados e a ordem de jogo correndo da direita para a esquerda. As **cartas de cada um** aparecem na plaquinha sobre a cabeça dele e no leque que ele segura, já virado para a câmera. No celular, as mãos ficam num painel 2×2 na parte de baixo da tela, com a vez destacada.
+- **Perspectiva de um jogador:** um clique no nome dele e a cena passa para os olhos daquele jogador, com **as cartas dele na mão**, exatamente como ele vê: adversários com as cartas viradas, o que a Clarividência ou a Telepatia mostram a ele, a carta presa pela Persuasão. Dá para trocar de jogador ou voltar para a mesa inteira a qualquer momento, e a troca vale só para quem pediu.
+- Quem assiste vê um pouco mais que o jogador em dois casos: se ele estiver **ofuscado** ou na **Mão de Ferro** (não vê as próprias cartas), o espectador vê as cartas com um aviso; e as cartas **moldadas ou falsificadas** aparecem marcadas (`SOMBRA`, `FALSA`).
+- As cartas mantêm o verso de quem era a dona, também para o espectador.
+- O espectador não joga, não usa habilidades e não aparece para os outros como jogador. Tudo é narrado em terceira pessoa e o placar aparece como Equipe A e Equipe B.
+- **Quem está jogando é avisado:** um selo "👁 N assistindo (veem as cartas)" aparece sob o aviso de vez.
+- **Cartas abertas ou fechadas:** por padrão, quem assiste vê as cartas. Como um jogador poderia abrir outra janela e espiar a própria mesa como espectador, o Mestre pode desligar isso por mesa, em **Configurar → Espectadores veem as cartas**. Com a opção desligada, o espectador continua podendo ver a mesa inteira e trocar de perspectiva, mas só com os versos das cartas. O Mestre sempre vê as cartas quando assiste (e, quando **assume** um bot, vê só as daquele assento, como qualquer jogador).
+
 ### Painel do Mestre
 - Criar, nomear, configurar, bloquear e excluir mesas.
 - Definir modalidade 1v1/2v2, privacidade com senha, máximo de humanos, tempo por jogada e variante de regras.
 - Adicionar, remover e trocar bots e ajustar a dificuldade de cada um (Fácil, Normal, Difícil, Profissional). Repetir um bot é permitido (ex.: "Brena II"), o que possibilita mesas de 4 bots.
 - **Assumir** um bot: o Mestre passa a ver a mesa do assento dele e joga cartas, pede truco e responde. A IA não age enquanto isso. **Devolver à IA** retoma o automático, sincronizado no servidor.
-- Assistir qualquer mesa. Iniciar, pausar, retomar, reiniciar e encerrar partidas.
+- Assistir qualquer mesa, sempre com as cartas abertas, pela mesa inteira ou pela perspectiva de cada jogador. Iniciar, pausar, retomar, reiniciar e encerrar partidas.
+- Ligar ou desligar as **cartas abertas para espectadores** em cada mesa.
 - Mover jogadores entre assentos antes da partida e colocar um espectador num assento.
 - Expulsar, silenciar e apagar mensagens.
 - Substituir por bot um jogador ausente. O lugar continua dele e, quando ele volta, retoma o controle.
@@ -349,7 +361,8 @@ Para trocar as artes dos personagens, coloque as imagens novas como `1.png` a `1
 ## 9. Segurança
 
 - Toda jogada, pedido, resposta e permissão é validada no servidor. O navegador nunca decide cartas, pontos ou acesso de Mestre.
-- Cada jogador recebe apenas a própria mão. As cartas cobertas e as mãos alheias nunca saem do servidor. Os bots também não as veem.
+- Cada jogador recebe apenas a própria mão. As cartas cobertas e as mãos alheias nunca saem do servidor para quem está jogando. Os bots também não as veem.
+- **Espectadores:** as mãos de todos só são enviadas a quem **não está sentado** naquela mesa, e só se a mesa estiver com as cartas abertas (ou se for o Mestre). Quem decide é o servidor, pelo assento do jogador; pedir outra perspectiva estando sentado é recusado. Isso não impede que um jogador abra o jogo em outro navegador e assista à própria mesa como se fosse outra pessoa. Para partidas a sério, desligue **Espectadores veem as cartas** na mesa (ou deixe a mesa privada e bloqueie a entrada).
 - Os versos das cartas são públicos (todos veem as costas das cartas na mão dos outros): a visão de cada jogador traz só de quem era cada carta, nunca qual é. Quais cartas são continua secreto.
 - Habilidades são decididas e aplicadas no servidor. Só quem usou a Clarividência recebe as cartas do alvo, só Kennay recebe a carta que saiu da manga, só Makoto conhece a carta que moldou, e na Substituição e na Substituição Total só a Dália (ou o Mestre que a controla) e o alvo conhecem as cartas trocadas, só o dono sabe qual carta a Brena encharcou, e só o Oren conhece a carta falsificada. Na Persuasão, quem escolhe a carta é o servidor. A Honestidade da Leni também é aplicada no servidor: com ela na mesa, qualquer pedido de habilidade é recusado, mesmo forjado fora da interface. A IA dos bots decide sem acesso a cartas alheias (a Telepatia só entrega à Dália o que a regra permite). Os eventos enviados a todos dizem apenas quem usou o quê. O ofuscado deixa de receber a própria mão até jogar.
 - Ações duplicadas (reenvio após queda) são descartadas pelo identificador da ação.

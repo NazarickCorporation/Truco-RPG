@@ -139,7 +139,7 @@ app.net.on('error', (m) => { toast(m.error, 'error'); app.sfx('error'); });
 
 function eventSounds(events) {
   const view = app.table;
-  const myTeam = view && view.you.viewSeat !== null && view.you.viewSeat !== undefined ? view.you.viewSeat % 2 : null;
+  const myTeam = view && !view.you.spectating && view.you.viewSeat !== null && view.you.viewSeat !== undefined ? view.you.viewSeat % 2 : null;
   for (const ev of events) {
     switch (ev.type) {
       case 'deal': app.sfx('deal', { n: view ? view.n * 3 : 6 }); if (ev.special === 'iron') app.sfx('iron'); break;

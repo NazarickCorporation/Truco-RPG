@@ -7,8 +7,12 @@ import { drawText, textWidth } from '../pixel.js';
 
 const BOTTOM_Y = -0.57; // cintura (escondida sob o tampo)
 
+/** Assentos do fundo: 'far' (primeira pessoa) e a dupla 'farL'/'farR' (visão do espectador). */
+export const isFar = (rel) => rel === 'far' || rel === 'farL' || rel === 'farR';
+
 export function seatWorld(cam, rel) {
   if (rel === 'far') return { x: 0, z: 1.62, h: 0.8 };
+  if (rel === 'farL' || rel === 'farR') return { x: (rel === 'farL' ? -1 : 1) * cam.farPairX, z: 1.66, h: 0.78 };
   const s = cam.sideSeat;
   return { x: rel === 'left' ? -s.x : s.x, z: s.z, h: 0.74 };
 }
@@ -74,6 +78,7 @@ export class Actor {
     this.watched = false;    // alguém vê as cartas dele ('clarividencia' | 'telepatia')
     this.persuaded = false;  // Persuasão: a próxima carta mais forte sai virada
     this.faces = null;       // cartas reveladas (só para quem tem a visão)
+    this.facesStyle = null;  // 'open' = espectador vendo as cartas (sem o contorno da Clarividência)
     this.hideFanUntil = 0;   // cartas no ar (Pancada)
   }
 
@@ -161,7 +166,7 @@ export class Actor {
     const imgs = charImages(this.charId);
     if (!imgs || !imgs.seated) return null;
     const raw = imgs.seated;
-    const img = this.rel === 'far' ? raw : fadedSprite(this.charId, raw);
+    const img = isFar(this.rel) ? raw : fadedSprite(this.charId, raw);
     const sw = seatWorld(cam, this.rel);
     const top = cam.project(sw.x, BOTTOM_Y + sw.h * this.ch.scale, sw.z);
     const bot = cam.project(sw.x, BOTTOM_Y, sw.z);
@@ -169,8 +174,11 @@ export class Actor {
     const scale = hPx / img.height;
     const wPx = img.width * scale;
     // sprites "largos" (bandeja, espada, mão estendida) viram para o lado de fora da mesa
-    const flip = this.ch.wide === 'right' ? this.rel === 'left'
-      : this.ch.wide === 'left' ? this.rel === 'right'
+    // (na dupla do fundo, a parte larga também fica para fora, para um não cobrir o outro)
+    const onLeft = this.rel === 'left' || this.rel === 'farL';
+    const onRight = this.rel === 'right' || this.rel === 'farR';
+    const flip = this.ch.wide === 'right' ? onLeft
+      : this.ch.wide === 'left' ? onRight
         : (this.rel === 'left' && this.ch.facing < 0) || (this.rel === 'right' && this.ch.facing > 0);
     const bodyFrac = flip ? 1 - this.ch.body : this.ch.body;
     const p = this.pose(now);
@@ -259,7 +267,7 @@ export class Actor {
     const sw = seatWorld(cam, this.rel);
     const towards = this.rel === 'left' ? 1 : this.rel === 'right' ? -1 : 0;
     const fx = sw.x + towards * 0.14;
-    const fz = this.rel === 'far' ? sw.z - 0.28 : sw.z - 0.14;
+    const fz = isFar(this.rel) ? sw.z - 0.28 : sw.z - 0.14;
     const lift = this.fanLift * 0.05 + offsetByAnim;
     const c = cam.project(fx, WORLD.tableY + 0.13 + lift, fz);
     const backOf = (i) => (this.cardDecks && this.cardDecks[i]) || this.deck || 'normal';
@@ -276,10 +284,12 @@ export class Actor {
       ctx.rotate(a);
       if (faces) {
         // cartas reveladas pela Clarividência: contorno verde pulsando
+        // (para o espectador, cartas abertas com um contorno escuro discreto)
         const fimg = cardCanvas(faces[i], { size: 'sm', deck: (this.faceDecks && this.faceDecks[i]) || this.deck || 'normal' });
-        const k = 1.25;
+        const open = this.facesStyle === 'open';
+        const k = open ? 1.35 : 1.25;
         const pulse = 0.55 + 0.35 * Math.sin(now * 5 + i);
-        ctx.fillStyle = `rgba(124,255,138,${pulse})`;
+        ctx.fillStyle = open ? 'rgba(26,13,7,0.85)' : `rgba(124,255,138,${pulse})`;
         ctx.fillRect(-cw * k / 2 - u, -ch * k - u, cw * k + 2 * u, ch * k + 2 * u);
         ctx.drawImage(fimg, -cw * k / 2, -ch * k, cw * k, ch * k);
       } else ctx.drawImage(i === 0 ? img : cardCanvas(null, { size: 'sm', deck: backOf(i) }), -cw / 2, -ch, cw, ch);
