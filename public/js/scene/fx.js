@@ -1,5 +1,5 @@
 // Efeitos: partículas, faixas de texto (TRUCO!, SEIS!...), clarões e tremores.
-import { textSprite } from '../pixel.js';
+import { textSpriteHD } from '../text-hd.js';
 
 const BET_STYLE = {
   3: { text: 'TRUCO!', color: '#ffd36b', outline: '#5a1206', inner: '#fff3c0', scale: 1.0, shake: 6, flash: 'rgba(255,200,90,0.25)', parts: 30 },
@@ -37,10 +37,20 @@ const KINDS = {
   wind: { colors: ['#ffffff', '#c8f4ff', '#7ae8ff', '#5ad8ff'], speed: 320, flat: 0.12, lift: 0, g: 0, life: [0.14, 0.2], size: 1.3, drag: 0.9, streak: 5 },
 };
 
-/** Linha de pixels entre dois pontos. */
+/** Traço suave entre dois pontos (usa a cor de preenchimento atual). */
 function pixLine(ctx, a, b, s) {
-  const n = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / s));
-  for (let q = 0; q <= n; q++) ctx.fillRect(Math.round(a.x + (b.x - a.x) * q / n - s / 2), Math.round(a.y + (b.y - a.y) * q / n - s / 2), s, s);
+  ctx.save();
+  ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = s * 0.8; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.restore();
+}
+const TAU = Math.PI * 2;
+// partículas que brilham (somadas à cena) e as que são matéria (pó, farpas, cinza...)
+const GLOWING = new Set(['spark', 'ember', 'nature', 'light', 'arcane', 'gold', 'star', 'fire', 'volt', 'frost', 'spectral', 'wind', 'coin']);
+function sparkle(ctx, x, y, r) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r); ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r);
+  ctx.fill();
 }
 
 /** Caminho em zigue-zague de um ponto a outro. */
@@ -98,7 +108,7 @@ export class FX {
 
   /** Faixa de texto animada no centro (ou em y). */
   banner(text, { color = '#ffd36b', outline = '#2a1206', inner = null, scale = 1, hold = 1.1, y = 0.42, small = false } = {}) {
-    const spr = textSprite(text, { color, outline, inner });
+    const spr = textSpriteHD(text, { color, outline, inner });
     this.banners.push({ spr, start: performance.now() / 1000, scale, hold, y, small });
   }
 
@@ -220,14 +230,10 @@ export class FX {
         const r = b.width * b.u * (0.85 + 0.15 * Math.sin(now * 40));
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        for (const [w, a, c] of [[r * 2.6, 0.16, '#ff4a1a'], [r * 1.7, 0.4, '#ff7a2a'], [r * 1.1, 0.85, '#ffb347'], [r * 0.6, 1, '#fff6d0']]) {
-          ctx.globalAlpha = a;
-          ctx.fillStyle = c;
-          const q = Math.max(2, Math.round(w));
-          ctx.fillRect(Math.round(p.x - q / 2), Math.round(p.y - q / 4), q, Math.round(q / 2));
-          ctx.fillRect(Math.round(p.x - q / 4), Math.round(p.y - q / 2), Math.round(q / 2), q);
-          ctx.fillRect(Math.round(p.x - q * 0.36), Math.round(p.y - q * 0.36), Math.round(q * 0.72), Math.round(q * 0.72));
-        }
+        const fg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 1.4);
+        fg.addColorStop(0, 'rgba(255,250,225,1)'); fg.addColorStop(0.25, 'rgba(255,200,90,0.95)'); fg.addColorStop(0.55, 'rgba(255,110,40,0.55)'); fg.addColorStop(1, 'rgba(255,60,20,0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r * 1.4, 0, TAU); ctx.fill();
         ctx.restore();
         continue;
       }
@@ -270,7 +276,7 @@ export class FX {
             pixLine(ctx, { x, y }, { x: x + dx / len * l, y: y + dy / len * l }, px);
           } else {
             const q = px * (1 + (j % 2));
-            ctx.fillRect(Math.round(x), Math.round(y), q, q);
+            ctx.beginPath(); ctx.arc(x, y, q * 0.6, 0, TAU); ctx.fill();
           }
         }
         ctx.restore();
@@ -285,7 +291,11 @@ export class FX {
         const wob = Math.sin((t * 14 + j * 1.7 + b.seed)) * b.width * b.u * 0.6;
         ctx.globalAlpha = Math.min(1, (1 - t) * 3) * (0.6 + 0.4 * Math.sin(now * 25 + j));
         ctx.fillStyle = b.colors[j % b.colors.length];
-        ctx.fillRect(Math.round(p.x + nx * wob), Math.round(p.y + ny * wob), s, s);
+        const lx = p.x + nx * wob, ly = p.y + ny * wob;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath(); ctx.arc(lx, ly, s * 0.6, 0, TAU); ctx.fill();
+        ctx.globalAlpha *= 0.3; ctx.beginPath(); ctx.arc(lx, ly, s * 1.6, 0, TAU); ctx.fill();
+        ctx.restore();
       }
       ctx.globalAlpha = 1;
     }
@@ -328,14 +338,12 @@ export class FX {
       const e = 1 - Math.pow(1 - k, 2);
       const R = r.radius * e;
       const s = Math.max(2, Math.round(r.u * 1.5 * (1 - k * 0.5)));
-      const n = Math.max(24, Math.round(R / s * 1.2));
+      ctx.save();
       ctx.globalAlpha = 1 - k;
-      ctx.fillStyle = r.color;
-      for (let q = 0; q < n; q++) {
-        const ang = (q / n) * Math.PI * 2;
-        ctx.fillRect(Math.round(r.x + Math.cos(ang) * R), Math.round(r.y + Math.sin(ang) * R * r.squash), s, s);
-      }
-      ctx.globalAlpha = 1;
+      ctx.strokeStyle = r.color; ctx.lineWidth = s * 0.9;
+      ctx.shadowColor = r.color; ctx.shadowBlur = s * 3;
+      ctx.beginPath(); ctx.ellipse(r.x, r.y, Math.max(0.1, R), Math.max(0.1, R * r.squash), 0, 0, TAU); ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -354,13 +362,23 @@ export class FX {
       ctx.globalAlpha = Math.min(1, (p.life - p.age) / 0.3) * (p.twinkle ? 0.55 + 0.45 * Math.sin(p.age * 30 + p.wob * 9) : 1);
       ctx.fillStyle = p.color;
       const s = p.size * (p.kind === 'dust' ? 1 + p.age * 2 : 1);
-      ctx.fillRect(Math.round(p.x), Math.round(p.y), Math.round(s * (p.streak || 1)), Math.round(s));
-      if (p.twinkle && s >= 2 && Math.sin(p.age * 30 + p.wob * 9) > 0.6) {
-        const q = Math.round(s);
-        ctx.fillRect(Math.round(p.x) - q, Math.round(p.y), q, q); ctx.fillRect(Math.round(p.x) + q, Math.round(p.y), q, q);
-        ctx.fillRect(Math.round(p.x), Math.round(p.y) - q, q, q); ctx.fillRect(Math.round(p.x), Math.round(p.y) + q, q, q);
+      const glow = GLOWING.has(p.kind);
+      ctx.globalCompositeOperation = glow ? 'lighter' : 'source-over';
+      if (p.streak) {
+        ctx.save(); ctx.strokeStyle = p.color; ctx.lineWidth = s * 0.7; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + s * p.streak * Math.sign(p.vx || 1), p.y); ctx.stroke(); ctx.restore();
+      } else if (p.kind === 'confetti' || p.kind === 'splinter' || p.kind === 'crumb') {
+        // pedacinhos que giram
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.age * 9 + p.wob * 3);
+        ctx.fillRect(-s * 0.6, -s * 0.3, s * 1.2, s * 0.6 * (0.4 + 0.6 * Math.abs(Math.cos(p.age * 7 + p.wob))));
+        ctx.restore();
+      } else {
+        ctx.beginPath(); ctx.arc(p.x, p.y, s * 0.55, 0, TAU); ctx.fill();
+        if (glow) { const a = ctx.globalAlpha; ctx.globalAlpha = a * 0.28; ctx.beginPath(); ctx.arc(p.x, p.y, s * 1.5, 0, TAU); ctx.fill(); ctx.globalAlpha = a; }
       }
+      if (p.twinkle && s >= 2 && Math.sin(p.age * 30 + p.wob * 9) > 0.6) sparkle(ctx, p.x, p.y, s * 1.8);
     }
+    ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     this.drawStrikes(ctx, now);
     // raios
@@ -369,15 +387,17 @@ export class FX {
       const k = (now - b.start) / b.dur;
       if (k > 1) { this.bolts.splice(i, 1); continue; }
       if (k < 0) continue;
-      ctx.fillStyle = `rgba(230,240,255,${1 - k})`;
-      const s = Math.max(2, Math.round(b.u));
-      for (let j = 0; j < b.pts.length - 1; j++) {
-        const [x0, y0] = b.pts[j], [x1, y1] = b.pts[j + 1];
-        const n = 8;
-        for (let q = 0; q <= n; q++) {
-          ctx.fillRect(Math.round((x0 + (x1 - x0) * q / n) * W), Math.round((y0 + (y1 - y0) * q / n) * H), s, s);
-        }
+      const s = Math.max(2, b.u);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      for (const [w, a] of [[s * 4, 0.18], [s * 1.8, 0.45], [s * 0.7, 1]]) {
+        ctx.strokeStyle = `rgba(${w > s * 2 ? '160,180,255' : '235,242,255'},${a * (1 - k)})`; ctx.lineWidth = w;
+        ctx.beginPath();
+        b.pts.forEach(([x, y], j) => (j ? ctx.lineTo(x * W, y * H) : ctx.moveTo(x * W, y * H)));
+        ctx.stroke();
       }
+      ctx.restore();
     }
     // clarão
     if (this.flash) {
@@ -397,18 +417,20 @@ export class FX {
       const total = 0.25 + b.hold + 0.35;
       if (t > total) { this.banners.splice(i, 1); continue; }
       // (nomes compridos, como EXTRAÇÃO SOMBRIA, encolhem para caber na largura da tela do celular)
-      const fit = Math.max(1, Math.floor((W * 0.95) / b.spr.width));
+      const kk = b.spr.k || 1; // pixels do sprite por "pixel" da arte original
+      const fit = Math.max(1, Math.floor((W * 0.95) / (b.spr.width / kk)));
       const base = Math.min(fit, Math.max(2, Math.floor((Math.min(W * (portrait ? 1.5 : 1), H * 1.8) * (b.small ? 0.05 : 0.11)) / 7)) * b.scale);
       let s = base;
       let alpha = 1;
       if (t < 0.25) s = base * (2.2 - 1.2 * (t / 0.25));
       else if (t > 0.25 + b.hold) { alpha = 1 - (t - 0.25 - b.hold) / 0.35; s = base * (1 + 0.2 * (1 - alpha)); }
       const px = Math.max(1, Math.round(s / 1)) ;
-      const w = b.spr.width * px, h = b.spr.height * px;
+      const w = (b.spr.width / kk) * px, h = (b.spr.height / kk) * px;
       const jit = t < 0.5 ? (Math.random() - 0.5) * px * 0.6 : 0;
       ctx.globalAlpha = alpha;
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(b.spr, Math.round(W / 2 - w / 2 + jit), Math.round(H * (portrait ? b.y * 0.85 + 0.08 : b.y) - h / 2 + jit), w, h);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(b.spr, W / 2 - w / 2 + jit, H * (portrait ? b.y * 0.85 + 0.08 : b.y) - h / 2 + jit, w, h);
       ctx.globalAlpha = 1;
     }
     this.shakeAmp *= Math.pow(0.02, dt);

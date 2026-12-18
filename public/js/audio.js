@@ -392,7 +392,14 @@ export class AudioEngine {
       }
       case 'say': this.syllable(opt.pitch || rnd(160, 260), 0.04, pick(['a', 'e', 'o']), t, out, 0.12); break;
       // ------------------------------------------------------- habilidades
-      case 'ab_clarividencia': this.abVision(t, out); break;
+      case 'ab_alegria': this.abCheer(t, out); break;
+      case 'ab_ordem': this.abOrder(t, out); break;
+      case 'ab_marca': this.abMark(t, out); break;
+      case 'ab_eco': this.abEcho(t, out); break;
+      case 'ab_espelho': this.abMirrors(t, out); break;
+      case 'ab_reflexo': this.abMirrorBounce(t, out); break;
+      case 'ab_martelada': this.abHammer(t, out, opt.damage || 1); break;
+      case 'ab_molhar': this.abBeer(t, out, true); this.abSizzle(t + 0.35, out); break;
       case 'ab_reflexao': this.abReflect(t, out); break;
       case 'ab_blinded': this.abBlinded(t, out); break;
       case 'ab_pancada': this.abPancada(t, out); break;
@@ -445,25 +452,111 @@ export class AudioEngine {
     n.connect(b); b.connect(g); g.connect(out); n.start(t, Math.random()); n.stop(t + dur + 0.05);
   }
 
-  // Clarividência: acorde etéreo com coro, folhas ao vento e brilhos subindo.
-  abVision(t, out) {
+  // Sentinela feliz: um "uu-hu!" agudo do espírito subindo, palminhas e um arpejo de sinos.
+  abCheer(t, out) {
     const c = this.ctx;
-    const chord = [64, 68, 71, 76, 80];
-    chord.forEach((m, i) => {
-      for (const det of [-7, 7]) {
-        const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = midi(m); o.detune.value = det;
-        const lfo = c.createOscillator(); lfo.frequency.value = 4 + i * 0.7; const lg = c.createGain(); lg.gain.value = 6;
-        lfo.connect(lg); lg.connect(o.detune);
-        const g = c.createGain();
-        g.gain.setValueAtTime(0.0001, t + i * 0.06);
-        g.gain.linearRampToValueAtTime(0.035, t + 0.4 + i * 0.06);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
-        o.connect(g); g.connect(out);
-        o.start(t + i * 0.06); lfo.start(t); o.stop(t + 2.5); lfo.stop(t + 2.5);
-      }
+    [[0, 760, 1180], [0.22, 900, 1500]].forEach(([dt, f0, f1]) => {
+      const o = c.createOscillator(); o.type = 'triangle';
+      o.frequency.setValueAtTime(f0, t + dt); o.frequency.exponentialRampToValueAtTime(f1, t + dt + 0.16);
+      const lfo = c.createOscillator(); lfo.frequency.value = 9; const lg = c.createGain(); lg.gain.value = 22; lfo.connect(lg); lg.connect(o.frequency);
+      const g = c.createGain(); this.env(g, t + dt, 0.015, 0.09, 0.28);
+      o.connect(g); g.connect(out); o.start(t + dt); lfo.start(t + dt); o.stop(t + dt + 0.35); lfo.stop(t + dt + 0.35);
     });
-    this.whoosh(t, 1.6, 400, 2600, 0.12, out, 0.8);
-    for (let i = 0; i < 9; i++) this.bell(midi(pick([83, 86, 88, 91, 93, 95])), t + 0.25 + i * 0.12 + rnd(0, 0.05), 0.03, 0.5, out, rnd(-0.7, 0.7));
+    [72, 76, 79, 84, 88].forEach((m, i) => this.bell(midi(m), t + 0.45 + i * 0.08, 0.05, 0.8, out, (i - 2) * 0.3));
+    for (let i = 0; i < 6; i++) {
+      const t0 = t + 0.5 + i * 0.11 + rnd(0, 0.03);
+      const s = this.noiseSrc(); const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = rnd(1500, 2400); b.Q.value = 1.2;
+      const gs = c.createGain(); this.env(gs, t0, 0.001, 0.12, 0.05);
+      s.connect(b); b.connect(gs); gs.connect(out); s.start(t0, Math.random()); s.stop(t0 + 0.07);
+    }
+  }
+
+  // Ordem do General: toque de corneta de guerra (quinta subindo), tambor e o tinido da espada.
+  abOrder(t, out) {
+    const c = this.ctx;
+    const horn = (f0, f1, t0, dur, vol) => {
+      for (const det of [0, 4]) {
+        const o = c.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f0, t0); o.frequency.linearRampToValueAtTime(f1, t0 + 0.06);
+        o.detune.value = det;
+        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(600, t0); lp.frequency.linearRampToValueAtTime(1800, t0 + 0.12); lp.Q.value = 2;
+        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(vol, t0 + 0.05);
+        g.gain.setValueAtTime(vol, t0 + dur - 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(lp); lp.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.02);
+      }
+    };
+    horn(midi(55) * 0.97, midi(55), t, 0.22, 0.05);
+    horn(midi(62) * 0.97, midi(62), t + 0.24, 0.5, 0.055);
+    this.drum(t, true, out, 0.9);
+    this.drum(t + 0.24, false, out, 0.7);
+    this.bell(midi(91), t + 0.3, 0.03, 0.7, out, 0.5);
+  }
+
+  // Marca da Reverberação: um gongo luminoso que ressoa duas vezes.
+  abMark(t, out) {
+    this.bell(midi(57), t, 0.09, 2.2, out);
+    this.bell(midi(69), t + 0.02, 0.05, 1.8, out);
+    this.bell(midi(76), t + 0.35, 0.04, 1.4, out, 0.4);
+    this.whoosh(t, 0.9, 300, 1800, 0.06, out, 0.9);
+  }
+
+  // O eco da marca: o mesmo gongo, mais grave, com um estalo de energia.
+  abEcho(t, out) {
+    const c = this.ctx;
+    this.bell(midi(52), t, 0.1, 1.6, out);
+    this.bell(midi(64), t + 0.18, 0.06, 1.2, out, -0.3);
+    const n = this.noiseSrc(); const b = c.createBiquadFilter(); b.type = 'highpass'; b.frequency.value = 2400;
+    const g = c.createGain(); this.env(g, t, 0.001, 0.18, 0.16);
+    n.connect(b); b.connect(g); g.connect(out); n.start(t, Math.random()); n.stop(t + 0.2);
+  }
+
+  // Espelhos do véu: quatro tons de vidro surgindo em volta, com um coro distante.
+  abMirrors(t, out) {
+    const c = this.ctx;
+    [84, 88, 91, 96].forEach((m, i) => this.bell(midi(m), t + 0.15 + i * 0.22, 0.05, 1.6, out, [-0.8, -0.3, 0.3, 0.8][i]));
+    for (const m of [60, 67, 72]) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = midi(m);
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.03, t + 0.5); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.9);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + 2);
+    }
+    this.whoosh(t, 1.2, 800, 3000, 0.06, out, 1.2);
+  }
+
+  // Ataque refletido: "ting" de vidro, o golpe voltando (whoosh ao contrário) e o vidro trincando.
+  abMirrorBounce(t, out) {
+    const c = this.ctx;
+    this.bell(midi(98), t, 0.08, 0.6, out);
+    this.whoosh(t + 0.05, 0.4, 3200, 500, 0.12, out, 1.4);
+    for (let i = 0; i < 5; i++) {
+      const t0 = t + 0.3 + i * 0.03 + rnd(0, 0.02);
+      const s = this.noiseSrc(); const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = rnd(4000, 7000); b.Q.value = 4;
+      const gs = c.createGain(); this.env(gs, t0, 0.001, 0.14, 0.05);
+      s.connect(b); b.connect(gs); gs.connect(out); s.start(t0, Math.random()); s.stop(t0 + 0.07);
+    }
+  }
+
+  // Martelada: pancada seca de martelo e a madeira rachando (mais longa quanto mais destruída a mesa).
+  abHammer(t, out, damage = 1) {
+    const c = this.ctx;
+    this.abPancada(t, out);
+    const o = c.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(60, t + 0.12);
+    const g = c.createGain(); this.env(g, t, 0.001, 0.25, 0.12);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.15);
+    const cracks = 3 + Math.min(10, Math.round(damage * 0.6));
+    for (let i = 0; i < cracks; i++) {
+      const t0 = t + 0.04 + i * rnd(0.025, 0.05);
+      const s = this.noiseSrc(); const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = rnd(700, 1900); b.Q.value = 6;
+      const gs = c.createGain(); this.env(gs, t0, 0.001, rnd(0.2, 0.35), rnd(0.03, 0.07));
+      s.connect(b); b.connect(gs); gs.connect(out); s.start(t0, Math.random()); s.stop(t0 + 0.09);
+    }
+  }
+
+  // A vira encharcada: chiado de espuma.
+  abSizzle(t, out) {
+    const c = this.ctx;
+    const n = this.noiseSrc(); const b = c.createBiquadFilter(); b.type = 'highpass'; b.frequency.value = 3500;
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.06, t + 0.1); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    n.connect(b); b.connect(g); g.connect(out); n.start(t, Math.random()); n.stop(t + 1.2);
   }
 
   // Reflexão: "shiiing" metálico do escudo + estouro de luz.

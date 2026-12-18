@@ -1,2 +1,2 @@
 // Versão do cliente. Precisa ser igual à do package.json (o servidor confere).
-export const APP_VERSION = '1.16.0';
+export const APP_VERSION = '1.19.0';

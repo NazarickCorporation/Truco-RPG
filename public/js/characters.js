@@ -11,8 +11,9 @@ export const CHARACTERS = {
   tovin: {
     id: 'tovin', kind: 'bot', name: 'Tovin', title: 'O Garçom',
     desc: 'Brincalhão e imprevisível. Alterna jogadas ousadas e conservadoras.',
-    head: [0.43, 0.16], body: 0.42, facing: 1, scale: 1.0, eyes: [], color: '#b5651d', wide: 'right',
-    sleeve: [0.1, 0.36],
+    head: [0.585, 0.17], body: 0.6, facing: 0, scale: 1.0,
+    eyes: [[0.535, 0.166, 0.035], [0.632, 0.166, 0.035]], color: '#b5651d',
+    sleeve: [0.87, 0.74],
   },
   oren: {
     id: 'oren', kind: 'bot', name: 'Oren', title: 'O Taverneiro',

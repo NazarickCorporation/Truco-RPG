@@ -150,29 +150,44 @@ function eventSounds(events) {
       case 'matchEnd': if (myTeam === null || ev.winnerTeam === myTeam) { app.sfx('win'); app.sfx('cheer'); } else app.sfx('lose'); break;
       case 'timeout': app.sfx('error'); break;
       case 'ability':
-        // a Pancada soa no impacto (gancho da cena); as outras, na hora
-        if (ev.ability === 'clarividencia') app.sfx('ab_clarividencia');
-        else if (ev.ability === 'reflexao') app.sfx('ab_reflexao');
-        else if (ev.ability === 'manga') app.sfx('ab_manga');
-        else if (ev.ability === 'moldar') app.sfx('ab_moldar');
-        else if (ev.ability === 'extracao') app.sfx('ab_extracao');
-        else if (ev.ability === 'substituicao') app.sfx(ev.swapped ? 'ab_substituicao' : 'ab_subst_fail');
-        else if (ev.ability === 'telepatia') app.sfx('ab_telepatia');
-        else if (ev.ability === 'substituicao_total') app.sfx('ab_subst_total');
-        else if (ev.ability === 'persuasao') app.sfx('ab_persuasao');
-        else if (ev.ability === 'falsificacao') app.sfx('ab_falsificacao');
-        else if (ev.ability === 'cerveja') app.sfx('ab_cerveja');
-        else if (ev.ability === 'sentinela') app.sfx('ab_sentinela');
-        else if (ev.ability === 'maos_fantasmas') app.sfx('ab_fantasmas');
-        else if (ev.ability === 'comer_vira') app.sfx('slide');
-        else if (ev.ability === 'gota_fogo') app.sfx('ab_fogo');
-        else if (ev.ability === 'relampago') app.sfx('ab_raio');
-        else if (ev.ability === 'fluxo_gelo') app.sfx('ab_gelo');
-        else if (ev.ability === 'troca_rapida') app.sfx('ab_troca');
+        // o que alguém fez por Ordem do General soa depois da ordem
+        if (ev.ordered) setTimeout(() => abilitySound(ev), 1100);
+        else abilitySound(ev);
         break;
       default: break;
     }
   }
+}
+
+/** Som de uma habilidade (a Pancada e a Martelada soam no impacto, pelo gancho da cena). */
+function abilitySound(ev) {
+  // a Pancada soa no impacto (gancho da cena); as outras, na hora
+  // ataque devolvido pelo espelho e eco da marca têm som próprio por cima
+  if (ev.reflected) app.sfx('ab_reflexo');
+  if (ev.echo) { setTimeout(() => app.sfx('ab_eco'), 450); return; }
+  // a mesa protegida pelos espelhos: a habilidade não aconteceu
+  if (ev.negated || (ev.reflected && ev.reflected.table)) return;
+  if (ev.ability === 'ordem') app.sfx('ab_ordem');
+  else if (ev.ability === 'reflexao') app.sfx('ab_reflexao');
+  else if (ev.ability === 'marca') app.sfx('ab_marca');
+  else if (ev.ability === 'espelho') app.sfx('ab_espelho');
+  else if (ev.ability === 'molhar_vira') app.sfx('ab_molhar');
+  else if (ev.ability === 'manga') app.sfx('ab_manga');
+  else if (ev.ability === 'moldar') app.sfx('ab_moldar');
+  else if (ev.ability === 'extracao') app.sfx('ab_extracao');
+  else if (ev.ability === 'substituicao') app.sfx(ev.swapped ? 'ab_substituicao' : 'ab_subst_fail');
+  else if (ev.ability === 'telepatia') app.sfx('ab_telepatia');
+  else if (ev.ability === 'substituicao_total') app.sfx('ab_subst_total');
+  else if (ev.ability === 'persuasao') app.sfx('ab_persuasao');
+  else if (ev.ability === 'falsificacao') app.sfx('ab_falsificacao');
+  else if (ev.ability === 'cerveja') app.sfx('ab_cerveja');
+  else if (ev.ability === 'sentinela') app.sfx('ab_sentinela');
+  else if (ev.ability === 'maos_fantasmas') app.sfx('ab_fantasmas');
+  else if (ev.ability === 'comer_vira') app.sfx('slide');
+  else if (ev.ability === 'gota_fogo') app.sfx('ab_fogo');
+  else if (ev.ability === 'relampago') app.sfx('ab_raio');
+  else if (ev.ability === 'fluxo_gelo') app.sfx('ab_gelo');
+  else if (ev.ability === 'troca_rapida') app.sfx('ab_troca');
 }
 
 // ------------------------------------------------------------------ início
@@ -181,12 +196,18 @@ async function boot() {
   window.addEventListener('pointerdown', unlock, { passive: true });
   window.addEventListener('keydown', unlock);
   const loading = document.getElementById('loading');
-  try { await document.fonts.load('20px "Taverna Pixel"'); } catch { /* segue com a fonte reserva */ }
+  // fontes da interface e dos letreiros (com limite de tempo: em rede lenta, segue com as reservas)
+  try {
+    await Promise.race([
+      Promise.all(['700 20px Cinzel', '900 40px Cinzel', '900 40px "Cinzel Decorative"', '400 20px Alegreya', '700 20px Alegreya', '20px "Taverna Pixel"'].map((f) => document.fonts.load(f))),
+      new Promise((r) => setTimeout(r, 2500)),
+    ]);
+  } catch { /* segue com a fonte reserva */ }
   await loadCharacterImages();
   app.scene = new Scene(document.getElementById('scene'), {
     onImpact: (value) => { app.sfx('slam', { intensity: value >= 9 ? 1.4 : 1 }); app.sfx('truco', { level: { 3: 1, 6: 2, 9: 3, 12: 4 }[value] || 1 }); },
     onCardLand: () => app.sfx('place'),
-    onPancada: (fast) => app.sfx(fast ? 'ab_pancada_rapida' : 'ab_pancada'),
+    onPancada: (fast, damage) => (damage ? app.sfx('ab_martelada', { damage }) : app.sfx(fast ? 'ab_pancada_rapida' : 'ab_pancada')),
     onChomp: () => app.sfx('ab_comer'),
     onBlinded: () => app.sfx('ab_blinded'),
   });

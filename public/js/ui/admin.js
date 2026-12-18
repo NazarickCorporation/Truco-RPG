@@ -4,13 +4,22 @@ import { h, clear, modal, toast, button } from './dom.js';
 import { portraitURL } from '../characters.js';
 import { difficultyLabel } from './game.js';
 
-const ABILITY_NAMES = { extracao: 'Extração Sombria', sentinela: 'Sentinela Espectral', maos_fantasmas: 'Mãos Fantasmas', comer_vira: 'Comer Vira', gota_fogo: 'Gota de Fogo', relampago: 'Relâmpago', fluxo_gelo: 'Fluxo de Gelo', pancada_rapida: 'Pancada Rápida', troca_rapida: 'Troca Rápida', clarividencia: 'Clarividência', reflexao: 'Reflexão', pancada: 'Pancada', manga: 'Carta na Manga', substituicao: 'Substituição', moldar: 'Moldar Sombras', telepatia: 'Telepatia', substituicao_total: 'Substituição Total', persuasao: 'Persuasão', falsificacao: 'Falsificação', cerveja: 'Jogar Cerveja', honestidade: 'Honestidade' };
+const ABILITY_NAMES = { extracao: 'Extração Sombria', sentinela: 'Sentinela Espectral', maos_fantasmas: 'Mãos Fantasmas', comer_vira: 'Comer Vira', gota_fogo: 'Gota de Fogo', relampago: 'Relâmpago', fluxo_gelo: 'Fluxo de Gelo', pancada_rapida: 'Pancada Rápida', troca_rapida: 'Troca Rápida', marca: 'Marca da Reverberação', ordem: 'Ordem do General', espelho: 'Espelho das Preces Negadas', molhar_vira: 'Molhar Vira', martelada: 'Martelada', reflexao: 'Reflexão', pancada: 'Pancada', manga: 'Carta na Manga', substituicao: 'Substituição', moldar: 'Moldar Sombras', telepatia: 'Telepatia', substituicao_total: 'Substituição Total', persuasao: 'Persuasão', falsificacao: 'Falsificação', cerveja: 'Jogar Cerveja', honestidade: 'Honestidade' };
 
 const STATUS = { waiting: 'Aguardando', playing: 'Em jogo', paused: 'Pausada', finished: 'Finalizada' };
 const TURN_OPTIONS = [[0, 'Sem limite'], [15, '15 s'], [20, '20 s'], [30, '30 s'], [45, '45 s'], [60, '60 s'], [90, '90 s'], [120, '2 min']];
 
+/** Lista de opções; um item { group, items } vira um grupo (NPCs da casa / personagens jogáveis). */
 function select(options, value, attrs = {}) {
-  return h('select.select', attrs, options.map(([v, label]) => h('option', { value: v, selected: String(v) === String(value) }, label)));
+  const opt = ([v, label]) => h('option', { value: v, selected: String(v) === String(value) }, label);
+  return h('select.select', attrs, options.map((o) => (Array.isArray(o) ? opt(o) : h('optgroup', { label: o.group }, o.items.map(opt)))));
+}
+
+/** Bots separados em NPCs da casa e personagens jogáveis (que também podem sentar como bots). */
+function groupBots(bots, label) {
+  const npcs = bots.filter((b) => !b.character).map((b) => [b.id, label(b)]);
+  const chars = bots.filter((b) => b.character).map((b) => [b.id, label(b)]);
+  return chars.length ? [{ group: 'NPCs da taverna', items: npcs }, { group: 'Personagens', items: chars }] : npcs;
 }
 
 export class AdminPanel {
@@ -81,10 +90,10 @@ export class AdminPanel {
     const app = this.app;
     const op = (name, extra) => () => this.req(name, t.id, extra);
     const catalog = app.catalog || { bots: [], difficulties: [] };
-    const botOpts = catalog.bots.map((b) => {
+    const botOpts = groupBots(catalog.bots, (b) => {
       const ab = (b.abilities || []).map((x) => ABILITY_NAMES[x] || x);
       if (b.passive) ab.push(`${ABILITY_NAMES[b.passive] || b.passive} (passiva)`);
-      return [b.id, `${b.name} — ${b.title}${ab.length ? ` ✦ ${ab.join(', ')}` : ''}`];
+      return `${b.name} — ${b.title}${ab.length ? ` ✦ ${ab.join(', ')}` : ''}`;
     });
     const diffOpts = catalog.difficulties.map((d) => [d.id, d.label]);
     const seatOpts = (except) => t.seats.filter((s) => s.index !== except).map((s) => [s.index, `assento ${s.index + 1}`]);
@@ -226,7 +235,7 @@ export class AdminPanel {
       const n = f.mode.value === '2v2' ? 4 : 2;
       botsBox.append(h('div.form-label', 'Assentos iniciais (parceiros: 1 e 3 contra 2 e 4)'));
       for (let i = 0; i < n; i++) {
-        const b = select([['', 'Livre para humano'], ...app.catalog.bots.map((x) => [x.id, x.name])], '');
+        const b = select([['', 'Livre para humano'], ...groupBots(app.catalog.bots, (x) => x.name)], '');
         const d = select(app.catalog.difficulties.map((x) => [x.id, x.label]), 'normal');
         botSel.push({ b, d, seat: i });
         botsBox.append(h('div.form-bot-row', h('span', `Assento ${i + 1} (Equipe ${i % 2 ? 'B' : 'A'})`), b, d));

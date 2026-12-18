@@ -1,5 +1,6 @@
 // Arte das cartas em pixel art, gerada no próprio navegador (sem imagens externas).
 // Cada jogador humano tem um baralho próprio, ligado ao seu avatar; a Dália e o Oren também; os outros bots usam o clássico.
+import { drawCardHD } from './cards-hd.js';
 import { drawText, hash2, vnoise } from './pixel.js';
 import { GLYPHS } from './font-data.js';
 
@@ -30,7 +31,8 @@ const GLOW_DECKS = { madeira: true, sombra: true, violeta: true, elemental: true
 /** Baralho usado por um assento (informação pública: depende só do personagem). */
 export function deckForSeat(seat) {
   if (!seat) return 'normal';
-  if (seat.kind === 'bot') return DECK_BY_BOT[seat.botId] || 'normal';
+  // personagens jogáveis sentados como bots usam o baralho deles
+  if (seat.kind === 'bot') return DECK_BY_BOT[seat.botId] || DECK_BY_AVATAR[seat.botId] || 'normal';
   if (seat.kind !== 'human') return 'normal';
   return DECK_BY_AVATAR[seat.avatar] || 'normal';
 }
@@ -1352,9 +1354,9 @@ function bloodCard(id, size, manilha) {
   return out;
 }
 
-/** Baralhos desenhados em alta resolução (devem ser exibidos com suavização). */
-export function isSmoothDeck(deck) {
-  return deck === 'sangue';
+/** Todos os baralhos são desenhados em alta resolução (exibir com suavização). */
+export function isSmoothDeck() {
+  return true;
 }
 
 // =================================================================== API
@@ -1368,26 +1370,39 @@ const cache = new Map();
 export function cardCanvas(id, { size = 'lg', manilha = false, deck = 'normal' } = {}) {
   if (!DECKS[deck]) deck = 'normal';
   const key = `${id || 'back'}|${size}|${manilha ? 1 : 0}|${deck}`;
-  if (cache.has(key)) return cache.get(key);
-  if (deck === 'sangue') {
-    const b = bloodCard(id, size, manilha);
-    cache.set(key, b);
-    return b;
-  }
+  const hit = cache.get(key);
+  if (hit) { cache.delete(key); cache.set(key, hit); return hit; } // mais recente no fim (LRU)
+  const c = drawCardHD(id, size, manilha, deck);
+  cache.set(key, c);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+  return c;
+}
+const CACHE_MAX = 140;
+
+/** A versão antiga em pixel art (mantida para referência e comparação). */
+export function cardCanvasPixel(id, { size = 'lg', manilha = false, deck = 'normal' } = {}) {
+  if (!DECKS[deck]) deck = 'normal';
+  if (deck === 'sangue') return bloodCard(id, size, manilha);
   const [w, h] = SIZES[size];
   const c = canvas(w, h);
   const ctx = c.getContext('2d');
   if (!id) drawBack(ctx, w, h, size, deck);
   else drawFace(ctx, id, w, h, size, manilha, deck);
-  cache.set(key, c);
   return c;
 }
 
 const urlCache = new Map();
 export function cardDataURL(id, opts = {}) {
   const key = `${id || 'back'}|${opts.size || 'lg'}|${opts.manilha ? 1 : 0}|${opts.deck || 'normal'}`;
-  if (!urlCache.has(key)) urlCache.set(key, cardCanvas(id, opts).toDataURL());
-  return urlCache.get(key);
+  let url = urlCache.get(key);
+  if (url) { urlCache.delete(key); urlCache.set(key, url); return url; }
+  const c = cardCanvas(id, opts);
+  // WebP é bem menor que PNG (quem não sabe gerar WebP devolve PNG)
+  url = c.toDataURL('image/webp', 0.92);
+  if (!url.startsWith('data:image/webp')) url = c.toDataURL();
+  urlCache.set(key, url);
+  if (urlCache.size > 90) urlCache.delete(urlCache.keys().next().value);
+  return url;
 }
 
 /** Pequeno ícone de naipe como texto da fonte (para a interface). */

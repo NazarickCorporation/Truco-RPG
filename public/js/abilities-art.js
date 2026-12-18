@@ -1,28 +1,44 @@
 // Habilidades especiais: textos para a interface e ícones em pixel art (16×16).
 // As regras e a recarga valem o que o servidor mandar no catálogo; isto é só
 // a apresentação (com valores de reserva para a tela de escolha).
+import { upscalePixelArt } from './pixel-hd.js';
 import { drawBitmap } from './pixel.js';
 
 export const ABILITY_INFO = {
-  clarividencia: {
-    id: 'clarividencia', avatar: 'elfo', name: 'Clarividência', cooldown: 3, color: '#7cff8a',
-    short: 'Vê as cartas de um adversário até o fim da mão. Em dupla, o parceiro também vê.',
-    long: 'Os olhos de Meia Noite brilham com magia da natureza e ele passa a ver as cartas de um adversário até o fim da mão (em dupla, escolhe qual dos dois). Em dupla, as cartas do adversário escolhido aparecem também para o parceiro dele, que ganha um brilho verde mais fraco nos olhos. O alvo é avisado de quem está vendo.',
-  },
   sentinela: {
     id: 'sentinela', avatar: 'elfo', name: 'Sentinela Espectral', cooldown: 2, color: '#8ad8ff',
-    short: 'Invoca um espírito que vigia a mão e grita se não houver como ganhá-la.',
-    long: 'Meia Noite diz "Sentinela Espectral, vigie!" e invoca um pequeno espírito encapuzado, de corpo translúcido e olhos azulados, que flutua ao redor dele até o fim da mão. O espírito enxerga as cartas de todos e analisa a mão com lógica: se concluir que a equipe não tem como ganhar aquela mão, mesmo jogando tudo certo (os adversários têm cartas boas demais ou uma habilidade pronta capaz de virar o jogo), solta um grito espectral que só Meia Noite e o parceiro ouvem. Enquanto houver chance, fica quieto. Ele não mostra carta nenhuma e reavalia a cada jogada.',
+    short: 'Um espírito revela as cartas de todos os adversários; grita se a mão está perdida e comemora se está ganha.',
+    long: 'Meia Noite diz "Sentinela Espectral, vigie!" e invoca um pequeno espírito encapuzado, de corpo translúcido e olhos azulados, que flutua ao redor dele até o fim da mão. O espírito revela as cartas de todos os adversários a Meia Noite e, em dupla, ao parceiro dele também. Ele ainda analisa a mão com lógica, contando com as habilidades que os adversários ainda podem usar (inclusive as sombras do Makoto): se concluir que não há como vencer, grita, e só Meia Noite e o parceiro sabem o motivo; se perceber que a vitória é certa, solta um som feliz. Todos à mesa veem o espírito.',
+  },
+  marca: {
+    id: 'marca', avatar: 'elfo', name: 'Marca da Reverberação', cooldown: 3, color: '#ffe27a',
+    short: 'Grava um símbolo num adversário: o próximo golpe da sua equipe nele acontece em dobro.',
+    long: 'Meia Noite diz "Alma, reverbere!" e grava um símbolo espiritual luminoso sobre a essência de um adversário. O símbolo fica nele, mão após mão, até reagir: na próxima vez que Meia Noite ou um parceiro usar uma habilidade nesse adversário (inclusive um ataque que os espelhos devolvem), a marca reverbera e o efeito acontece em dobro — o Kennay roubaria duas cartas, a Elsa destruiria duas, a Telepatia leria também a mente do parceiro dele. Cada Meia Noite mantém uma marca por vez.',
+  },
+  espelho: {
+    id: 'espelho', avatar: 'elfo', name: 'Espelho das Preces Negadas', cooldown: 6, color: '#c8f0ff',
+    short: 'Quatro espelhos protegem você, o parceiro ou a mesa e devolvem quatro ataques a quem os lançou.',
+    long: 'Meia Noite diz "Espelhos do véu, neguem e devolvam!", escolhe o que proteger (ele mesmo, o parceiro ou a mesa) e invoca quatro grandes espelhos espirituais. Protegendo alguém, quando um adversário usa uma habilidade contra essa pessoa, um espelho entra na trajetória e reflete o ataque: quem lançou sofre o próprio efeito (uma Substituição Total refletida é apenas anulada). Protegendo a mesa, as habilidades de um adversário que mexem na mesa (Pancada, Martelada, Pancada Rápida, Comer Vira, Molhar Vira, Troca Rápida, Extração Sombria, Moldar Sombras, Falsificação e Carta na Manga) não acontecem e voltam de modo negativo: a carta de quem usou (a melhor, ou a que ele escolheu) vira uma carta mais fraca, sorteada do monte. Cada espelho se quebra ao refletir; os quatro ficam ativos, mão após mão, até devolverem quatro ataques.',
   },
   reflexao: {
-    id: 'reflexao', avatar: 'guerreiro', name: 'Reflexão', cooldown: 3, color: '#fff3a0',
+    id: 'reflexao', avatar: 'guerreiro', name: 'Reflexão', cooldown: 1, color: '#fff3a0',
     short: 'Ofusca um adversário: na próxima jogada ele joga às cegas.',
     long: 'Seirios reflete a luz no escudo e ofusca um adversário. Na próxima jogada dele (nesta mão ou na seguinte) ele não vê as próprias cartas, não pode cobrir e joga às cegas.',
   },
+  ordem: {
+    id: 'ordem', avatar: 'guerreiro', name: 'Ordem do General', cooldown: 4, color: '#e8c060',
+    short: 'Escolhe um adversário e dá uma ordem: carta forte virada, aceitar ou correr do truco, pedir truco, atacar o parceiro, ajudar você ou guardar as habilidades.',
+    long: 'Seirios ergue a espada e grita uma ordem a um adversário (em dupla, escolhe qual): jogar virada a carta mais forte na próxima jogada; aceitar o próximo truco; correr do próximo truco; pedir truco assim que for a vez dele; usar uma habilidade de ataque dele no próprio parceiro; usar uma habilidade dele a favor de Seirios ou do parceiro de Seirios (a Carta na Manga melhora a pior carta de quem é ajudado, a Substituição entrega a melhor carta, e assim por diante); ou guardar as habilidades até o fim da próxima mão. As ordens de truco e a da carta virada ficam no adversário até serem cumpridas, e o servidor as cumpre sozinho na hora certa. Recarga de 4 mãos, como a Persuasão do Oren.',
+  },
   pancada: {
-    id: 'pancada', avatar: 'lupina', bots: ['dara'], name: 'Pancada', cooldown: null, uses: 10, usesFor: { lupina: 6 }, color: '#ff8a5a',
+    id: 'pancada', avatar: 'lupina', name: 'Pancada', cooldown: null, uses: 6, color: '#ff8a5a',
     short: 'Bate na mesa e embaralha as cartas de todos.',
-    long: 'Luci soca a mesa: todas as cartas que ainda estão nas mãos voam, se misturam no ar e são redistribuídas — cada um fica com a mesma quantidade, mas com cartas sorteadas. Cada carta leva o verso de quem a recebeu na distribuição, então dá para ver de quem eram as cartas que foram parar em cada mão. Como depende da sorte, não tem recarga: são 6 usos por partida para a Luci e 10 para a Dara, quando e quantas vezes quiserem (até na mesma vaza).',
+    long: 'Luci soca a mesa: todas as cartas que ainda estão nas mãos voam, se misturam no ar e são redistribuídas — cada um fica com a mesma quantidade, mas com cartas sorteadas. Cada carta leva o verso de quem a recebeu na distribuição, então dá para saber de onde veio. Sem recarga: são 6 usos por partida, quantos ela quiser na mesma vez.',
+  },
+  martelada: {
+    id: 'martelada', bots: ['dara'], name: 'Martelada', cooldown: null, uses: 15, color: '#ffa860',
+    short: 'Martela a mesa e embaralha as cartas de todos; a mesa vai rachando.',
+    long: 'Dara desce o martelo na mesa: as cartas de todas as mãos voam e são redistribuídas, como na Pancada. A cada martelada aparecem novas rachaduras, que ficam até o fim da partida; depois das 15, a mesa está quase totalmente destruída. São 15 usos por partida, quantos ela quiser na mesma vez.',
   },
   comer_vira: {
     id: 'comer_vira', avatar: 'lupina', name: 'Comer Vira', cooldown: 3, color: '#ffc27a',
@@ -31,8 +47,8 @@ export const ABILITY_INFO = {
   },
   manga: {
     id: 'manga', avatar: 'cartomante', bots: ['tovin'], name: 'Carta na Manga', cooldown: null, uses: 6, usesFor: { cartomante: 4 }, color: '#d79bff',
-    short: 'Troca uma carta sua por outra sempre mais forte.',
-    long: 'Kennay escolhe uma carta da mão e a troca por uma do monte. A força da nova é sorteada, mas ela é sempre mais forte que a trocada. Como depende da sorte, não tem recarga: são 4 usos por partida para o Kennay e 6 para o Tovin, quando e quantas vezes quiserem (até na mesma vaza).',
+    short: 'Troca uma carta sua por outra sempre mais forte (até o Zap).',
+    long: 'Kennay escolhe uma carta da mão e a troca por uma do monte. A força da nova é sorteada, mas ela é sempre mais forte que a trocada. O Zap sempre pode sair da manga: se ele estiver com alguém (ou já na mesa), sai uma cópia, que empata com o verdadeiro. Como depende da sorte, não tem recarga: são 4 usos por partida para o Kennay e 6 para o Tovin, quando e quantas vezes quiserem (até na mesma vaza).',
   },
   maos_fantasmas: {
     id: 'maos_fantasmas', avatar: 'cartomante', name: 'Mãos Fantasmas', cooldown: null, uses: 4, color: '#8ff0dc',
@@ -79,6 +95,11 @@ export const ABILITY_INFO = {
     short: 'Derrama cerveja na melhor carta de um adversário, que fica com uma carta a menos.',
     long: 'Brena "tropeça" com a caneca e derrama cerveja na melhor carta de um adversário. A carta encharcada sai do jogo e ninguém além do dono fica sabendo qual era. Se faltar carta numa vaza, ele passa a vez sem valer nada.',
   },
+  molhar_vira: {
+    id: 'molhar_vira', bots: ['brena'], name: 'Molhar Vira', cooldown: 3, color: '#e8a830',
+    short: 'Derrama cerveja na vira: até o fim da mão não existe manilha nem Zap.',
+    long: 'Brena "esbarra" na mesa e a caneca inteira cai sobre a vira. A carta encharcada sai da mesa e, sem vira, não há manilha: até o fim daquela mão nenhuma carta é manilha (nem o Zap) e todas valem pela ordem comum, do 3 ao 4. Vale na hora, até para as cartas já jogadas na vaza em andamento. Recarga de 3 mãos, como a Comer Vira da Luci.',
+  },
   gota_fogo: {
     id: 'gota_fogo', avatar: 'maga', name: 'Gota de Fogo', cooldown: null, uses: 2, color: '#ff8a3a',
     short: 'Uma pequena bola de fogo queima uma carta aleatória de um adversário.',
@@ -102,7 +123,7 @@ export const ABILITY_INFO = {
   troca_rapida: {
     id: 'troca_rapida', avatar: 'berserk', name: 'Troca Rápida', cooldown: null, uses: 4, color: '#5ad8ff',
     short: 'Troca a vira por outra carta sorteada: a manilha muda na hora.',
-    long: 'Num vulto, a loba troca a carta da vira por outra sorteada do monte. A manilha passa a ser a da nova vira imediatamente, inclusive para as cartas que já estão na mesa na vaza em andamento. A carta nova é totalmente aleatória: pode até sair uma do mesmo valor, e aí a manilha não muda. Sem recarga: são 4 usos por partida.',
+    long: 'Num vulto, a loba troca a carta da vira por outra sorteada do monte, sempre de outro valor: a manilha sempre muda. A nova manilha vale imediatamente, inclusive para as cartas que já estão na mesa na vaza em andamento. Sem recarga: são 4 usos por partida.',
   },
   honestidade: {
     id: 'honestidade', bots: ['leni'], name: 'Honestidade', passive: true, color: '#f3dc8a',
@@ -112,11 +133,24 @@ export const ABILITY_INFO = {
 };
 
 /** Habilidades de cada aventureiro (Elsa e a Reina têm mais de uma). */
+/** Ordem do General: o que cada ordem diz (no painel de escolha e nos avisos). */
+export const ORDER_INFO = {
+  virar: { label: 'Jogue virada a sua carta mais forte', short: 'carta forte virada', icon: '🂠' },
+  aceitar: { label: 'Aceite o próximo truco', short: 'aceitar truco', icon: '✔' },
+  correr: { label: 'Corra do próximo truco', short: 'correr do truco', icon: '✘' },
+  pedir: { label: 'Peça truco na sua vez', short: 'pedir truco', icon: '!' },
+  atacar: { label: 'Ataque o seu parceiro', short: 'atacar o parceiro', icon: '⚔' },
+  ajudar: { label: 'Use uma habilidade a meu favor', short: 'ajudar', icon: '✚' },
+  calar: { label: 'Guarde as habilidades (até o fim da próxima mão)', short: 'sem habilidades', icon: '✋' },
+};
+
 export const ABILITIES_BY_AVATAR = {};
 for (const a of Object.values(ABILITY_INFO)) if (a.avatar) (ABILITIES_BY_AVATAR[a.avatar] = ABILITIES_BY_AVATAR[a.avatar] || []).push(a);
 /** Habilidades de cada bot (alguns têm mais de uma). */
 export const ABILITIES_BY_BOT = {};
 for (const a of Object.values(ABILITY_INFO)) for (const b of a.bots || []) (ABILITIES_BY_BOT[b] = ABILITIES_BY_BOT[b] || []).push(a);
+// os personagens jogáveis também podem sentar como bots, com as mesmas habilidades
+for (const [avatar, list] of Object.entries(ABILITIES_BY_AVATAR)) if (!ABILITIES_BY_BOT[avatar]) ABILITIES_BY_BOT[avatar] = list;
 
 /** Junta os dados do servidor (recarga oficial) com os textos locais. */
 export function abilityInfo(app, id) {
@@ -132,7 +166,7 @@ export function usesOf(a, ownerId) {
 }
 
 const ICONS = {
-  clarividencia: {
+  olho: {
     pal: { k: '#0d2410', w: '#eafff0', g: '#3fd16b', d: '#06200e', y: '#ffffff', G: '#9dff9a' },
     rows: [
       '.......G........',
@@ -555,23 +589,135 @@ ICONS.troca_rapida = {
   ],
 };
 
-// Telepatia: o olho da Clarividência em violeta; Substituição Total: as duas cartas em violeta e setas de ouro
-ICONS.telepatia = { pal: { k: '#1c0830', w: '#f6eaff', g: '#b46cff', d: '#2a0a48', y: '#ffffff', G: '#e0a0ff' }, rows: ICONS.clarividencia.rows };
+// Meia Noite: o símbolo da Marca (runa dourada em círculo) e um espelho espiritual
+ICONS.marca = {
+  pal: { k: '#2a1a00', y: '#ffe27a', w: '#ffffff', o: '#c89a2a', b: '#8ad8ff' },
+  rows: [
+    '.....oooooo.....',
+    '...oo......oo...',
+    '..o....y.....o..',
+    '.o.....y......o.',
+    '.o...y.y.y....o.',
+    'o.....yyy......o',
+    'o..yyyywyyyy...o',
+    'o.....yyy......o',
+    'o....y.y.y.....o',
+    'o......y.......o',
+    '.o.....y......o.',
+    '.o....b.b.....o.',
+    '..o..b...b...o..',
+    '...oo.....ooo...',
+    '.....oooooo.....',
+    '................',
+  ],
+};
+
+ICONS.espelho = {
+  pal: { k: '#0c1a2a', f: '#8a9ab8', F: '#d8e4f8', g: '#a8e8ff', w: '#ffffff', d: '#4a7aa0' },
+  rows: [
+    '......kkkk......',
+    '....kkFFFFkk....',
+    '...kFfggggfFk...',
+    '..kFgwgggggdFk..',
+    '..kfgwwggggdfk..',
+    '..kfggwgggddfk..',
+    '..kfgggwggddfk..',
+    '..kfggggggddfk..',
+    '..kfgggggdddfk..',
+    '..kFggggdddgFk..',
+    '...kFfggddfFk...',
+    '....kkffffkk....',
+    '......kffk......',
+    '.....kFffFk.....',
+    '....kkkkkkkk....',
+    '................',
+  ],
+};
+
+// Dara: o martelo descendo e a mesa rachada
+ICONS.martelada = {
+  pal: { k: '#1e1008', m: '#9aa4b0', M: '#dfe6ee', h: '#8a5a2a', T: '#8a5a32', t: '#5a3a1e', y: '#ffd24a' },
+  rows: [
+    '..kkkkkkkk......',
+    '..kMMMMMMk......',
+    '..kmmmmmmkkk....',
+    '..kmmmmmmkhhk...',
+    '..kkkkkkkk.khhk.',
+    '...........khhk.',
+    '.y..y.......khk.',
+    '..y..y.......k..',
+    'y...y...........',
+    'kkkkkkkkkkkkkkk.',
+    'kTTTkTTTTTkTTTk.',
+    'kttk.kttttk.ttk.',
+    'kkk.k.kkk.kkkkk.',
+    '.kt..k...k...k..',
+    '.kt.........tk..',
+    '................',
+  ],
+};
+
+// Brena: a caneca virada derramando sobre a vira
+ICONS.molhar_vira = {
+  pal: { k: '#3a2410', b: '#8a5a2a', m: '#aab0b8', w: '#fff6e0', a: '#f0b840', c: '#f7f0dc', r: '#c0392b' },
+  rows: [
+    '.kkkkkkk........',
+    '.kbbmbbk.kk.....',
+    '.kbbmbbkk..k....',
+    '.kbbmbbk...k....',
+    '.kkkkkkkkkk.....',
+    '.wwwwwww........',
+    '...aaa..........',
+    '...a.a..a.......',
+    '..kkkkkkkkk.....',
+    '..kcacccacck....',
+    '..kcrcaccack.a..',
+    '..kccrrccack....',
+    '..kaccrcaccka...',
+    '..kccacccack....',
+    '..kkkkkkkkkk....',
+    '.aaaaaaaaaaaaa..',
+  ],
+};
+
+// Seirios: o estandarte do general (bandeira com espada cruzada) para a Ordem do General
+ICONS.ordem = {
+  pal: { k: '#1a1208', p: '#8a6a3a', r: '#b0242c', R: '#e04050', y: '#e8c060', w: '#ffffff', s: '#dfe6f0' },
+  rows: [
+    '.y..............',
+    'kpkkkkkkkkkkk...',
+    'kpkRRRRRRRRRRk..',
+    'kpkRrrrsrrrrRRk.',
+    'kpkRrrrsrrrrRk..',
+    'kpkRrsssssrrRRk.',
+    'kpkRrrrsrrrrRk..',
+    'kpkRrrrsrrrrRRk.',
+    'kpkRrrryrrrrRk..',
+    'kpkRRRRRRRRRRRk.',
+    'kpkkkkkkkkkkkk..',
+    'kpk.............',
+    'kpk.............',
+    'kpk.............',
+    'kykk............',
+    'kkk.............',
+  ],
+};
+
+// Telepatia: o olho em violeta; Substituição Total: as duas cartas em violeta e setas de ouro
+ICONS.telepatia = { pal: { k: '#1c0830', w: '#f6eaff', g: '#b46cff', d: '#2a0a48', y: '#ffffff', G: '#e0a0ff' }, rows: ICONS.olho.rows };
 ICONS.substituicao_total = { pal: { ...ICONS.substituicao.pal, c: '#5a1f96', r: '#ff7ae0', m: '#ffd24a' }, rows: ICONS.substituicao.rows };
 
 const cache = new Map();
 
 /** Ícone da habilidade como data URL. gray = em recarga. */
 export function abilityIconURL(id, { gray = false, size = 16 } = {}) {
-  const key = `${id}|${gray}|${size}`;
+  const key = `${id}|${gray}`; // sempre em alta resolução (128×128), o CSS define o tamanho
+  void size;
   if (cache.has(key)) return cache.get(key);
   const icon = ICONS[id];
   if (!icon) return '';
-  const c = document.createElement('canvas');
-  const s = Math.max(1, Math.floor(size / 16));
-  c.width = 16 * s; c.height = 16 * s;
+  const c = iconCanvas(id);
   const ctx = c.getContext('2d');
-  drawBitmap(ctx, icon.rows, 0, 0, icon.pal, s);
   if (gray) {
     const img = ctx.getImageData(0, 0, c.width, c.height);
     const d = img.data;
@@ -586,8 +732,32 @@ export function abilityIconURL(id, { gray = false, size = 16 } = {}) {
   return url;
 }
 
-/** Desenha o ícone num contexto (para efeitos na cena). */
-export function drawAbilityIcon(ctx, id, x, y, scale) {
+// ícone 16×16 ampliado (Scale2x três vezes): bordas suaves em vez de degraus
+const hdIcons = new Map();
+function iconHD(id) {
+  if (hdIcons.has(id)) return hdIcons.get(id);
   const icon = ICONS[id];
-  if (icon) drawBitmap(ctx, icon.rows, x, y, icon.pal, scale);
+  const base = document.createElement('canvas');
+  base.width = 16; base.height = 16;
+  drawBitmap(base.getContext('2d'), icon.rows, 0, 0, icon.pal, 1);
+  const c = upscalePixelArt(base, 3);
+  hdIcons.set(id, c);
+  return c;
+}
+function iconCanvas(id) {
+  const src = iconHD(id);
+  const c = document.createElement('canvas');
+  c.width = src.width; c.height = src.height;
+  c.getContext('2d').drawImage(src, 0, 0);
+  return c;
+}
+
+/** Desenha o ícone num contexto (para efeitos na cena). `scale` = pixels por pixel da arte. */
+export function drawAbilityIcon(ctx, id, x, y, scale) {
+  if (!ICONS[id]) return;
+  const c = iconHD(id);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(c, x, y, 16 * scale, 16 * scale);
+  ctx.restore();
 }

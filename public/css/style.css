@@ -57,20 +57,19 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   position: fixed;
   inset: 0;
   display: block;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
+  image-rendering: auto;
   touch-action: none;
 }
 
-#fx { position: absolute; inset: 0; z-index: 2; pointer-events: none !important; image-rendering: pixelated; }
+#fx { position: absolute; inset: 0; z-index: 2; pointer-events: none !important; image-rendering: auto; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
 #ui > * { pointer-events: none; }
 #ui .panel, #ui button, #ui input, #ui select, #ui .table-card, #ui .chat-panel, #ui .hand, #ui .actions,
 #ui .modal-wrap, #ui .toast, #ui label, #ui .menu, #ui .master-bar, #ui .decision-box { pointer-events: auto; }
 
 .hidden { display: none !important; }
-img { image-rendering: pixelated; }
-img.smooth, .hand-card.deck-sangue img { image-rendering: auto !important; }
+img { image-rendering: auto; }
+img.smooth, .hand-card img, .vira-card, .mini-card { image-rendering: auto !important; }
 
 /* ------------------------------------------------------------------ painéis */
 .panel {
@@ -289,7 +288,7 @@ body[data-screen="table"] .conn { bottom: auto; top: calc(70px + var(--safe-t));
 .char-name { font-size: 20px; color: var(--gold-l); text-shadow: 2px 2px 0 var(--ink); }
 .char-deck { margin-top: 6px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .deck-cards { display: flex; gap: 4px; }
-.deck-cards img { width: 44px; height: 62px; image-rendering: pixelated; filter: drop-shadow(0 3px 0 rgba(0,0,0,0.45)); transition: transform 0.15s; }
+.deck-cards img { width: 44px; height: 62px; image-rendering: auto; filter: drop-shadow(0 3px 0 rgba(0,0,0,0.45)); transition: transform 0.15s; }
 .deck-cards img:nth-child(1) { transform: rotate(-6deg); } .deck-cards img:nth-child(3) { transform: rotate(6deg); }
 .char-card:hover .deck-cards img, .char-card.selected .deck-cards img { transform: translateY(-3px); }
 .deck-name { color: var(--muted); font-size: 20px; }
@@ -342,7 +341,7 @@ body[data-screen="table"] .conn { bottom: auto; top: calc(70px + var(--safe-t));
 
 .rules h3 { font-size: 20px; color: var(--gold-l); margin: 16px 0 6px; text-shadow: 2px 2px 0 var(--ink); font-weight: normal; }
 .rule-cards { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
-.mini-card { width: 44px; height: 62px; box-shadow: 0 3px 0 rgba(0,0,0,0.4); }
+.mini-card { width: 44px; height: 62px; image-rendering: auto; filter: drop-shadow(0 3px 0 rgba(0,0,0,0.4)); }
 
 .settings-group { margin-bottom: 14px; }
 .group-title { color: var(--gold-l); margin-bottom: 6px; text-shadow: 2px 2px 0 var(--ink); }
@@ -398,7 +397,7 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .tricks i.win { background: #6fcf5a; } .tricks i.lose { background: #d1503a; } .tricks i.tie { background: #c9b48c; }
 
 .vira-box { position: fixed; left: 14px; bottom: calc(76px + var(--safe-b)); display: flex; gap: 10px; align-items: center; background: rgba(26,13,7,0.78); padding: 8px 12px 8px 8px; box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 2px #5c3a22; pointer-events: auto; }
-.vira-card { width: 66px; height: 93px; box-shadow: 0 4px 0 rgba(0,0,0,0.5); }
+.vira-card { width: 66px; height: 93px; image-rendering: auto; filter: drop-shadow(0 4px 0 rgba(0,0,0,0.5)); }
 .vira-info { display: flex; flex-direction: column; line-height: 1.15; }
 /* Comer Vira: no lugar da carta ficam a marca dela e as migalhas */
 .vira-card.eaten { position: relative; background: rgba(0, 0, 0, 0.32); box-shadow: inset 0 0 0 2px rgba(255, 240, 200, 0.22); }
@@ -409,6 +408,15 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .vira-card.eaten i:nth-child(4) { left: 68%; top: 56%; width: 3px; height: 3px; }
 .vira-card.eaten i:nth-child(5) { left: 30%; top: 44%; width: 4px; height: 3px; background: #d8c690; }
 .vira-box.no-vira .manilha-val { color: #ff9a7a; font-size: 24px; }
+/* Molhar Vira: a carta continua ali, encharcada de cerveja e pingando */
+.vira-card.wet { position: relative; box-shadow: none; filter: none; }
+.vira-card.wet img { width: 100%; height: 100%; display: block; image-rendering: auto; filter: sepia(0.85) saturate(1.6) hue-rotate(-12deg) brightness(0.82) drop-shadow(0 4px 0 rgba(0,0,0,0.5)); border-radius: 5px; }
+.vira-card.wet::after { content: ''; position: absolute; inset: 0; border-radius: 4px; background: linear-gradient(180deg, rgba(255, 246, 224, 0.55) 0 10%, rgba(240, 184, 64, 0.35) 10% 100%); mix-blend-mode: multiply; }
+.vira-card.wet .drip { position: absolute; bottom: -6px; width: 4px; height: 7px; background: #f0b840; box-shadow: 0 0 0 1px rgba(58, 32, 8, 0.6); animation: drip 1.6s ease-in infinite; }
+.vira-card.wet .drip:nth-of-type(1) { left: 18%; } .vira-card.wet .drip:nth-of-type(2) { left: 52%; animation-delay: 0.5s; } .vira-card.wet .drip:nth-of-type(3) { left: 80%; animation-delay: 1.1s; }
+@keyframes drip { 0% { transform: translateY(-6px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(10px); opacity: 0; } }
+.vira-box.soaked { animation: vira-soak 1.5s ease-out; }
+@keyframes vira-soak { 0%, 15% { box-shadow: 0 0 0 3px #f0b840, 0 0 26px #f0b840; transform: translateY(0); } 25% { transform: translateY(3px); } 40% { transform: translateY(-2px); } 100% { box-shadow: 0 0 0 0 rgba(240, 184, 64, 0); transform: none; } }
 .vira-box.chomped { animation: vira-chomp 1.3s ease-out; }
 @keyframes vira-chomp {
   0%, 10% { transform: scale(1); box-shadow: 0 0 0 3px #ffb36a, 0 0 26px #ffb36a; }
@@ -416,12 +424,23 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 179, 106, 0); }
 }
 /* Sentinela Espectral: o que ela diz, preso em cima do quadro da vira (só quem invocou e o parceiro veem) */
+.vira-chips { position: absolute; left: 0; bottom: 100%; margin-bottom: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
+.vira-chips .sentinel-chip { position: static; margin: 0; }
+.sentinel-chip.table-ward { color: #e0f6ff; background: rgba(26, 52, 80, 0.94); box-shadow: 0 0 0 2px var(--ink), 0 0 12px rgba(200, 240, 255, 0.5); }
+.sentinel-chip.table-ward img { animation: none; }
 .sentinel-chip {
   position: absolute; left: 0; bottom: 100%; margin-bottom: 8px; display: flex; gap: 6px; align-items: center; white-space: nowrap;
   padding: 3px 9px 4px 6px; font-size: 20px; line-height: 1; color: #cfeeff; background: rgba(10, 26, 52, 0.92);
   box-shadow: 0 0 0 2px var(--ink), 0 0 12px rgba(122, 216, 255, 0.45);
 }
-.sentinel-chip img { width: 20px; height: 20px; image-rendering: pixelated; animation: sentinel-bob 2.4s ease-in-out infinite; }
+.sentinel-chip img { width: 20px; height: 20px; image-rendering: auto; animation: sentinel-bob 2.4s ease-in-out infinite; }
+.sentinel-chip.cheer { color: #0c2a10; background: #8ff0a8; box-shadow: 0 0 0 2px var(--ink), 0 0 16px rgba(143, 240, 168, 0.85); animation: sentinel-cheer 0.8s ease-in-out infinite; }
+@keyframes sentinel-cheer { 50% { transform: translateY(-3px); } }
+#hud.sentinel-cheer::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 30;
+  background: radial-gradient(ellipse at center, rgba(180, 255, 200, 0) 40%, rgba(150, 255, 180, 0.35) 100%);
+  animation: sentinel-scream 1.4s ease-out both;
+}
 .sentinel-chip.alert { color: #fff; background: #8a1424; box-shadow: 0 0 0 2px var(--ink), 0 0 16px rgba(255, 80, 90, 0.85); animation: sentinel-alert 0.9s steps(2) infinite; }
 @keyframes sentinel-bob { 50% { transform: translateY(-3px); } }
 @keyframes sentinel-alert { 50% { background: #c0283a; } }
@@ -478,6 +497,8 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .plate.acting .plate-timer { display: block; }
 .plate-timer i { display: block; height: 100%; width: 0; background: var(--gold); }
 .plate.me { left: 14px; top: auto; bottom: calc(14px + var(--safe-b)); transform: none !important; }
+/* marcado / espelhos na minha plaquinha: ao lado dela, para não subir por cima do quadro da vira */
+.plate.me .plate-status { position: absolute; left: calc(100% + 8px); bottom: 4px; white-space: nowrap; }
 
 .bubble {
   position: absolute; left: 0; top: 0;
@@ -517,7 +538,8 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   transition: transform 0.15s ease-out, filter 0.15s;
   filter: drop-shadow(0 6px 0 rgba(0,0,0,0.45));
 }
-.hand-card img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.hand-card img { width: 100%; height: 100%; display: block; image-rendering: auto; }
+.hand-card::after, .hand-card::before { border-radius: 7px; }
 .hand-card:nth-child(1):nth-last-child(3) { transform: rotate(-7deg) translateY(10px); }
 .hand-card:nth-child(3):nth-last-child(1) { transform: rotate(7deg) translateY(10px); }
 .hand-card:nth-child(1):nth-last-child(2) { transform: rotate(-4deg) translateY(4px); }
@@ -530,7 +552,7 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   margin: 0 min(-2px, calc((var(--cw) - (var(--avail) - var(--cw)) / var(--gaps)) / -2));
   transform: rotate(var(--rot, 0deg)) translateY(var(--dy, 0px));
 }
-.hand-card.ghost-card img { box-shadow: 0 0 0 2px rgba(143, 240, 220, 0.95), 0 0 14px rgba(143, 240, 220, 0.7); }
+.hand-card.ghost-card img { filter: drop-shadow(0 0 2px rgba(143, 240, 220, 0.95)) drop-shadow(0 0 9px rgba(143, 240, 220, 0.75)); }
 .ghost-tag {
   position: absolute; left: 50%; bottom: 30%; transform: translateX(-50%);
   font-size: 20px; line-height: 1; color: #062a26; background: #8ff0dc; padding: 1px 6px 3px;
@@ -555,7 +577,7 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 }
 /* a minha carta roubada: mãos espectrais a levam embora */
 .steal-ghost { position: fixed; left: 50%; bottom: 40px; width: 110px; margin-left: -55px; z-index: 40; pointer-events: none; animation: steal-away 1.9s ease-in both; }
-.steal-ghost img { display: block; width: 100%; image-rendering: pixelated; }
+.steal-ghost img { display: block; width: 100%; image-rendering: auto; }
 .steal-ghost .sg-hand { position: absolute; left: 50%; top: -34px; width: 72px; margin-left: -36px; filter: drop-shadow(0 0 10px #8ff0dc); animation: steal-hand 1.9s ease-out both; }
 @keyframes steal-away {
   0% { transform: translateY(60px); opacity: 0; }
@@ -658,6 +680,9 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 /* decisões (truco / mão de onze) */
 .decision { position: absolute; inset: 0; z-index: 3; display: none; align-items: center; justify-content: center; padding: 0 12px 230px; }
 .decision.show { display: flex; }
+.decision.tall { padding: 12px; }
+.decision.tall .decision-box { max-height: calc(100vh - 24px); overflow-y: auto; }
+.order-box .dec-title { font-size: 34px; }
 .decision-box { text-align: center; max-width: 560px; animation: pop 0.2s ease-out; }
 .dec-title { font-size: 40px; color: var(--gold-l); text-shadow: 4px 4px 0 #5a1206; margin-bottom: 6px; }
 .decision-box.lvl6 .dec-title { color: #ff9a3a; } .decision-box.lvl9 .dec-title { color: #ff6a4a; } .decision-box.lvl12 .dec-title { color: #ff4a6a; }
@@ -708,7 +733,7 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   background: rgba(0, 0, 0, 0.35); border: 0; padding: 3px 9px 5px 4px; min-height: 40px;
   box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px #6b4226;
 }
-.spec-btn img { width: 32px; height: 32px; object-fit: cover; object-position: top; box-shadow: 0 0 0 2px var(--ink); image-rendering: pixelated; }
+.spec-btn img { width: 32px; height: 32px; object-fit: cover; object-position: top; box-shadow: 0 0 0 2px var(--ink); image-rendering: auto; }
 .spec-btn .spec-ico { width: 32px; height: 32px; display: grid; place-items: center; font-size: 26px; color: var(--gold-l); }
 .spec-btn .spec-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spec-btn.team0 { box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px #6b4226, inset 0 -5px 0 var(--team0); }
@@ -740,6 +765,8 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 }
 .forge-tag.sombra { background: #2c1f5c; color: #d6ccff; }
 .forge-tag.falsa { background: #f0cf6a; color: #3a2406; }
+.forge-tag.manga { background: #5a1a6a; color: #f0d0ff; }
+.plate-vision.plate-open .po-card.forged-manga img { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #d79bff; }
 .plate.me.pov .plate-name { color: var(--gold-l); }
 /* cartas abertas na plaquinha (mesa inteira) */
 .plate-vision.plate-open { gap: 3px; }
@@ -843,11 +870,15 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   box-shadow: inset 0 -4px 0 rgba(0,0,0,0.35), inset 0 3px 0 rgba(255,255,255,0.18), 0 0 0 3px var(--ink), 0 6px 0 3px rgba(0,0,0,0.35);
   text-align: left;
 }
-.btn.ability.ab-clarividencia { background: #1f4a2c; --ab: #7cff8a; }
+.btn.ability.ab-marca { background: #4a3a08; --ab: #ffe27a; }
+.btn.ability.ab-ordem { background: #5a1a1e; --ab: #ffd76a; }
+.btn.ability.ab-espelho { background: #1a3450; --ab: #c8f0ff; }
+.btn.ability.ab-martelada { background: #5a2a10; --ab: #ffa860; }
+.btn.ability.ab-molhar_vira { background: #4a3008; --ab: #e8a830; }
 .btn.ability.ab-reflexao { background: #4a4a5a; --ab: #fff3a0; }
 .btn.ability.ab-pancada { background: #5a2414; --ab: #ff8a5a; }
 .btn.ability.ab-manga { background: #3e1f5a; --ab: #d79bff; }
-.btn.ability .ab-icon { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
+.btn.ability .ab-icon { width: 32px; height: 32px; image-rendering: auto; flex: none; }
 .ab-text { display: flex; flex-direction: column; gap: 3px; }
 .ab-name { line-height: 1; color: var(--parch); }
 .btn.ability.ready .ab-name { color: var(--ab); }
@@ -870,8 +901,25 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 
 /* escolha de alvo */
 .ability-choose .dec-title { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.ability-choose .ab-icon { width: 48px; height: 48px; image-rendering: pixelated; }
-.ability-choose.ab-clarividencia .dec-title { color: #9dff9a; }
+.ability-choose .ab-icon { width: 48px; height: 48px; image-rendering: auto; }
+.ability-choose.ab-marca .dec-title { color: #ffe27a; }
+.ability-choose.ab-ordem .dec-title { color: #ffd76a; }
+.ability-choose.ab-espelho .dec-title { color: #c8f0ff; }
+.ability-choose .dec-hint { max-width: 560px; margin: -4px auto 12px; font-size: 18px; line-height: 1.2; color: #d8c8a8; text-align: center; }
+.target-btn.ward-table img { object-fit: contain; image-rendering: auto; background: #3a2412; padding: 10px; }
+/* Ordem do General: a lista de ordens */
+.order-list { display: flex; flex-direction: column; gap: 5px; margin: 2px auto 12px; max-width: 560px; }
+.order-btn {
+  font-family: inherit; font-size: 20px; color: var(--parch); text-align: left; line-height: 1.1;
+  display: grid; grid-template-columns: 28px 1fr; column-gap: 8px; align-items: center;
+  background: rgba(0,0,0,0.35); border: 0; padding: 5px 12px; cursor: pointer;
+  box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 2px #6b4226;
+}
+.order-btn b { color: #ffd76a; font-size: 22px; text-align: center; }
+.order-btn small { grid-column: 2; font-size: 16px; color: #c8a88a; }
+.order-btn:hover:not(:disabled), .order-btn:focus-visible { box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 2px var(--gold), 0 0 14px rgba(255, 210, 90, 0.6); color: var(--gold-l); outline: none; }
+.order-btn.off { opacity: 0.55; cursor: not-allowed; }
+.order-btn.off b { color: #8a7a6a; }
 .ability-choose.ab-reflexao .dec-title { color: #fff3a0; }
 .target-row { display: flex; justify-content: center; gap: 14px; margin: 4px 0 14px; flex-wrap: wrap; }
 .target-btn {
@@ -907,13 +955,13 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 }
 .forge-box { max-width: min(96vw, 600px); box-shadow: 0 0 0 3px var(--ink), 0 0 0 6px #3a2a6a, 0 0 0 9px var(--ink), 0 0 26px rgba(120, 96, 220, 0.6); }
 .forge-box .dec-title { display: flex; align-items: center; justify-content: center; gap: 8px; color: #c8bcff; }
-.forge-box .ab-icon { width: 40px; height: 40px; image-rendering: pixelated; }
+.forge-box .ab-icon { width: 40px; height: 40px; image-rendering: auto; }
 .forge-hint { display: flex; justify-content: space-between; color: var(--muted); margin: 0 4px 4px; }
 .forge-grid { display: flex; gap: 3px; justify-content: center; margin-bottom: 12px; }
 .forge-col { display: flex; flex-direction: column; gap: 3px; padding: 3px; }
 .forge-col.manilha { background: rgba(255, 210, 74, 0.16); box-shadow: 0 0 0 2px #9a6a1c; }
 .forge-card { border: 0; padding: 0; background: none; cursor: pointer; line-height: 0; }
-.forge-card img { width: 46px; height: 65px; image-rendering: pixelated; transition: transform 0.1s; }
+.forge-card img { width: 46px; height: 65px; image-rendering: auto; transition: transform 0.1s; }
 .forge-card:hover img, .forge-card:focus-visible img { transform: translateY(-4px) scale(1.12); filter: drop-shadow(0 0 6px #a898ff); }
 .forge-card:focus-visible { outline: none; }
 .forge-card:disabled { cursor: not-allowed; opacity: 0.25; }
@@ -974,7 +1022,7 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .plate-abs { display: inline-flex; gap: 0; }
 /* Magias da Elsa: a minha carta queima, é fulminada ou congela e estilhaça */
 .destroy-ghost { position: fixed; left: 50%; bottom: 40px; width: 110px; margin-left: -55px; z-index: 40; pointer-events: none; }
-.destroy-ghost img { display: block; width: 100%; image-rendering: pixelated; }
+.destroy-ghost img { display: block; width: 100%; image-rendering: auto; }
 .destroy-ghost::after { content: ''; position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .destroy-ghost.fogo { animation: ghost-rise 0.5s ease-out both, burn-away 1.2s ease-in 0.6s forwards; }
 .destroy-ghost.fogo::after { background: linear-gradient(0deg, #ff4a1a, #ffb347 45%, rgba(255,180,70,0) 80%); mix-blend-mode: screen; animation: burn-glow 1.2s ease-in 0.6s forwards; }
@@ -1017,7 +1065,7 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 /* Cerveja: a carta encharcada escorre e some */
 .soaked-ghost {
   position: fixed; left: 50%; bottom: 40px; width: 110px; margin-left: -55px; z-index: 40; pointer-events: none;
-  image-rendering: pixelated; animation: soaked 2.1s ease-in forwards;
+  image-rendering: auto; animation: soaked 2.1s ease-in forwards;
 }
 @keyframes soaked {
   0% { transform: translateY(0) rotate(0); filter: sepia(0.3) drop-shadow(0 0 0 #f0b840); opacity: 1; }
@@ -1037,21 +1085,21 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 }
 
 /* alguém está vendo minhas cartas */
-.hand.watched .hand-card img { box-shadow: 0 0 0 2px rgba(124,255,138,0.9), 0 0 14px rgba(124,255,138,0.7); }
+.hand.watched .hand-card img { box-shadow: 0 0 0 2px rgba(122,216,255,0.9), 0 0 14px rgba(122,216,255,0.7); }
 
-/* Clarividência ativa: cartas do alvo na plaquinha e vinheta verde */
-.plate.has-vision { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #2f7a3c, 0 0 18px rgba(124,255,138,0.6); z-index: 1; }
+/* Sentinela (ou Telepatia): cartas reveladas na plaquinha do adversário e vinheta azul */
+.plate.has-vision { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #2a5a8a, 0 0 18px rgba(122,216,255,0.6); z-index: 1; }
 .plate-vision { display: flex; gap: 4px; justify-content: center; margin-top: 4px; }
-/* Clarividência do parceiro: as cartas que ele mostra, com o nome dele por cima */
+/* Sentinela do parceiro: as cartas que ela mostra, com o nome dele por cima */
 .plate-vision.shared { flex-wrap: wrap; }
-.plate-vision .vp-from { flex: 0 0 100%; text-align: center; color: #9dff9a; font-size: 20px; line-height: 1; margin-bottom: 2px; text-shadow: 1px 1px 0 var(--ink); }
-.plate-vision img { width: 56px; height: 79px; image-rendering: pixelated; animation: vision-card 2.2s ease-in-out infinite; }
+.plate-vision .vp-from { flex: 0 0 100%; text-align: center; color: #bfeaff; font-size: 20px; line-height: 1; margin-bottom: 2px; text-shadow: 1px 1px 0 var(--ink); }
+.plate-vision img { width: 56px; height: 79px; image-rendering: auto; animation: vision-card 2.2s ease-in-out infinite; }
 .plate-vision img:nth-child(2) { animation-delay: 0.3s; } .plate-vision img:nth-child(3) { animation-delay: 0.6s; }
-@keyframes vision-card { 50% { filter: drop-shadow(0 0 5px #7cff8a); transform: translateY(-2px); } }
+@keyframes vision-card { 50% { filter: drop-shadow(0 0 5px #7ad8ff); transform: translateY(-2px); } }
 .vp-empty { color: var(--muted); }
 #hud.vision-on::before {
   content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(ellipse at center, transparent 58%, rgba(60, 220, 100, 0.22) 100%);
+  background: radial-gradient(ellipse at center, transparent 58%, rgba(90, 180, 255, 0.2) 100%);
   animation: vision-vignette 3s ease-in-out infinite;
 }
 @keyframes vision-vignette { 50% { opacity: 0.55; } }
@@ -1080,14 +1128,14 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 
 /* plaquinhas: habilidade e efeitos */
 .plate-ab { display: inline-flex; align-items: center; gap: 2px; margin-right: 8px; vertical-align: middle; }
-.plate-ab img { width: 24px; height: 24px; image-rendering: pixelated; }
+.plate-ab img { width: 24px; height: 24px; image-rendering: auto; }
 .plate-ab b { font-weight: normal; font-size: 20px; line-height: 1; color: var(--muted); }
 .plate-ab.limited.ready b.uses { color: var(--gold); }
 /* Honestidade: com a Leni na mesa, os botões ficam apagados e selados */
 .btn.ability.sealed { background: #3a3430; }
 .btn.ability.sealed .ab-icon, .btn.ability.sealed .ab-text { filter: grayscale(1) brightness(0.8); }
 .btn.ability.sealed .ab-pips i.on { background: rgba(0,0,0,0.55); box-shadow: 0 0 0 1px var(--ink); }
-.ab-seal { position: absolute; left: -8px; top: -10px; width: 22px; height: 22px; image-rendering: pixelated; filter: drop-shadow(0 0 3px rgba(255, 240, 190, 0.9)); }
+.ab-seal { position: absolute; left: -8px; top: -10px; width: 22px; height: 22px; image-rendering: auto; filter: drop-shadow(0 0 3px rgba(255, 240, 190, 0.9)); }
 .plate-ab.sealed { opacity: 0.55; }
 .ab-cd.uses { background: #3a2a10; color: var(--gold-l); box-shadow: 0 0 0 2px var(--gold); }
 .ab-pips.uses i.on { background: var(--gold); box-shadow: 0 0 4px rgba(255, 210, 74, 0.8); }
@@ -1099,20 +1147,25 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .plate-status { display: flex; gap: 6px; justify-content: center; }
 .plate-fx { font-size: 20px; padding: 0 4px 2px; box-shadow: 0 0 0 2px var(--ink); }
 .plate-fx.blind { background: #fff3a0; color: #3a2a06; }
-.plate-fx.seen { background: #1f4a2c; color: #9dff9a; }
+.plate-fx.seen { background: #10284e; color: #bfeaff; }
+.plate-fx.marked { background: #4a3a08; color: #ffe27a; animation: mark-pulse 1.6s ease-in-out infinite; }
+.plate-fx.mirror { background: #1a3450; color: #e0f6ff; }
+.plate-fx.ordered { background: #5a1a1e; color: #ffd76a; }
+.plate-fx.ordered.silenced { background: #3a3e48; color: #dfe6ee; }
+@keyframes mark-pulse { 50% { box-shadow: 0 0 0 2px var(--ink), 0 0 10px #ffe27a; } }
 .plate.is-blind { box-shadow: 0 0 0 2px var(--ink), 0 0 16px rgba(255, 250, 200, 0.9); }
 
 /* tela de escolha: habilidade do personagem */
 .char-abilities { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; width: 100%; }
 .char-ability { display: flex; gap: 8px; align-items: flex-start; text-align: left; background: rgba(0,0,0,0.28); padding: 6px 8px; box-shadow: 0 0 0 2px var(--ink); }
-.char-ability img { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
+.char-ability img { width: 32px; height: 32px; image-rendering: auto; flex: none; }
 .ca-name { color: var(--gold-l); }
 .ca-cd { color: var(--muted); }
 .ca-desc { color: var(--parch); font-size: 20px; line-height: 1.15; }
 .rules-abilities { display: flex; flex-direction: column; gap: 8px; }
 .rules-ability { display: flex; gap: 10px; align-items: flex-start; }
 .rules-ability b { font-weight: normal; color: var(--gold-l); }
-.rules-ability img { width: 32px; height: 32px; image-rendering: pixelated; flex: none; margin-top: 2px; }
+.rules-ability img { width: 32px; height: 32px; image-rendering: auto; flex: none; margin-top: 2px; }
 
 /* ------------------------------------------------------------------ responsivo */
 @media (min-width: 601px) and (min-height: 521px) {
@@ -1227,6 +1280,9 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   .forge-col { gap: 2px; padding: 1px; }
   .forge-hint { font-size: 20px; }
   .target-btn img { width: 60px; height: 60px; }
+  .order-btn { font-size: 18px; padding: 5px 9px; }
+  .order-btn small { font-size: 14px; }
+  .ability-choose .dec-hint { font-size: 15px; }
   .bg-label { font-size: 30px; top: 38%; }
   .bg-sub { top: calc(38% + 40px); }
   .char-abilities { gap: 3px; margin-top: 4px; }
@@ -1263,6 +1319,66 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 
 @media (prefers-reduced-motion: reduce) {
   .hand.playable .hand-card, .btn.truco, .logo-main, .status-banner.mine { animation: none; }
-  .btn.ability.ready, .bg-flare, .bg-label, .plate-vision img, #hud.vision-on::before, #hud.mind-on::before, .hand-card.forced, .hand.forge-pick .hand-card, .hand-card.deck-sombra img, .hand-card.deck-sombra::before, .hand-card.deck-violeta img, .hand-card.deck-violeta::after, .hand-card.deck-luxo::after, .hand-card.deck-elemental img, .hand-card.deck-alcateia::after, .sentinel-chip img, .sentinel-chip.alert { animation: none !important; }
-  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in, .hand-card.shadow-morph, .hand-card.forge-morph, .soaked-ghost, .destroy-ghost, .destroy-ghost::after, .vira-box.swapped, .vira-box.swapped .vira-card, .hand-card.ghost-in, .hand-card.shadow-in, .steal-ghost, .steal-ghost .sg-hand, .vira-box.chomped, #hud.sentinel-scream::after { animation-duration: 0.01s !important; }
+  .btn.ability.ready, .bg-flare, .bg-label, .plate-vision img, #hud.vision-on::before, #hud.mind-on::before, .hand-card.forced, .hand.forge-pick .hand-card, .hand-card.deck-sombra img, .hand-card.deck-sombra::before, .hand-card.deck-violeta img, .hand-card.deck-violeta::after, .hand-card.deck-luxo::after, .hand-card.deck-elemental img, .hand-card.deck-alcateia::after, .sentinel-chip img, .sentinel-chip.alert, .sentinel-chip.cheer, .plate-fx.marked, .vira-card.wet .drip { animation: none !important; }
+  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in, .hand-card.shadow-morph, .hand-card.forge-morph, .soaked-ghost, .destroy-ghost, .destroy-ghost::after, .vira-box.swapped, .vira-box.swapped .vira-card, .hand-card.ghost-in, .hand-card.shadow-in, .steal-ghost, .steal-ghost .sg-hand, .vira-box.chomped, .vira-box.soaked, #hud.sentinel-scream::after, #hud.sentinel-cheer::after { animation-duration: 0.01s !important; }
 }
+
+/* ==========================================================================
+   1.19 — alta resolução: tipografia
+   Cinzel (títulos, botões, placares) e Alegreya (textos). Os símbolos que só a
+   fonte de pixel tinha (♠ ♥ ⚙ ✕...) passam a vir das fontes do sistema.
+   ========================================================================== */
+@font-face { font-family: 'Cinzel'; src: url('../assets/fonts/cinzel-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'Cinzel'; src: url('../assets/fonts/cinzel-900.woff2') format('woff2'); font-weight: 900; font-display: swap; }
+@font-face { font-family: 'Cinzel Decorative'; src: url('../assets/fonts/cinzel-deco-900.woff2') format('woff2'); font-weight: 900; font-display: swap; }
+@font-face { font-family: 'Alegreya'; src: url('../assets/fonts/alegreya-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Alegreya'; src: url('../assets/fonts/alegreya-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+
+:root {
+  --serif: 'Alegreya', Georgia, 'Times New Roman', serif;
+  --display: 'Cinzel', 'Alegreya', Georgia, serif;
+}
+html, body {
+  font-family: var(--serif);
+  font-size: 21px;
+  font-variant-numeric: lining-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+.btn, .icon-btn, .quick, .btn.mini, button.mini, .panel-title, .modal-title, .adm-title, .loading-title, .dec-title,
+.big-result, .score-num, .manilha-val, .logo-small, .logo-sub, .tc-name, .char-name, .me-name, .group-title, .rules h3,
+.slot-name, .spec-lbl, .tname, .status-banner, .blind-tag, .manilha-tag, .forge-tag, .ghost-tag, .badge-count, .vira-info {
+  font-family: var(--display);
+  font-weight: 700;
+}
+.btn { letter-spacing: 0.02em; text-shadow: 0 2px 2px rgba(42, 18, 6, 0.85); }
+.btn.gold { text-shadow: 0 1px 0 rgba(255, 238, 190, 0.9); }
+.btn.truco { font-weight: 900; letter-spacing: 0.04em; text-shadow: 0 3px 3px rgba(58, 6, 2, 0.9); }
+.icon-btn { font-family: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols 2', 'DejaVu Sans', sans-serif; font-size: 26px; font-weight: 400; text-shadow: 0 2px 2px var(--ink); }
+.panel-title, .modal-title, .adm-title, .big-result, .score-num, .manilha-val { text-shadow: 0 2px 3px var(--ink), 0 0 1px var(--ink); }
+.score-num, .dec-title, .loading-title { font-weight: 900; }
+
+/* logotipo: letras em folha de ouro com contorno e sombra suaves */
+.logo-main {
+  font-family: 'Cinzel Decorative', 'Cinzel', Georgia, serif;
+  font-weight: 900;
+  font-size: 68px;
+  line-height: 1.05;
+  letter-spacing: 2px;
+  color: transparent;
+  background: linear-gradient(180deg, #fff6cf 0%, #ffd56e 38%, #e2a23a 62%, #b06a1c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  text-shadow: none;
+  -webkit-text-stroke: 1.5px rgba(90, 18, 6, 0.9);
+  filter: drop-shadow(0 3px 0 #5a1206) drop-shadow(0 0 3px rgba(90, 18, 6, 0.9)) drop-shadow(0 10px 14px rgba(0, 0, 0, 0.55));
+  animation: logo-glow-hd 3s ease-in-out infinite;
+}
+@keyframes logo-glow-hd {
+  0%, 100% { filter: drop-shadow(0 3px 0 #5a1206) drop-shadow(0 0 3px rgba(90, 18, 6, 0.9)) drop-shadow(0 10px 14px rgba(0, 0, 0, 0.55)); }
+  50% { filter: drop-shadow(0 3px 0 #5a1206) drop-shadow(0 0 3px rgba(90, 18, 6, 0.9)) drop-shadow(0 0 18px rgba(255, 180, 70, 0.55)); }
+}
+@media (max-width: 760px) {
+  .logo-main { font-size: clamp(30px, 10.5vw, 46px); letter-spacing: 1px; -webkit-text-stroke: 1px rgba(90, 18, 6, 0.9); }
+}
+@media (prefers-reduced-motion: reduce) { .logo-main { animation: none; } }

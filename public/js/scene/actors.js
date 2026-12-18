@@ -3,7 +3,35 @@
 import { WORLD } from './camera.js';
 import { CHARACTERS, charImages } from '../characters.js';
 import { cardCanvas } from '../cards-art.js';
-import { drawText, textWidth } from '../pixel.js';
+import { upscalePixelArt } from '../pixel-hd.js';
+
+// pequenos símbolos de pixel art (notas, olho, runa, bandeira) ampliados com Scale2x e suavizados
+const bmpCache = new Map();
+function bitmapHD(rows, pal) {
+  const key = rows.join('/') + '|' + Object.entries(pal).join(',');
+  let c = bmpCache.get(key);
+  if (!c) {
+    const b = document.createElement('canvas');
+    b.width = rows[0].length; b.height = rows.length;
+    const x = b.getContext('2d');
+    rows.forEach((row, ry) => [...row].forEach((ch, rx) => { if (pal[ch]) { x.fillStyle = pal[ch]; x.fillRect(rx, ry, 1, 1); } }));
+    c = upscalePixelArt(b, 3);
+    bmpCache.set(key, c);
+  }
+  return c;
+}
+function drawBitmapHD(ctx, rows, pal, x, y, s) {
+  const c = bitmapHD(rows, pal);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(c, x, y, rows[0].length * s, rows.length * s);
+  ctx.restore();
+}
+function sparkle(ctx, x, y, r) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r); ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r);
+  ctx.fill();
+}
 
 const BOTTOM_Y = -0.57; // cintura (escondida sob o tampo)
 
@@ -73,12 +101,16 @@ export class Actor {
     this.lastBox = null;
     this.deck = 'normal';
     // efeitos de habilidades
-    this.glowEyes = null;    // cor dos olhos brilhando (Clarividência ativa)
+    this.glowEyes = null;    // cor dos olhos brilhando (Sentinela ou Telepatia ativa)
     this.blinded = false;    // ofuscado pela Reflexão
-    this.watched = false;    // alguém vê as cartas dele ('clarividencia' | 'telepatia')
+    this.watched = false;    // alguém vê as cartas dele ('sentinela' | 'telepatia')
+    this.marked = false;     // Marca da Reverberação sobre ele
+    this.ordered = null;     // Ordem do General à espera ('virar', 'aceitar', 'correr', 'pedir')
+    this.silenced = false;   // Ordem do General: proibido de usar habilidades
+    this.facesKind = null;   // de onde vêm as cartas reveladas no leque ('sentinela' | 'telepatia')
     this.persuaded = false;  // Persuasão: a próxima carta mais forte sai virada
     this.faces = null;       // cartas reveladas (só para quem tem a visão)
-    this.facesStyle = null;  // 'open' = espectador vendo as cartas (sem o contorno da Clarividência)
+    this.facesStyle = null;  // 'open' = espectador vendo as cartas (sem o contorno da Sentinela)
     this.hideFanUntil = 0;   // cartas no ar (Pancada)
   }
 
@@ -245,7 +277,7 @@ export class Actor {
         ctx.fillRect(lx - w / 2, ly + h / 2 - Math.max(1, h * 0.3), w, Math.max(1, h * 0.3));
       });
     }
-    // olhos brilhando (Clarividência)
+    // olhos brilhando (Sentinela ou Telepatia)
     if (this.glowEyes && this.ch.eyes && this.ch.eyes.length) {
       const pulse = (0.7 + 0.3 * Math.sin(now * 6)) * (this.glowSoft ? 0.55 : 1);
       for (const [ex, ey, ew] of this.ch.eyes) {
@@ -303,13 +335,14 @@ export class Actor {
       ctx.save();
       ctx.rotate(a);
       if (faces) {
-        // cartas reveladas pela Clarividência: contorno verde pulsando
+        // cartas reveladas: contorno azul (Sentinela) ou violeta (Telepatia) pulsando
         // (para o espectador, cartas abertas com um contorno escuro discreto)
         const fimg = cardCanvas(faces[i], { size: 'sm', deck: (this.faceDecks && this.faceDecks[i]) || this.deck || 'normal' });
         const open = this.facesStyle === 'open';
         const k = open ? 1.35 : 1.25;
         const pulse = 0.55 + 0.35 * Math.sin(now * 5 + i);
-        ctx.fillStyle = open ? 'rgba(26,13,7,0.85)' : `rgba(124,255,138,${pulse})`;
+        const rgb = this.facesKind === 'telepatia' ? '206,128,255' : this.facesKind === 'sentinela' ? '122,216,255' : '124,255,138';
+        ctx.fillStyle = open ? 'rgba(26,13,7,0.85)' : `rgba(${rgb},${pulse})`;
         ctx.fillRect(-cw * k / 2 - u, -ch * k - u, cw * k + 2 * u, ch * k + 2 * u);
         ctx.drawImage(fimg, -cw * k / 2, -ch * k, cw * k, ch * k);
       } else ctx.drawImage(i === 0 ? img : cardCanvas(null, { size: 'sm', deck: backOf(i) }), -cw / 2, -ch, cw, ch);
@@ -324,20 +357,32 @@ export class Actor {
     const e = EMOTES[this.emote.kind];
     if (!e) return;
     const k = now - this.emote.start;
-    const s = Math.max(2, Math.round(u * 1.6));
-    const tw = textWidth(e.text) * s;
-    const bw = tw + s * 6, bh = s * 13;
+    const s = Math.max(2, u * 1.6);
+    const symbol = /[♪♥★]/.test(e.text);
+    ctx.save();
+    ctx.font = symbol ? `${Math.round(s * 9)}px "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", sans-serif` : `900 ${Math.round(s * 8.4)}px Cinzel, Georgia, serif`;
+    const tw = ctx.measureText(e.text).width;
+    const bw = tw + s * 7, bh = s * 12;
     const toLeft = this.rel === 'right';
-    const x = Math.round(toLeft ? this.lastBox.headX - this.lastBox.headW * 0.7 - bw : this.lastBox.headX + this.lastBox.headW * 0.7);
-    const y = Math.round(this.lastBox.headTop - bh * 0.4 - Math.abs(Math.sin(k * 6)) * s * 2);
-    ctx.fillStyle = '#2b170c';
-    ctx.fillRect(x - s, y - s, bw + 2 * s, bh + 2 * s);
+    const x = toLeft ? this.lastBox.headX - this.lastBox.headW * 0.7 - bw : this.lastBox.headX + this.lastBox.headW * 0.7;
+    const y = this.lastBox.headTop - bh * 0.4 - Math.abs(Math.sin(k * 6)) * s * 2;
+    // balão com rabicho
+    ctx.beginPath();
+    ctx.roundRect(x, y, bw, bh, s * 3.5);
+    const tx = toLeft ? x + bw - s * 3.5 : x + s * 3.5;
+    ctx.moveTo(tx - s * 1.6, y + bh - 0.5);
+    ctx.lineTo(tx + (toLeft ? s * 2.4 : -s * 2.4), y + bh + s * 3.2);
+    ctx.lineTo(tx + s * 1.6, y + bh - 0.5);
     ctx.fillStyle = '#fff4dc';
-    ctx.fillRect(x, y, bw, bh);
-    ctx.fillRect(x + s * 2, y + bh, s * 2, s * 2);
-    ctx.fillStyle = '#2b170c';
-    ctx.fillRect(x + s, y + bh + s * 2, s, s);
-    drawText(ctx, e.text, x + bw / 2, y + s * 3, { scale: s, color: e.color, align: 'center' });
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = s * 2; ctx.shadowOffsetY = s * 0.8;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = s * 0.9; ctx.strokeStyle = '#2b170c';
+    ctx.beginPath(); ctx.roundRect(x, y, bw, bh, s * 3.5); ctx.stroke();
+    ctx.fillStyle = e.color;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(e.text, x + bw / 2, y + bh / 2 + s * 0.6);
+    ctx.restore();
   }
 
   /** Indicadores persistentes das habilidades sobre a cabeça. */
@@ -363,7 +408,7 @@ export class Actor {
         const x = Math.round(b.headX + Math.cos(ang) * b.headW * 0.75);
         const y = Math.round(b.headTop + b.headW * 0.1 + Math.sin(ang) * b.headW * 0.22);
         ctx.fillStyle = i % 2 ? '#fff3a0' : '#ffffff';
-        ctx.fillRect(x, y - s, s, s * 3); ctx.fillRect(x - s, y, s * 3, s);
+        sparkle(ctx, x, y, s * 2.2);
       }
     }
     if (this.persuaded) {
@@ -373,20 +418,16 @@ export class Actor {
         const ang = now * 2.2 + i * Math.PI;
         const x = Math.round(b.headX + Math.cos(ang) * b.headW * 0.7);
         const y = Math.round(b.headTop - s * 4 + Math.sin(ang) * b.headW * 0.18);
-        note.forEach((row, ry) => [...row].forEach((c, rx) => {
-          if (c === '.') return;
-          ctx.fillStyle = c === 'k' ? '#3a2406' : '#ffd27a';
-          ctx.fillRect(x + rx * s, y + ry * s, s, s);
-        }));
+        drawBitmapHD(ctx, note, { k: '#3a2406', g: '#ffd27a' }, x, y, s);
       }
     }
     if (this.watched) {
-      // olho flutuando: alguém vê as cartas (verde) ou lê a mente (violeta) deste jogador
+      // olho flutuando: a Sentinela revela as cartas (azul) ou alguém lê a mente (violeta) deste jogador
       const mind = this.watched === 'telepatia';
       const x = Math.round(b.headX), y = Math.round(b.headTop - s * 9 + Math.sin(now * 3) * s);
       const rows = ['..kkkkk..', '.kwwgwwk.', 'kwwgdgwwk', '.kwwgwwk.', '..kkkkk..'];
-      const pal = mind ? { k: '#1c0830', w: '#f6eaff', g: '#b46cff', d: '#2a0a48' } : { k: '#0d2410', w: '#eafff0', g: '#3fd16b', d: '#06200e' };
-      const rgb = mind ? '206,128,255' : '124,255,138';
+      const pal = mind ? { k: '#1c0830', w: '#f6eaff', g: '#b46cff', d: '#2a0a48' } : { k: '#08183a', w: '#eafaff', g: '#5ab8e8', d: '#0c1428' };
+      const rgb = mind ? '206,128,255' : '122,216,255';
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const g = ctx.createRadialGradient(x, y + s * 2, 0, x, y + s * 2, s * 9);
@@ -395,12 +436,36 @@ export class Actor {
       ctx.fillStyle = g;
       ctx.fillRect(x - s * 9, y - s * 7, s * 18, s * 18);
       ctx.restore();
-      rows.forEach((row, ry) => [...row].forEach((c, rx) => {
-        if (!pal[c]) return;
-        ctx.fillStyle = pal[c];
-        ctx.fillRect(x - Math.round(4.5 * s) + rx * s, y + ry * s, s, s);
-      }));
+      drawBitmapHD(ctx, rows, pal, x - 4.5 * s, y, s);
     }
+    if (this.marked) {
+      // Marca da Reverberação: runa dourada girando devagar sobre a testa
+      const x = Math.round(b.headX + (this.watched ? s * 7 : 0)), y = Math.round(b.headTop - s * 7 + Math.sin(now * 2.4 + 1) * s);
+      const rows = ['...o...', '.o.y.o.', '..yyy..', 'oyywyyo', '..yyy..', '.o.y.o.', '...o...'];
+      const pal = { o: '#c89a2a', y: '#ffe27a', w: '#ffffff' };
+      const pulse = 0.4 + 0.25 * Math.sin(now * 4);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(x, y + s * 3, 0, x, y + s * 3, s * 8);
+      g.addColorStop(0, `rgba(255,226,122,${pulse})`);
+      g.addColorStop(1, 'rgba(255,226,122,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - s * 8, y - s * 5, s * 16, s * 16);
+      ctx.restore();
+      drawBitmapHD(ctx, rows, pal, x - 3.5 * s, y, s);
+    }
+    this.drawOrderBadge(ctx, b, s, now);
+  }
+
+  /** Bandeirinha do general sobre quem tem uma ordem à espera (cinza riscada: sem habilidades). */
+  drawOrderBadge(ctx, b, s, now) {
+    if (!this.ordered && !this.silenced) return;
+    const x = Math.round(b.headX - s * (this.marked || this.watched ? 11 : 4)), y = Math.round(b.headTop - s * 9 + Math.sin(now * 2.2 + 2) * s);
+    const rows = this.ordered
+      ? ['k......', 'kRRRRR.', 'kRRyRR.', 'kRyyyR.', 'kRRyRR.', 'kRRRRR.', 'k......', 'k......']
+      : ['k......', 'kGGGGG.', 'kGxGxG.', 'kGGxGG.', 'kGxGxG.', 'kGGGGG.', 'k......', 'k......'];
+    const pal = { k: '#5a3a1e', R: '#c0303a', y: '#ffd76a', G: '#7a8494', x: '#1a1208' };
+    drawBitmapHD(ctx, rows, pal, x, y, s);
   }
 
   drawTurnArrow(ctx, u, now) {
@@ -408,10 +473,14 @@ export class Actor {
     const s = Math.max(2, Math.round(u * 1.5));
     const x = Math.round(this.lastBox.headX - 3.5 * s);
     const y = Math.round(this.lastBox.topY - 12 * s + Math.sin(now * 5) * s * 2);
-    const rows = ['#######', '.#####.', '..###..', '...#...'];
-    ctx.fillStyle = '#2b170c';
-    rows.forEach((r, i) => [...r].forEach((c, j) => { if (c === '#') ctx.fillRect(x + j * s - s, y + i * s - s, s * 3, s * 3); }));
-    ctx.fillStyle = '#ffd24a';
-    rows.forEach((r, i) => [...r].forEach((c, j) => { if (c === '#') ctx.fillRect(x + j * s, y + i * s, s, s); }));
+    // seta dourada de vez (triângulo arredondado com contorno)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x - 0.5 * s, y); ctx.lineTo(x + 7.5 * s, y); ctx.lineTo(x + 3.5 * s, y + 4.5 * s); ctx.closePath();
+    ctx.lineJoin = 'round'; ctx.lineWidth = s * 1.6; ctx.strokeStyle = '#2b170c'; ctx.stroke();
+    const ag = ctx.createLinearGradient(0, y, 0, y + 4.5 * s);
+    ag.addColorStop(0, '#fff0a8'); ag.addColorStop(0.5, '#ffd24a'); ag.addColorStop(1, '#c8901c');
+    ctx.fillStyle = ag; ctx.fill();
+    ctx.restore();
   }
 }
