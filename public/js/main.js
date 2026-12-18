@@ -161,6 +161,13 @@ function eventSounds(events) {
         else if (ev.ability === 'persuasao') app.sfx('ab_persuasao');
         else if (ev.ability === 'falsificacao') app.sfx('ab_falsificacao');
         else if (ev.ability === 'cerveja') app.sfx('ab_cerveja');
+        else if (ev.ability === 'sentinela') app.sfx('ab_sentinela');
+        else if (ev.ability === 'maos_fantasmas') app.sfx('ab_fantasmas');
+        else if (ev.ability === 'comer_vira') app.sfx('slide');
+        else if (ev.ability === 'gota_fogo') app.sfx('ab_fogo');
+        else if (ev.ability === 'relampago') app.sfx('ab_raio');
+        else if (ev.ability === 'fluxo_gelo') app.sfx('ab_gelo');
+        else if (ev.ability === 'troca_rapida') app.sfx('ab_troca');
         break;
       default: break;
     }
@@ -178,7 +185,8 @@ async function boot() {
   app.scene = new Scene(document.getElementById('scene'), {
     onImpact: (value) => { app.sfx('slam', { intensity: value >= 9 ? 1.4 : 1 }); app.sfx('truco', { level: { 3: 1, 6: 2, 9: 3, 12: 4 }[value] || 1 }); },
     onCardLand: () => app.sfx('place'),
-    onPancada: () => app.sfx('ab_pancada'),
+    onPancada: (fast) => app.sfx(fast ? 'ab_pancada_rapida' : 'ab_pancada'),
+    onChomp: () => app.sfx('ab_comer'),
     onBlinded: () => app.sfx('ab_blinded'),
   });
   const s = settings.get();

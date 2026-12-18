@@ -32,6 +32,21 @@
  *    mesmo jeito, para não virar uma "sonda" grátis).
  *  - Substituição Total (Dália): troca a mão inteira com a de um adversário que
  *    tenha o mesmo número de cartas.
+ *  - Gota de Fogo, Relâmpago e Fluxo de Gelo (Elsa Sylwood): cada uma destrói
+ *    uma carta ALEATÓRIA de um adversário. A carta sai do jogo sem ser revelada.
+ *  - Pancada Rápida (Reina Kurasaki): a Pancada em supervelocidade.
+ *  - Troca Rápida (Reina Kurasaki): troca a vira por outra carta sorteada do
+ *    monte. A manilha passa a ser a da nova vira na hora, inclusive para as
+ *    cartas que já estão na mesa na vaza em andamento.
+ *  - Sentinela Espectral (Meia Noite): um espírito vigia a mão até o fim dela.
+ *    Ele enxerga todas as cartas e grita (só para Meia Noite e o parceiro)
+ *    quando conclui que a equipe não tem como ganhar a mão. A análise fica em
+ *    server/ai/sentinel.js; aqui só se registra que a sentinela está ativa.
+ *  - Mãos Fantasmas (Kennay): rouba uma carta ALEATÓRIA de um adversário, que
+ *    fica com uma a menos. A carta roubada é uma carta extra: se ele não a
+ *    jogar, ela continua com ele nas mãos seguintes (m.ghost), até 4 ao mesmo tempo.
+ *  - Comer Vira (Luci): ela come a vira. Até o fim da mão não existe manilha
+ *    (nem Zap): as cartas valem só pela ordem comum.
  *
  * Passiva:
  *  - Honestidade (Leni): com ela na mesa, NENHUMA habilidade funciona, para
@@ -51,19 +66,31 @@ const fail = (error) => ({ ok: false, error });
 const ABILITIES = {
   clarividencia: {
     id: 'clarividencia', name: 'Clarividência', avatars: ['elfo'], bots: [], cooldown: 3, target: 'opponent',
-    short: 'Vê as cartas de um adversário até o fim da mão.',
+    short: 'Vê as cartas de um adversário até o fim da mão. Em dupla, o parceiro também vê.',
+  },
+  sentinela: {
+    id: 'sentinela', name: 'Sentinela Espectral', avatars: ['elfo'], bots: [], cooldown: 2, target: null,
+    short: 'Invoca um espírito que vigia a mão e grita se não houver como ganhá-la.',
   },
   reflexao: {
     id: 'reflexao', name: 'Reflexão', avatars: ['guerreiro'], bots: [], cooldown: 3, target: 'opponent',
     short: 'Ofusca um adversário: na próxima jogada ele joga às cegas.',
   },
   pancada: {
-    id: 'pancada', name: 'Pancada', avatars: ['lupina'], bots: ['dara'], cooldown: null, uses: 10, target: null,
+    id: 'pancada', name: 'Pancada', avatars: ['lupina'], bots: ['dara'], cooldown: null, uses: 10, usesFor: { lupina: 6 }, target: null,
     short: 'Bate na mesa e embaralha as cartas de todos os jogadores.',
   },
+  comer_vira: {
+    id: 'comer_vira', name: 'Comer Vira', avatars: ['lupina'], bots: [], cooldown: 3, target: null,
+    short: 'Come a vira: até o fim da mão não existe manilha nem Zap.',
+  },
   manga: {
-    id: 'manga', name: 'Carta na Manga', avatars: ['cartomante'], bots: ['tovin'], cooldown: null, uses: 6, target: 'card',
+    id: 'manga', name: 'Carta na Manga', avatars: ['cartomante'], bots: ['tovin'], cooldown: null, uses: 6, usesFor: { cartomante: 4 }, target: 'card',
     short: 'Troca uma carta sua por outra sempre mais forte (força sorteada).',
+  },
+  maos_fantasmas: {
+    id: 'maos_fantasmas', name: 'Mãos Fantasmas', avatars: ['cartomante'], bots: [], cooldown: null, uses: 4, target: 'opponent',
+    short: 'Rouba uma carta aleatória de um adversário e fica com ela como carta extra.',
   },
   moldar: {
     id: 'moldar', name: 'Moldar Sombras', avatars: ['andarilho'], bots: [], cooldown: 6, target: 'forge',
@@ -93,6 +120,26 @@ const ABILITIES = {
     id: 'cerveja', name: 'Jogar Cerveja', avatars: [], bots: ['brena'], cooldown: 4, target: 'opponent',
     short: 'Derrama cerveja na melhor carta de um adversário: ele fica com uma carta a menos.',
   },
+  gota_fogo: {
+    id: 'gota_fogo', name: 'Gota de Fogo', avatars: ['maga'], bots: [], cooldown: null, uses: 2, target: 'opponent',
+    short: 'Uma pequena bola de fogo queima uma carta aleatória de um adversário.',
+  },
+  relampago: {
+    id: 'relampago', name: 'Relâmpago', avatars: ['maga'], bots: [], cooldown: null, uses: 2, target: 'opponent',
+    short: 'Um raio roxo-azulado fulmina uma carta aleatória de um adversário.',
+  },
+  fluxo_gelo: {
+    id: 'fluxo_gelo', name: 'Fluxo de Gelo', avatars: ['maga'], bots: [], cooldown: null, uses: 2, target: 'opponent',
+    short: 'Uma rajada gelada congela e estilhaça uma carta aleatória de um adversário.',
+  },
+  pancada_rapida: {
+    id: 'pancada_rapida', name: 'Pancada Rápida', avatars: ['berserk'], bots: [], cooldown: null, uses: 6, target: null,
+    short: 'Bate na mesa em supervelocidade e embaralha as cartas de todos os jogadores.',
+  },
+  troca_rapida: {
+    id: 'troca_rapida', name: 'Troca Rápida', avatars: ['berserk'], bots: [], cooldown: null, uses: 4, target: null,
+    short: 'Troca a vira por outra carta sorteada do monte: a manilha muda na hora.',
+  },
 };
 
 // Passivas: sempre ativas, sem botão nem recarga.
@@ -104,6 +151,8 @@ const PASSIVES = {
 };
 
 const VISION = { clarividencia: true, telepatia: true };
+// magias que destroem uma carta aleatória do alvo (o elemento só muda a animação)
+const DESTROY = { gota_fogo: 'fogo', relampago: 'raio', fluxo_gelo: 'gelo' };
 const FORGE_KIND = { moldar: 'sombra', falsificacao: 'falsa' };
 
 function abilitiesForAvatar(avatar) {
@@ -172,7 +221,7 @@ function applyImmunity(m, map) {
   if (!honestyAtTable(m)) return;
   m.blind = {};
   m.persuaded = {};
-  if (m.hand) { m.hand.vision = {}; m.hand.visionKind = {}; }
+  if (m.hand) { m.hand.vision = {}; m.hand.visionKind = {}; m.hand.sentinel = {}; }
 }
 
 function ensureState(m) {
@@ -193,15 +242,45 @@ function ensureState(m) {
       if (typeof m.hand.abilityTrick[k] !== 'object' || m.hand.abilityTrick[k] === null) m.hand.abilityTrick[k] = {};
     }
     if (!m.hand.discarded) m.hand.discarded = [];
+    if (!m.hand.sentinel) m.hand.sentinel = {};
   }
+  if (!m.ghost) m.ghost = {};
+}
+
+/**
+ * Total de usos por partida de quem está no assento. Alguns personagens têm um
+ * número próprio (a Pancada da Luci tem 6, a da Dara tem 10). A mesa informa
+ * quem ocupa cada assento em `m.owners` (applyOwners).
+ */
+function totalUses(m, seat, abilityId) {
+  const a = ABILITIES[abilityId];
+  if (!a || !a.uses) return null;
+  const owner = m && m.owners ? m.owners[seat] : null;
+  const own = owner && a.usesFor ? a.usesFor[owner] : null;
+  return Number.isInteger(own) ? own : a.uses;
+}
+
+/** Quem ocupa cada assento: { [assento]: id do avatar ou do bot }. */
+function applyOwners(m, map) {
+  if (!m) return;
+  m.owners = {};
+  for (const [k, v] of Object.entries(map || {})) if (typeof v === 'string') m.owners[Number(k)] = v;
 }
 
 /** Usos que ainda restam nesta partida (só para as habilidades com limite). */
 function usesLeft(m, seat, abilityId) {
-  const a = ABILITIES[abilityId];
-  if (!a || !a.uses) return null;
+  const total = totalUses(m, seat, abilityId);
+  if (total === null) return null;
   const used = (m.abilityUses && m.abilityUses[seat] && m.abilityUses[seat][abilityId]) || 0;
-  return Math.max(0, a.uses - used);
+  return Math.max(0, total - used);
+}
+
+/** Cartas roubadas pelas Mãos Fantasmas que ainda estão na mão de quem roubou. */
+function ghostCards(m, seat) {
+  const list = m && m.ghost ? m.ghost[seat] : null;
+  const hand = m && m.hand ? m.hand.cards[seat] : null;
+  if (!list || !hand) return [];
+  return list.filter((c) => hand.includes(c));
 }
 
 /** Esta habilidade já foi usada por este jogador na vaza atual? */
@@ -243,7 +322,7 @@ function blockReason(m, seat, abilityId) {
   const h = m.hand;
   if (m.phase !== 'playing' || !h) return 'Habilidades só podem ser usadas durante a mão.';
   if (a.uses) {
-    if (usesLeft(m, seat, abilityId) <= 0) return `${a.name}: os ${a.uses} usos desta partida já foram gastos.`;
+    if (usesLeft(m, seat, abilityId) <= 0) return `${a.name}: os ${totalUses(m, seat, abilityId)} usos desta partida já foram gastos.`;
   } else {
     const left = readyIn(m, seat, abilityId);
     if (left > 0) return `${a.name} recarrega em ${left} mão${left > 1 ? 's' : ''}.`;
@@ -256,6 +335,9 @@ function blockReason(m, seat, abilityId) {
   // de recarga: uma vez só; de usos por partida: quantas vezes quiser, até acabarem
   if (!a.uses && usedThisTrick(h, seat, abilityId)) return `${a.name} já foi usada nesta vaza.`;
   if (VISION[abilityId] && h.vision && h.vision[seat] != null) return 'Você já está vendo as cartas de alguém.';
+  if (abilityId === 'sentinela' && h.sentinel && h.sentinel[seat]) return 'A Sentinela Espectral já está vigiando esta mão.';
+  if (abilityId === 'comer_vira' && !h.vira) return 'A vira já foi comida nesta mão.';
+  if (abilityId === 'troca_rapida' && !h.vira) return 'Não há vira para trocar: ela foi comida.';
   if (a.target === 'opponent' && targetsFor(m, seat, abilityId).length === 0) {
     if (abilityId === 'reflexao') return 'Os adversários já estão ofuscados.';
     if (abilityId === 'persuasao') return 'Os adversários já estão persuadidos.';
@@ -276,7 +358,7 @@ function status(m, seat, abilityId) {
     name: a.name,
     cooldown: a.cooldown,
     readyIn: readyIn(m, seat, abilityId),
-    uses: a.uses || null,
+    uses: totalUses(m, seat, abilityId),
     usesLeft: usesLeft(m, seat, abilityId),
     sealed: honestyAtTable(m), // a Leni está na mesa
     usedNow: !!(m.hand && usedThisTrick(m.hand, seat, abilityId)), // já usou nesta vaza (a IA evita torrar usos)
@@ -355,7 +437,8 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
       if (r.error) return fail(r.error);
       h.vision[seat] = r.target;
       h.visionKind[seat] = abilityId;
-      ev({ target: r.target });
+      // Clarividência em dupla: o parceiro também passa a ver as cartas do alvo
+      ev(abilityId === 'clarividencia' && m.n === 4 ? { target: r.target, ally: (seat + 2) % 4 } : { target: r.target });
       data.target = r.target;
       break;
     }
@@ -369,7 +452,8 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
       data.target = r.target;
       break;
     }
-    case 'pancada': {
+    case 'pancada':
+    case 'pancada_rapida': {
       // as cartas se misturam de verdade: cada uma leva junto o verso de quem a recebeu na distribuição
       const counts = h.cards.map((c) => c.length);
       const before = handSkins(h);
@@ -461,6 +545,89 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
       data.target = r.target;
       break;
     }
+    case 'gota_fogo':
+    case 'relampago':
+    case 'fluxo_gelo': {
+      const r = resolveTarget(m, seat, abilityId, params);
+      if (r.error) return fail(r.error);
+      const theirs = h.cards[r.target];
+      // carta sorteada: nem quem lança sabe qual vai ser
+      const di = rng(theirs.length);
+      const skin = originOf(h, r.target, theirs[di]);
+      const ruined = theirs.splice(di, 1)[0];
+      dropOrigin(h, r.target, ruined);
+      h.discarded.push(ruined);
+      if (h.forged) {
+        const fi = h.forged.findIndex((f) => f.seat === r.target && f.card === ruined);
+        if (fi >= 0) h.forged.splice(fi, 1);
+      }
+      // só o dono fica sabendo qual carta perdeu (ele vê a própria mão); o verso é público
+      ev({ target: r.target, left: theirs.length, element: DESTROY[abilityId], skin });
+      data.target = r.target;
+      break;
+    }
+    case 'sentinela': {
+      // o espírito fica visível para todos; o que ele conclui (h.sentinel[seat].alert) é calculado
+      // por server/ai/sentinel.js e só chega a quem invocou e ao parceiro
+      h.sentinel[seat] = { alert: false, screams: 0, lossRate: null };
+      ev({});
+      break;
+    }
+    case 'maos_fantasmas': {
+      const r = resolveTarget(m, seat, abilityId, params);
+      if (r.error) return fail(r.error);
+      const mine = h.cards[seat];
+      const theirs = h.cards[r.target];
+      // carta sorteada: nem quem rouba escolhe. (Uma cópia forjada de carta que ele já tem não cabe
+      // na mão duas vezes: só é sorteada se não houver outra, e então se desfaz no caminho.)
+      const free = theirs.map((c, i) => i).filter((i) => !mine.includes(theirs[i]));
+      const di = free.length ? free[rng(free.length)] : rng(theirs.length);
+      const card = theirs[di];
+      const skin = originOf(h, r.target, card);
+      theirs.splice(di, 1);
+      dropOrigin(h, r.target, card);
+      const kept = free.length > 0;
+      if (kept) {
+        mine.push(card);
+        // a carta muda de mão com o verso de quem era a dona
+        setOrigin(h, seat, card, skin);
+        for (const f of h.forged || []) if (f.seat === r.target && f.card === card) f.seat = seat;
+        if (!m.ghost[seat]) m.ghost[seat] = [];
+        if (!m.ghost[seat].includes(card)) m.ghost[seat].push(card);
+      } else {
+        h.discarded.push(card);
+        if (h.forged) h.forged = h.forged.filter((f) => !(f.seat === r.target && f.card === card));
+      }
+      // público: de quem saiu, quantas sobraram e o verso; QUAL carta, só quem roubou e a vítima sabem
+      ev({ target: r.target, left: theirs.length, count: mine.length, skin, kept });
+      Object.assign(data, { target: r.target, card: kept ? card : null, index: kept ? mine.length - 1 : null });
+      break;
+    }
+    case 'comer_vira': {
+      // a vira some da mesa: sem ela não há manilha, e as cartas valem só pela ordem comum.
+      // Vale na hora, inclusive para as cartas já jogadas na vaza em andamento.
+      const eaten = h.vira;
+      h.discarded.push(eaten);
+      h.eaten = { card: eaten, by: seat };
+      h.vira = null;
+      h.manilhaRank = null;
+      ev({ eaten, oldRank: C.manilhaRankFor(eaten) });
+      Object.assign(data, { eaten });
+      break;
+    }
+    case 'troca_rapida': {
+      // a vira antiga volta para o monte; a nova sai dele (nunca uma carta que esteja em jogo)
+      const pool = remainingDeck(m);
+      if (pool.length === 0) return fail('Não sobrou nenhuma carta no monte para virar.');
+      const oldVira = h.vira;
+      const oldRank = h.manilhaRank;
+      h.vira = drawRandom(pool, rng);
+      h.manilhaRank = C.manilhaRankFor(h.vira);
+      // a vira é pública: todos veem a carta nova e a manilha que passa a valer
+      ev({ oldVira, vira: h.vira, manilhaRank: h.manilhaRank, changed: h.manilhaRank !== oldRank });
+      Object.assign(data, { oldVira, vira: h.vira, manilhaRank: h.manilhaRank });
+      break;
+    }
     case 'moldar':
     case 'falsificacao': {
       const hand = h.cards[seat];
@@ -539,6 +706,8 @@ function couldUseThisHand(m, seat, abilityId) {
   const cards = h.cards[seat];
   if (!cards || cards.length === 0) return false;
   if (a.uses ? usesLeft(m, seat, abilityId) <= 0 : readyIn(m, seat, abilityId) > 0) return false;
+  // sem vira (a Luci comeu) não há o que comer nem o que trocar
+  if ((abilityId === 'comer_vira' || abilityId === 'troca_rapida') && !h.vira) return false;
   const cur = h.tricks[h.tricks.length - 1];
   const playedNow = cur.plays.some((p) => p.seat === seat);
   const usedNow = !a.uses && usedThisTrick(h, seat, abilityId);
@@ -554,6 +723,7 @@ function bestIdx(cards, pw) {
 }
 
 module.exports = {
+  DESTROY,
   PASSIVES,
   passiveForBot,
   passiveForAvatar,
@@ -561,7 +731,7 @@ module.exports = {
   isImmune,
   honestyAtTable,
   applyImmunity,
-  usesLeft,
+  usesLeft, totalUses, applyOwners, ghostCards,
   couldUseThisHand,
   ABILITIES, abilitiesForAvatar, abilitiesForBot, abilityForAvatar, abilityForBot, list,
   status, useAbility, readyIn, blockReason, remainingDeck, targetsFor,

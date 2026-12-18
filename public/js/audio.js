@@ -405,6 +405,15 @@ export class AudioEngine {
       case 'ab_persuasao': this.abPersuade(t, out); break;
       case 'ab_falsificacao': this.abForge(t, out); break;
       case 'ab_cerveja': this.abBeer(t, out); break;
+      case 'ab_sentinela': this.abSentinel(t, out); break;
+      case 'ab_grito': this.abScream(t, out); break;
+      case 'ab_fantasmas': this.abGhostHands(t, out); break;
+      case 'ab_comer': this.abChomp(t, out); break;
+      case 'ab_fogo': this.abFire(t, out); break;
+      case 'ab_raio': this.abBolt(t, out); break;
+      case 'ab_gelo': this.abIce(t, out); break;
+      case 'ab_pancada_rapida': this.abPancadaFast(t, out); break;
+      case 'ab_troca': this.abSwapVira(t, out); break;
       case 'ab_soaked': this.abBeer(t, out, true); break;
       case 'ab_ready': [76, 83, 88].forEach((m, i) => this.bell(midi(m), t + i * 0.07, 0.05, 0.6, out)); break;
       default: break;
@@ -517,6 +526,179 @@ export class AudioEngine {
       s.connect(b); b.connect(gs); gs.connect(out); s.start(t0, Math.random()); s.stop(t0 + 0.06);
     }
     this.whoosh(t + 0.3, 0.9, 700, 2400, 0.08, out, 1);
+  }
+
+  // Sentinela Espectral: um sopro frio sobe, três notas de vidro e um sussurro que fica no ar.
+  abSentinel(t, out) {
+    const c = this.ctx;
+    this.whoosh(t, 0.9, 300, 2400, 0.1, out, 1.4);
+    [69, 76, 81].forEach((m, i) => this.bell(midi(m), t + 0.25 + i * 0.2, 0.07, 1.1, out, i - 1));
+    for (const [f, dt] of [[220, 0.5], [329.6, 0.62]]) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f, t + dt); o.frequency.linearRampToValueAtTime(f * 1.02, t + dt + 1.2);
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t + dt); g.gain.linearRampToValueAtTime(0.05, t + dt + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 1.4);
+      o.connect(g); g.connect(out); o.start(t + dt); o.stop(t + dt + 1.45);
+    }
+    const n = this.noiseSrc(); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 6;
+    const gn = c.createGain(); gn.gain.setValueAtTime(0.0001, t + 0.7); gn.gain.linearRampToValueAtTime(0.05, t + 0.95); gn.gain.linearRampToValueAtTime(0.0001, t + 1.5);
+    n.connect(bp); bp.connect(gn); gn.connect(out); n.start(t + 0.7, Math.random()); n.stop(t + 1.55);
+  }
+
+  // Grito espectral: duas vozes agudas que sobem e caem desafinadas, com chiado e um eco grave.
+  abScream(t, out) {
+    const c = this.ctx;
+    for (const [f0, f1, f2, type, vol, det] of [[520, 1480, 620, 'sawtooth', 0.11, 0], [540, 1560, 700, 'square', 0.05, 9], [260, 760, 300, 'sawtooth', 0.07, -7]]) {
+      const o = c.createOscillator(); o.type = type; o.detune.value = det;
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + 0.22); o.frequency.setValueAtTime(f1, t + 0.55); o.frequency.exponentialRampToValueAtTime(f2, t + 1.25);
+      // tremor na voz
+      const lfo = c.createOscillator(); lfo.frequency.value = 17; const lg = c.createGain(); lg.gain.value = 38; lfo.connect(lg); lg.connect(o.frequency);
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(1400, t); bp.frequency.linearRampToValueAtTime(2600, t + 0.3); bp.frequency.linearRampToValueAtTime(1100, t + 1.25); bp.Q.value = 2.2;
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.07); g.gain.setValueAtTime(vol, t + 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.35);
+      o.connect(bp); bp.connect(g); g.connect(out); o.start(t); lfo.start(t); o.stop(t + 1.4); lfo.stop(t + 1.4);
+    }
+    const n = this.noiseSrc(); const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 3400; hp.Q.value = 1.2;
+    const gn = c.createGain(); gn.gain.setValueAtTime(0.0001, t); gn.gain.linearRampToValueAtTime(0.12, t + 0.1); gn.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+    n.connect(hp); hp.connect(gn); gn.connect(out); n.start(t, Math.random()); n.stop(t + 1.25);
+    const o = c.createOscillator(); o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.9);
+    const g = c.createGain(); this.env(g, t, 0.01, 0.4, 0.9);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + 1.0);
+  }
+
+  // Mãos Fantasmas: o sopro vai, a carta estala ao ser puxada e o sopro volta com um sininho pálido.
+  abGhostHands(t, out) {
+    const c = this.ctx;
+    this.whoosh(t + 0.08, 0.5, 500, 2600, 0.11, out, 1.3);
+    const s0 = t + 0.62;
+    for (const dt of [0, 0.05]) {
+      const s = this.noiseSrc(); const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = 3200 + dt * 9000; b.Q.value = 2;
+      const gs = c.createGain(); this.env(gs, s0 + dt, 0.001, 0.26, 0.04);
+      s.connect(b); b.connect(gs); gs.connect(out); s.start(s0 + dt, Math.random()); s.stop(s0 + dt + 0.07);
+    }
+    this.whoosh(s0 + 0.1, 0.6, 2600, 600, 0.1, out, 1.3);
+    [86, 79, 83].forEach((m, i) => this.bell(midi(m), s0 + 0.15 + i * 0.16, 0.04, 0.7, out, i - 1));
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(880, t + 0.1); o.frequency.exponentialRampToValueAtTime(440, t + 1.3);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t + 0.1); g.gain.linearRampToValueAtTime(0.035, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    o.connect(g); g.connect(out); o.start(t + 0.1); o.stop(t + 1.45);
+  }
+
+  // Comer Vira: a mordida seca, o papel sendo mastigado e a engolida.
+  abChomp(t, out) {
+    const c = this.ctx;
+    const bite = (t0, vol) => {
+      const o = c.createOscillator(); o.frequency.setValueAtTime(190, t0); o.frequency.exponentialRampToValueAtTime(70, t0 + 0.08);
+      const g = c.createGain(); this.env(g, t0, 0.002, vol, 0.09);
+      o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + 0.12);
+      const k = this.noiseSrc(); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = rnd(1800, 3200); bp.Q.value = 1.4;
+      const gk = c.createGain(); this.env(gk, t0, 0.001, vol * 0.7, 0.07);
+      k.connect(bp); bp.connect(gk); gk.connect(out); k.start(t0, Math.random()); k.stop(t0 + 0.1);
+    };
+    bite(t, 0.6);
+    for (let i = 0; i < 4; i++) bite(t + 0.2 + i * 0.13 + rnd(0, 0.02), 0.22);
+    // engolida
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(300, t + 0.82); o.frequency.exponentialRampToValueAtTime(110, t + 0.98);
+    const g = c.createGain(); this.env(g, t + 0.82, 0.01, 0.3, 0.16);
+    o.connect(g); g.connect(out); o.start(t + 0.82); o.stop(t + 1.05);
+  }
+
+  // Pancada Rápida: um zunido de vento, o golpe seco e a embaralhada inteira em meio segundo.
+  abPancadaFast(t, out) {
+    const c = this.ctx;
+    this.whoosh(t, 0.12, 900, 5200, 0.16, out, 0.8);
+    const o = c.createOscillator(); o.frequency.setValueAtTime(150, t + 0.02); o.frequency.exponentialRampToValueAtTime(45, t + 0.2);
+    const g = c.createGain(); this.env(g, t + 0.02, 0.002, 1.0, 0.24);
+    o.connect(g); g.connect(out); o.start(t + 0.02); o.stop(t + 0.32);
+    const k = this.noiseSrc(); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3000; bp.Q.value = 2.5;
+    const gk = c.createGain(); this.env(gk, t + 0.02, 0.001, 0.4, 0.05);
+    k.connect(bp); bp.connect(gk); gk.connect(out); k.start(t + 0.02, Math.random()); k.stop(t + 0.1);
+    this.clink(0.06, out);
+    for (let i = 0; i < 14; i++) {
+      const t0 = t + 0.1 + i * 0.022 + rnd(0, 0.008);
+      const s = this.noiseSrc(); const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = rnd(3200, 5400); b.Q.value = 1.5;
+      const gs = c.createGain(); this.env(gs, t0, 0.001, 0.08, 0.022);
+      s.connect(b); b.connect(gs); gs.connect(out); s.start(t0, Math.random()); s.stop(t0 + 0.04);
+    }
+    this.whoosh(t + 0.1, 0.36, 1400, 5200, 0.09, out, 1);
+  }
+
+  // Troca Rápida: vai e volta num sopro, a carta estala ao virar e um sininho marca a vira nova.
+  abSwapVira(t, out) {
+    const c = this.ctx;
+    this.whoosh(t, 0.14, 800, 5000, 0.15, out, 0.9);
+    this.whoosh(t + 0.2, 0.14, 5000, 900, 0.12, out, 0.9);
+    for (const dt of [0.14, 0.3]) {
+      const s = this.noiseSrc(); const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = 3600; b.Q.value = 2;
+      const gs = c.createGain(); this.env(gs, t + dt, 0.001, 0.2, 0.03);
+      s.connect(b); b.connect(gs); gs.connect(out); s.start(t + dt, Math.random()); s.stop(t + dt + 0.05);
+    }
+    [84, 91].forEach((m, i) => this.bell(midi(m), t + 0.4 + i * 0.07, 0.05, 0.5, out));
+  }
+
+  // Gota de Fogo: a faísca acende, a bolinha assobia no ar e estoura em chamas que crepitam.
+  abFire(t, out) {
+    const c = this.ctx;
+    this.whoosh(t, 0.16, 400, 1800, 0.08, out, 1.2);
+    this.whoosh(t + 0.12, 0.5, 700, 2200, 0.12, out, 0.9);
+    const s0 = t + 0.66;
+    const o = c.createOscillator(); o.frequency.setValueAtTime(140, s0); o.frequency.exponentialRampToValueAtTime(48, s0 + 0.3);
+    const g = c.createGain(); this.env(g, s0, 0.003, 0.55, 0.32);
+    o.connect(g); g.connect(out); o.start(s0); o.stop(s0 + 0.4);
+    const n = this.noiseSrc(); const lp = c.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3800, s0); lp.frequency.exponentialRampToValueAtTime(500, s0 + 0.9);
+    const gn = c.createGain(); gn.gain.setValueAtTime(0.0001, s0); gn.gain.linearRampToValueAtTime(0.22, s0 + 0.03); gn.gain.exponentialRampToValueAtTime(0.0001, s0 + 1.0);
+    n.connect(lp); lp.connect(gn); gn.connect(out); n.start(s0, Math.random()); n.stop(s0 + 1.05);
+    // crepitar da carta queimando
+    for (let i = 0; i < 16; i++) {
+      const t0 = s0 + 0.08 + rnd(0, 0.95);
+      const k = this.noiseSrc(); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = rnd(1800, 5200); bp.Q.value = 4;
+      const gk = c.createGain(); this.env(gk, t0, 0.001, rnd(0.05, 0.13), 0.02);
+      k.connect(bp); bp.connect(gk); gk.connect(out); k.start(t0, Math.random()); k.stop(t0 + 0.04);
+    }
+  }
+
+  // Relâmpago: o zumbido da carga, o estalo seco e o trovão rolando atrás.
+  abBolt(t, out) {
+    const c = this.ctx;
+    const z = c.createOscillator(); z.type = 'sawtooth';
+    z.frequency.setValueAtTime(180, t); z.frequency.exponentialRampToValueAtTime(1400, t + 0.24);
+    const zg = c.createGain(); zg.gain.setValueAtTime(0.0001, t); zg.gain.linearRampToValueAtTime(0.05, t + 0.2); zg.gain.linearRampToValueAtTime(0.0001, t + 0.27);
+    const zb = c.createBiquadFilter(); zb.type = 'bandpass'; zb.frequency.value = 1800; zb.Q.value = 1;
+    z.connect(zb); zb.connect(zg); zg.connect(out); z.start(t); z.stop(t + 0.3);
+    const s0 = t + 0.26;
+    for (const [dt, v] of [[0, 0.5], [0.05, 0.28], [0.11, 0.2]]) {
+      const k = this.noiseSrc(); const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+      const gk = c.createGain(); this.env(gk, s0 + dt, 0.001, v, 0.07);
+      k.connect(hp); hp.connect(gk); gk.connect(out); k.start(s0 + dt, Math.random()); k.stop(s0 + dt + 0.12);
+    }
+    // faíscas elétricas
+    for (let i = 0; i < 9; i++) {
+      const t0 = s0 + rnd(0, 0.45);
+      const o = c.createOscillator(); o.type = 'square'; o.frequency.value = rnd(1400, 4200);
+      const g = c.createGain(); this.env(g, t0, 0.001, 0.03, 0.02);
+      o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + 0.04);
+    }
+    // trovão
+    const n = this.noiseSrc(); const lp = c.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(900, s0); lp.frequency.exponentialRampToValueAtTime(90, s0 + 1.3);
+    const gn = c.createGain(); gn.gain.setValueAtTime(0.0001, s0); gn.gain.linearRampToValueAtTime(0.5, s0 + 0.04); gn.gain.exponentialRampToValueAtTime(0.0001, s0 + 1.4);
+    n.connect(lp); lp.connect(gn); gn.connect(out); n.start(s0, Math.random()); n.stop(s0 + 1.45);
+    const o = c.createOscillator(); o.frequency.setValueAtTime(70, s0); o.frequency.exponentialRampToValueAtTime(30, s0 + 0.7);
+    const g = c.createGain(); this.env(g, s0, 0.004, 0.5, 0.7);
+    o.connect(g); g.connect(out); o.start(s0); o.stop(s0 + 0.8);
+  }
+
+  // Fluxo de Gelo: um sopro longo e frio, cristais tilintando e a carta estilhaçando no fim.
+  abIce(t, out) {
+    const c = this.ctx;
+    const n = this.noiseSrc(); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(1500, t + 0.08); bp.frequency.linearRampToValueAtTime(3600, t + 0.5); bp.frequency.linearRampToValueAtTime(2400, t + 1.35);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t + 0.08); g.gain.linearRampToValueAtTime(0.16, t + 0.28); g.gain.setValueAtTime(0.16, t + 1.15); g.gain.linearRampToValueAtTime(0.0001, t + 1.4);
+    n.connect(bp); bp.connect(g); g.connect(out); n.start(t + 0.08, Math.random()); n.stop(t + 1.45);
+    for (let i = 0; i < 9; i++) this.bell(rnd(2600, 5200), t + 0.35 + i * 0.1 + rnd(0, 0.04), 0.018, 0.25, out, rnd(-0.5, 0.5));
+    // estilhaço
+    const s0 = t + 1.42;
+    for (let i = 0; i < 7; i++) this.bell(rnd(1900, 6000), s0 + rnd(0, 0.12), 0.04, 0.3, out, rnd(-0.6, 0.6));
+    const k = this.noiseSrc(); const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3200;
+    const gk = c.createGain(); this.env(gk, s0, 0.001, 0.3, 0.16);
+    k.connect(hp); hp.connect(gk); gk.connect(out); k.start(s0, Math.random()); k.stop(s0 + 0.22);
   }
 
   // Moldar Sombras: zumbido grave que engole o som, sussurros e a carta se refazendo.

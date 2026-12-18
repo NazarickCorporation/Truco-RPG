@@ -270,8 +270,10 @@ body[data-screen="table"] .conn { bottom: auto; top: calc(70px + var(--safe-t));
 .footnote { font-size: 20px; color: var(--muted); text-shadow: 2px 2px 0 var(--ink); margin-top: 10px; opacity: 0.8; }
 
 /* seleção de personagem */
-.select-panel { max-width: 1260px; width: 100%; max-height: 100%; overflow-y: auto; }
-.char-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.select-panel { max-width: 1320px; width: 100%; max-height: 100%; overflow-y: auto; }
+/* sete aventureiros: quatro por fileira em telas largas, com a última fileira centralizada */
+.char-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.char-grid .char-card { flex: 0 1 calc((100% - 36px) / 4); min-width: 0; }
 .char-card {
   font-family: inherit; color: var(--text);
   background: linear-gradient(180deg, #2a1810, #1f120b);
@@ -398,6 +400,37 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .vira-box { position: fixed; left: 14px; bottom: calc(76px + var(--safe-b)); display: flex; gap: 10px; align-items: center; background: rgba(26,13,7,0.78); padding: 8px 12px 8px 8px; box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 2px #5c3a22; pointer-events: auto; }
 .vira-card { width: 66px; height: 93px; box-shadow: 0 4px 0 rgba(0,0,0,0.5); }
 .vira-info { display: flex; flex-direction: column; line-height: 1.15; }
+/* Comer Vira: no lugar da carta ficam a marca dela e as migalhas */
+.vira-card.eaten { position: relative; background: rgba(0, 0, 0, 0.32); box-shadow: inset 0 0 0 2px rgba(255, 240, 200, 0.22); }
+.vira-card.eaten i { position: absolute; width: 5px; height: 5px; background: #f1e3bc; box-shadow: 2px 2px 0 rgba(0,0,0,0.5); }
+.vira-card.eaten i:nth-child(1) { left: 22%; top: 62%; }
+.vira-card.eaten i:nth-child(2) { left: 55%; top: 74%; width: 7px; }
+.vira-card.eaten i:nth-child(3) { left: 38%; top: 82%; background: #c0392b; width: 4px; height: 4px; }
+.vira-card.eaten i:nth-child(4) { left: 68%; top: 56%; width: 3px; height: 3px; }
+.vira-card.eaten i:nth-child(5) { left: 30%; top: 44%; width: 4px; height: 3px; background: #d8c690; }
+.vira-box.no-vira .manilha-val { color: #ff9a7a; font-size: 24px; }
+.vira-box.chomped { animation: vira-chomp 1.3s ease-out; }
+@keyframes vira-chomp {
+  0%, 10% { transform: scale(1); box-shadow: 0 0 0 3px #ffb36a, 0 0 26px #ffb36a; }
+  20% { transform: scale(1.12) rotate(-3deg); } 30% { transform: scale(0.94) rotate(3deg); } 42% { transform: scale(1.08) rotate(-2deg); } 55% { transform: scale(0.97); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 179, 106, 0); }
+}
+/* Sentinela Espectral: o que ela diz, preso em cima do quadro da vira (só quem invocou e o parceiro veem) */
+.sentinel-chip {
+  position: absolute; left: 0; bottom: 100%; margin-bottom: 8px; display: flex; gap: 6px; align-items: center; white-space: nowrap;
+  padding: 3px 9px 4px 6px; font-size: 20px; line-height: 1; color: #cfeeff; background: rgba(10, 26, 52, 0.92);
+  box-shadow: 0 0 0 2px var(--ink), 0 0 12px rgba(122, 216, 255, 0.45);
+}
+.sentinel-chip img { width: 20px; height: 20px; image-rendering: pixelated; animation: sentinel-bob 2.4s ease-in-out infinite; }
+.sentinel-chip.alert { color: #fff; background: #8a1424; box-shadow: 0 0 0 2px var(--ink), 0 0 16px rgba(255, 80, 90, 0.85); animation: sentinel-alert 0.9s steps(2) infinite; }
+@keyframes sentinel-bob { 50% { transform: translateY(-3px); } }
+@keyframes sentinel-alert { 50% { background: #c0283a; } }
+#hud.sentinel-scream::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 30;
+  background: radial-gradient(ellipse at center, rgba(160, 225, 255, 0) 30%, rgba(120, 200, 255, 0.45) 100%);
+  animation: sentinel-scream 1.4s ease-out both;
+}
+@keyframes sentinel-scream { 0% { opacity: 0; } 8% { opacity: 1; } 20% { opacity: 0.4; } 32% { opacity: 1; } 100% { opacity: 0; } }
 .vira-lbl { color: var(--muted); }
 .manilha-lbl { color: var(--parch); }
 .manilha-val { color: var(--gold-l); font-size: 30px; text-shadow: 2px 2px 0 var(--ink); }
@@ -489,6 +522,38 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .hand-card:nth-child(3):nth-last-child(1) { transform: rotate(7deg) translateY(10px); }
 .hand-card:nth-child(1):nth-last-child(2) { transform: rotate(-4deg) translateY(4px); }
 .hand-card:nth-child(2):nth-last-child(1) { transform: rotate(4deg) translateY(4px); }
+/* Mãos Fantasmas: com cartas extras a mão passa de três. As cartas se sobrepõem para caber na
+   largura disponível (--avail) e abrem em leque (o ângulo de cada uma vem do script). */
+.hand { --cw: 132px; --avail: 470px; }
+.hand[data-n="4"] { --gaps: 3; } .hand[data-n="5"] { --gaps: 4; } .hand[data-n="6"] { --gaps: 5; } .hand[data-n="7"] { --gaps: 6; }
+.hand[data-n="4"] .hand-card, .hand[data-n="5"] .hand-card, .hand[data-n="6"] .hand-card, .hand[data-n="7"] .hand-card {
+  margin: 0 min(-2px, calc((var(--cw) - (var(--avail) - var(--cw)) / var(--gaps)) / -2));
+  transform: rotate(var(--rot, 0deg)) translateY(var(--dy, 0px));
+}
+.hand-card.ghost-card img { box-shadow: 0 0 0 2px rgba(143, 240, 220, 0.95), 0 0 14px rgba(143, 240, 220, 0.7); }
+.ghost-tag {
+  position: absolute; left: 50%; bottom: 30%; transform: translateX(-50%);
+  font-size: 20px; line-height: 1; color: #062a26; background: #8ff0dc; padding: 1px 6px 3px;
+  box-shadow: 0 0 0 2px var(--ink), 0 0 10px rgba(143, 240, 220, 0.8); white-space: nowrap; pointer-events: auto;
+}
+.hand-card.ghost-in { animation: ghost-in 1.5s ease-out both; }
+@keyframes ghost-in {
+  0% { transform: translate(0, -62vh) scale(0.45) rotate(-18deg); opacity: 0; filter: brightness(2.2) drop-shadow(0 0 18px #8ff0dc); }
+  25% { opacity: 0.75; }
+  70% { transform: translate(0, -18px) scale(1.06) rotate(3deg); opacity: 0.9; filter: brightness(1.5) drop-shadow(0 0 16px #8ff0dc); }
+  100% { transform: rotate(var(--rot, 0deg)) translateY(var(--dy, 0px)); opacity: 1; filter: drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
+}
+/* a minha carta roubada: mãos espectrais a levam embora */
+.steal-ghost { position: fixed; left: 50%; bottom: 40px; width: 110px; margin-left: -55px; z-index: 40; pointer-events: none; animation: steal-away 1.9s ease-in both; }
+.steal-ghost img { display: block; width: 100%; image-rendering: pixelated; }
+.steal-ghost .sg-hand { position: absolute; left: 50%; top: -34px; width: 72px; margin-left: -36px; filter: drop-shadow(0 0 10px #8ff0dc); animation: steal-hand 1.9s ease-out both; }
+@keyframes steal-away {
+  0% { transform: translateY(60px); opacity: 0; }
+  18% { transform: translateY(-46px); opacity: 1; filter: none; }
+  45% { transform: translateY(-46px) rotate(-3deg); filter: brightness(1.3) drop-shadow(0 0 14px #8ff0dc); opacity: 1; }
+  100% { transform: translateY(-70vh) rotate(14deg) scale(0.5); filter: brightness(1.8) drop-shadow(0 0 20px #8ff0dc); opacity: 0; }
+}
+@keyframes steal-hand { 0%, 15% { opacity: 0; transform: translateY(-60px) scale(1.4); } 40% { opacity: 0.95; transform: translateY(0) scale(1); } 100% { opacity: 0.7; } }
 .hand.playable .hand-card:hover, .hand-card.selected { transform: translateY(-26px) rotate(0deg) !important; filter: drop-shadow(0 10px 0 rgba(0,0,0,0.45)) brightness(1.08); z-index: 2; }
 .hand:not(.playable) .hand-card { filter: drop-shadow(0 6px 0 rgba(0,0,0,0.45)) brightness(0.82); cursor: default; }
 .hand-card:disabled { cursor: default; }
@@ -519,6 +584,24 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .hand-card.deck-violeta:nth-child(3)::after { animation-delay: -1.2s; }
 @keyframes violet-spark { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
 
+/* tríade elemental (Elsa): cada carta brilha na cor do seu elemento */
+.hand-card.deck-elemental img { animation: element-glow 2.6s ease-in-out infinite; }
+@keyframes element-glow {
+  0%, 100% { filter: drop-shadow(0 0 3px var(--glow, #a88cff)) drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
+  50% { filter: drop-shadow(0 0 11px var(--glow, #a88cff)) drop-shadow(0 6px 0 rgba(0,0,0,0.45)) brightness(1.08); }
+}
+/* aço da alcateia (Reina): um risco de velocidade corta a carta de tempos em tempos */
+.hand-card.deck-alcateia img { filter: drop-shadow(0 0 3px rgba(122, 232, 255, 0.55)) drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
+.hand-card.deck-alcateia::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 42%, rgba(122, 232, 255, 0.4) 48%, rgba(255, 255, 255, 0.8) 50%, rgba(122, 232, 255, 0.4) 52%, transparent 58%);
+  background-size: 320% 100%;
+  animation: swift-streak 3.2s cubic-bezier(0.8, 0, 0.2, 1) infinite;
+  mix-blend-mode: screen;
+}
+.hand-card.deck-alcateia:nth-child(2)::after { animation-delay: -0.12s; }
+.hand-card.deck-alcateia:nth-child(3)::after { animation-delay: -0.24s; }
+@keyframes swift-streak { 0%, 78% { background-position: 130% 0; } 100% { background-position: -50% 0; } }
 /* reserva do taverneiro (Oren): reflexo de folha de ouro */
 .hand-card.deck-luxo img { filter: drop-shadow(0 0 3px rgba(255, 210, 110, 0.6)) drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
 .hand-card.deck-luxo::after {
@@ -838,6 +921,14 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .btn.ability.ab-persuasao { background: #4a3210; --ab: #ffd27a; }
 .btn.ability.ab-falsificacao { background: #3a1a0e; --ab: #f0cf6a; }
 .btn.ability.ab-cerveja { background: #4a3008; --ab: #ffc850; }
+.btn.ability.ab-sentinela { background: #10284e; --ab: #8ad8ff; }
+.btn.ability.ab-maos_fantasmas { background: #0e3a38; --ab: #8ff0dc; }
+.btn.ability.ab-comer_vira { background: #4a2a0e; --ab: #ffc27a; }
+.btn.ability.ab-gota_fogo { background: #5a2010; --ab: #ff9a4a; }
+.btn.ability.ab-relampago { background: #2a1a5a; --ab: #b9a4ff; }
+.btn.ability.ab-fluxo_gelo { background: #123a52; --ab: #9fe4ff; }
+.btn.ability.ab-pancada_rapida { background: #0e3a48; --ab: #7ae8ff; }
+.btn.ability.ab-troca_rapida { background: #14304e; --ab: #6ad0ff; }
 .ability-choose.ab-telepatia .dec-title, .ability-choose.ab-substituicao_total .dec-title { color: #f0b0ff; }
 .ability-choose.ab-persuasao .dec-title { color: #ffd27a; }
 .ability-choose.ab-cerveja .dec-title { color: #ffc850; }
@@ -870,6 +961,48 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .plate-fx.mind { background: #2c0e4a; color: #e8b8ff; }
 .plate-fx.persuaded { background: #ffd27a; color: #3a2406; }
 .plate-abs { display: inline-flex; gap: 0; }
+/* Magias da Elsa: a minha carta queima, é fulminada ou congela e estilhaça */
+.destroy-ghost { position: fixed; left: 50%; bottom: 40px; width: 110px; margin-left: -55px; z-index: 40; pointer-events: none; }
+.destroy-ghost img { display: block; width: 100%; image-rendering: pixelated; }
+.destroy-ghost::after { content: ''; position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+.destroy-ghost.fogo { animation: ghost-rise 0.5s ease-out both, burn-away 1.2s ease-in 0.6s forwards; }
+.destroy-ghost.fogo::after { background: linear-gradient(0deg, #ff4a1a, #ffb347 45%, rgba(255,180,70,0) 80%); mix-blend-mode: screen; animation: burn-glow 1.2s ease-in 0.6s forwards; }
+.destroy-ghost.raio { animation: ghost-rise 0.25s ease-out both, zap-away 1.1s steps(11) 0.27s forwards; }
+.destroy-ghost.raio::after { background: #f4f0ff; mix-blend-mode: screen; animation: zap-glow 1.1s steps(11) 0.27s forwards; }
+.destroy-ghost.gelo { animation: ghost-rise 0.4s ease-out both, freeze-away 1.45s linear 0.4s forwards; }
+.destroy-ghost.gelo::after { background: linear-gradient(180deg, rgba(255,255,255,0.95), rgba(150,220,255,0.85)); box-shadow: 0 0 0 3px #fff, 0 0 18px #9fe4ff; animation: freeze-glow 1.45s linear 0.4s forwards; }
+@keyframes ghost-rise { from { transform: translateY(60px); opacity: 0; } to { transform: translateY(-46px); opacity: 1; } }
+@keyframes burn-away {
+  0% { transform: translateY(-46px); filter: none; clip-path: inset(0 0 0 0); opacity: 1; }
+  30% { filter: sepia(1) saturate(3) hue-rotate(-20deg) brightness(1.2) drop-shadow(0 0 14px #ff7a2a); }
+  100% { transform: translateY(-70px) rotate(-5deg); filter: brightness(0.15) drop-shadow(0 0 20px #ff4a1a); clip-path: inset(0 0 100% 0); opacity: 0.9; }
+}
+@keyframes burn-glow { 0% { opacity: 0; } 25% { opacity: 0.9; } 100% { opacity: 0.4; } }
+@keyframes zap-away {
+  0% { transform: translate(0, -46px); filter: none; opacity: 1; }
+  10% { transform: translate(-7px, -50px); filter: brightness(2.4) drop-shadow(0 0 18px #8a6cff); }
+  20% { transform: translate(6px, -44px); filter: invert(1) hue-rotate(200deg); }
+  30% { transform: translate(-5px, -48px); filter: brightness(2) drop-shadow(0 0 22px #7ad8ff); }
+  45% { transform: translate(4px, -46px) rotate(3deg); filter: brightness(0.5) sepia(1) hue-rotate(200deg); }
+  100% { transform: translate(0, 30px) rotate(-14deg) scale(0.8); filter: brightness(0.2); opacity: 0; }
+}
+@keyframes zap-glow { 0%, 20%, 40% { opacity: 0.85; } 10%, 30%, 100% { opacity: 0; } }
+@keyframes freeze-away {
+  0% { transform: translateY(-46px); filter: none; opacity: 1; }
+  60% { transform: translateY(-46px); filter: saturate(0.3) brightness(1.25) drop-shadow(0 0 12px #9fe4ff); opacity: 1; }
+  78% { transform: translate(-3px, -46px) rotate(-2deg); }
+  84% { transform: translate(3px, -46px) rotate(2deg); }
+  90% { transform: translateY(-46px) scale(1.06); opacity: 1; }
+  100% { transform: translateY(-30px) scale(1.5); filter: brightness(2) blur(3px); opacity: 0; }
+}
+@keyframes freeze-glow { 0% { opacity: 0; } 60%, 90% { opacity: 0.75; } 100% { opacity: 0; } }
+/* Troca Rápida: a vira nova pisca no quadro */
+.vira-box.swapped { animation: vira-swapped 1.2s ease-out; }
+.vira-box.swapped .vira-card { animation: vira-flip 0.5s ease-in-out; }
+@keyframes vira-swapped { 0%, 40% { box-shadow: 0 0 0 3px #7ae8ff, 0 0 26px #7ae8ff; } 100% { box-shadow: 0 0 0 0 rgba(122,232,255,0); } }
+@keyframes vira-flip { 0% { transform: scaleX(1); } 50% { transform: scaleX(0.05) translateY(-8px); } 100% { transform: scaleX(1); } }
+/* Pancada Rápida: a mão embaralha num piscar de olhos */
+.hand.shuffling.fast .hand-card { animation-duration: 0.55s !important; }
 /* Cerveja: a carta encharcada escorre e some */
 .soaked-ghost {
   position: fixed; left: 50%; bottom: 40px; width: 110px; margin-left: -55px; z-index: 40; pointer-events: none;
@@ -898,6 +1031,9 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 /* Clarividência ativa: cartas do alvo na plaquinha e vinheta verde */
 .plate.has-vision { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #2f7a3c, 0 0 18px rgba(124,255,138,0.6); z-index: 1; }
 .plate-vision { display: flex; gap: 4px; justify-content: center; margin-top: 4px; }
+/* Clarividência do parceiro: as cartas que ele mostra, com o nome dele por cima */
+.plate-vision.shared { flex-wrap: wrap; }
+.plate-vision .vp-from { flex: 0 0 100%; text-align: center; color: #9dff9a; font-size: 20px; line-height: 1; margin-bottom: 2px; text-shadow: 1px 1px 0 var(--ink); }
 .plate-vision img { width: 56px; height: 79px; image-rendering: pixelated; animation: vision-card 2.2s ease-in-out infinite; }
 .plate-vision img:nth-child(2) { animation-delay: 0.3s; } .plate-vision img:nth-child(3) { animation-delay: 0.6s; }
 @keyframes vision-card { 50% { filter: drop-shadow(0 0 5px #7cff8a); transform: translateY(-2px); } }
@@ -956,7 +1092,8 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .plate.is-blind { box-shadow: 0 0 0 2px var(--ink), 0 0 16px rgba(255, 250, 200, 0.9); }
 
 /* tela de escolha: habilidade do personagem */
-.char-ability { margin-top: 6px; display: flex; gap: 8px; align-items: flex-start; text-align: left; background: rgba(0,0,0,0.28); padding: 6px 8px; box-shadow: 0 0 0 2px var(--ink); }
+.char-abilities { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; width: 100%; }
+.char-ability { display: flex; gap: 8px; align-items: flex-start; text-align: left; background: rgba(0,0,0,0.28); padding: 6px 8px; box-shadow: 0 0 0 2px var(--ink); }
 .char-ability img { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
 .ca-name { color: var(--gold-l); }
 .ca-cd { color: var(--muted); }
@@ -978,13 +1115,18 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   /* Mestre assistindo: os controles dele ficam logo acima do painel de perspectiva */
   #hud.spectating .master-bar { top: auto; bottom: calc(206px + var(--safe-b)); width: 300px; padding: 8px 10px; }
 }
+/* tablet em pé: a coluna de botões encosta na borda direita em vez de sair da tela */
+@media (min-width: 601px) and (max-width: 924px) and (min-height: 521px) {
+  .hand-area:not(.spectating) .actions { left: auto; right: 12px; align-items: flex-end; }
+}
+
 
 @media (max-width: 1100px) {
-  .char-grid { grid-template-columns: repeat(3, 1fr); }
+  .char-grid .char-card { flex-basis: calc((100% - 24px) / 3); }
   .char-art { height: 220px; }
 }
 @media (max-width: 760px) {
-  .char-grid { grid-template-columns: repeat(2, 1fr); }
+  .char-grid .char-card { flex-basis: calc((100% - 12px) / 2); }
 }
 
 @media (max-width: 760px) {
@@ -1037,7 +1179,11 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   .vira-card { width: 44px; height: 62px; }
   .manilha-val { font-size: 20px; }
   .manilha-suits, .vira-lbl { display: none; }
-  .hand { height: calc(min(27vw, 130px) * 1.41 + 20px); margin-bottom: 0; }
+  .hand { height: calc(min(27vw, 130px) * 1.41 + 20px); margin-bottom: 0; --cw: min(27vw, 130px); --avail: 86vw; }
+  .ghost-tag { font-size: 16px; bottom: 22%; }
+  .sentinel-chip { font-size: 16px; padding: 2px 6px 3px 4px; margin-bottom: 5px; }
+  .sentinel-chip img { width: 16px; height: 16px; }
+  .steal-ghost { width: 84px; margin-left: -42px; }
   .hand-card { width: min(27vw, 130px); height: calc(min(27vw, 130px) * 1.41); margin: 0 -2px; }
   .actions { margin-bottom: 6px; }
   .btn.truco { font-size: 30px; padding: 10px 16px 13px; }
@@ -1055,7 +1201,8 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   .center-panel { padding: 150px 8px 20px; }
   .slot-portrait, .slot-empty { width: 52px; height: 52px; }
   .bubble { max-width: 70vw; }
-  .actions { align-self: flex-end; margin-right: 8px; }
+  /* várias habilidades (Elsa, Reina): os botões quebram em fileiras ao lado da vira, sem passar por cima dela */
+  .actions { align-self: flex-end; margin-right: 8px; max-width: calc(100vw - 166px); justify-content: flex-end; gap: 6px 8px; }
   .btn.ability { padding: 4px 8px 7px 5px; gap: 5px; }
   .btn.ability .ab-name { display: none; }
   .btn.ability.on .ab-name { display: inline; }
@@ -1071,13 +1218,18 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   .target-btn img { width: 60px; height: 60px; }
   .bg-label { font-size: 30px; top: 38%; }
   .bg-sub { top: calc(38% + 40px); }
-  .char-ability { display: none; }
+  .char-abilities { gap: 3px; margin-top: 4px; }
+  .char-ability { padding: 3px 5px; gap: 5px; align-items: center; }
+  .char-ability img { width: 20px; height: 20px; }
+  .char-ability .ca-desc { display: none; }
+  .char-ability .ca-name { line-height: 1.1; }
+  .char-ability .ca-cd { display: block; white-space: nowrap; }
   .plate-ab img { width: 18px; height: 18px; }
 }
 
 /* celular deitado / telas baixas */
 @media (max-height: 520px) and (min-width: 601px) {
-  .hand { height: 32vh; margin-bottom: -10vh; }
+  .hand { height: 32vh; margin-bottom: -10vh; --cw: 26vh; --avail: calc(100vw - 430px); }
   .hand-card { width: calc(26vh); height: calc(26vh * 1.41); }
   .vira-box { bottom: 12px; }
   .scoreboard { padding: 6px 8px; min-width: 0; }
@@ -1092,10 +1244,14 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
   .status-banner { padding: 4px 10px 6px; }
   .plate-vision img { width: 40px; height: 56px; }
   .btn.ability .ab-icon { width: 24px; height: 24px; }
+  /* os botões sobem numa coluna no canto direito: com várias habilidades (Elsa, Reina) uma fileira cobriria a mesa e a vira */
+  .hand-area:not(.spectating) .actions { position: absolute; left: auto; right: 18px; bottom: calc(10px + var(--safe-b)); margin: 0; flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 6px; }
+  .hand-area:not(.spectating) .actions .btn.ability { padding-top: 3px; padding-bottom: 6px; }
+  .hand-area:not(.spectating) .actions .btn.truco { font-size: 30px; padding: 6px 14px 9px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .hand.playable .hand-card, .btn.truco, .logo-main, .status-banner.mine { animation: none; }
-  .btn.ability.ready, .bg-flare, .bg-label, .plate-vision img, #hud.vision-on::before, #hud.mind-on::before, .hand-card.forced, .hand.forge-pick .hand-card, .hand-card.deck-sombra img, .hand-card.deck-sombra::before, .hand-card.deck-violeta img, .hand-card.deck-violeta::after, .hand-card.deck-luxo::after { animation: none !important; }
-  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in, .hand-card.shadow-morph, .hand-card.forge-morph, .soaked-ghost { animation-duration: 0.01s !important; }
+  .btn.ability.ready, .bg-flare, .bg-label, .plate-vision img, #hud.vision-on::before, #hud.mind-on::before, .hand-card.forced, .hand.forge-pick .hand-card, .hand-card.deck-sombra img, .hand-card.deck-sombra::before, .hand-card.deck-violeta img, .hand-card.deck-violeta::after, .hand-card.deck-luxo::after, .hand-card.deck-elemental img, .hand-card.deck-alcateia::after, .sentinel-chip img, .sentinel-chip.alert { animation: none !important; }
+  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in, .hand-card.shadow-morph, .hand-card.forge-morph, .soaked-ghost, .destroy-ghost, .destroy-ghost::after, .vira-box.swapped, .vira-box.swapped .vira-card, .hand-card.ghost-in, .steal-ghost, .steal-ghost .sg-hand, .vira-box.chomped, #hud.sentinel-scream::after { animation-duration: 0.01s !important; }
 }

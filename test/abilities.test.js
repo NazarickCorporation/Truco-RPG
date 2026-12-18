@@ -17,11 +17,13 @@ test('catálogo: uma habilidade por personagem, com recarga ou com usos por part
   assert.equal(AB.abilityForAvatar('brena'), null);
   for (const a of AB.list()) {
     if (a.uses) assert.ok(a.cooldown === null && a.uses >= 2 && a.uses <= 10, a.id);
-    else assert.ok(a.cooldown >= 3 && a.cooldown <= 6, a.id);
+    else assert.ok(a.cooldown >= 2 && a.cooldown <= 6, a.id);
   }
-  // as que dependem de sorte trocaram a recarga por usos
+  // as que dependem de sorte trocaram a recarga por usos (a Luci e o Kennay têm um número próprio)
   assert.equal(AB.ABILITIES.pancada.uses, 10);
   assert.equal(AB.ABILITIES.manga.uses, 6);
+  assert.deepEqual(AB.ABILITIES.pancada.usesFor, { lupina: 6 });
+  assert.deepEqual(AB.ABILITIES.manga.usesFor, { cartomante: 4 });
 });
 
 test('Clarividência: só quem usou vê as cartas do alvo, que seguem atualizadas', () => {
@@ -54,8 +56,11 @@ test('Clarividência em dupla exige escolher UM adversário', () => {
   assert.ok(r.ok, r.error);
   const v = E.getView(m, 0);
   assert.deepEqual(v.hand.vision, { seat: 3, cards: ['Ap', 'Jo', 'Ko'], origins: [3, 3, 3], kind: 'clarividencia' });
-  // o parceiro (assento 2) não ganha visão
-  assert.equal(E.getView(m, 2).hand.vision, null);
+  // o parceiro (assento 2) vê as mesmas cartas, marcadas como compartilhadas por quem usou
+  assert.deepEqual(E.getView(m, 2).hand.vision, { seat: 3, cards: ['Ap', 'Jo', 'Ko'], origins: [3, 3, 3], kind: 'clarividencia', by: 0, shared: true });
+  // os adversários não veem nada
+  assert.equal(E.getView(m, 1).hand.vision, null);
+  assert.equal(E.getView(m, 3).hand.vision, null);
   const json = JSON.stringify(v);
   for (const c of ['2o', 'Qe', '7c']) assert.ok(!json.includes(`"${c}"`), `vazou carta do outro adversário: ${c}`);
 });

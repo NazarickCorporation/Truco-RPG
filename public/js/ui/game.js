@@ -1,11 +1,19 @@
 // Interface da mesa (HUD) sobre a cena em primeira pessoa.
 import { h, clear, add, modal, toast, button } from './dom.js';
 import { CHARACTERS, portraitURL } from '../characters.js';
-import { cardDataURL, cardName, nextRank, SUIT_GLYPH, SUIT_GLOW, deckForSeat, isSmoothDeck, RANKS } from '../cards-art.js';
+import { cardDataURL, cardName, nextRank, SUIT_GLYPH, SUIT_GLOW, ELEMENT_CSS, deckForSeat, isSmoothDeck, RANKS } from '../cards-art.js';
 import { openRules, openSettings } from './screens.js';
 import { abilityInfo, abilityIconURL } from '../abilities-art.js';
 
 const BET_LABEL = { 3: 'TRUCO!', 6: 'SEIS!', 9: 'NOVE!', 12: 'DOZE!' };
+/** Mãos adversárias que este jogador vê: a própria visão e, em dupla, a Clarividência do parceiro. */
+const visionsOf = (h1) => (h1 ? h1.visions || (h1.vision ? [h1.vision] : []) : []);
+// magias que destroem uma carta: como cada elemento é narrado
+const DESTROY_TEXT = {
+  fogo: { me: 'queimou', you: 'queimou', other: 'queimou com Gota de Fogo' },
+  raio: { me: 'fulminou', you: 'fulminou', other: 'fulminou com Relâmpago' },
+  gelo: { me: 'congelou e estilhaçou', you: 'congelou e estilhaçou', other: 'congelou com Fluxo de Gelo' },
+};
 const RANK_LABEL = { 4: '4', 5: '5', 6: '6', 7: '7', Q: 'Q (Dama)', J: 'J (Valete)', K: 'K (Rei)', A: 'Ás', 2: '2', 3: '3' };
 
 export class GameUI {
@@ -100,6 +108,7 @@ export class GameUI {
     this.view = view;
     const g = view.game;
     this.syncAbility(view);
+    this.syncSentinel(view);
     this.renderScore(view);
     this.renderVira(view);
     this.renderStatus(view);
@@ -146,13 +155,63 @@ export class GameUI {
     const h1 = view.game && view.game.hand;
     if (!h1 || view.status === 'waiting') { clear(this.viraEl); this.viraEl.classList.add('hidden'); return; }
     this.viraEl.classList.remove('hidden');
-    const key = h1.vira + h1.manilhaRank;
+    // Sentinela Espectral: quem invocou (e o parceiro) vê o estado dela preso ao quadro da vira
+    const sen = h1.sentinel && view.game.phase !== 'matchOver' ? h1.sentinel : null;
+    // (o aviso de "sem saída" só aparece quando o grito acontece na tela, depois da invocação)
+    const alert = !!sen && sen.alert && Date.now() >= (this.sentinelHold || 0);
+    const key = `${h1.vira}|${h1.manilhaRank}|${h1.eaten ? h1.eaten.card : ''}|${sen ? `${sen.by}${alert}` : ''}`;
     if (this.viraEl.dataset.key === key) return;
     this.viraEl.dataset.key = key;
-    clear(this.viraEl).append(
+    this.viraEl.classList.toggle('no-vira', !h1.vira);
+    const chip = sen ? h('div.sentinel-chip' + (alert ? '.alert' : ''), {
+      title: alert ? 'A Sentinela Espectral gritou: não há como ganhar esta mão.' : 'A Sentinela Espectral está quieta: ainda há como ganhar esta mão.',
+    }, h('img', { src: abilityIconURL('sentinela', { size: 16 }), alt: '' }), h('span', alert ? 'SEM SAÍDA!' : 'quieta')) : null;
+    if (!h1.vira) {
+      // Comer Vira: a Luci comeu a carta. Sem vira não há manilha nesta mão.
+      const eater = h1.eaten && view.seats[h1.eaten.by] ? view.seats[h1.eaten.by].name : 'Luci';
+      const what = h1.eaten ? `${eater} comeu a vira (${cardName(h1.eaten.card)})` : 'A vira foi comida';
+      clear(this.viraEl).append(...[chip].filter(Boolean),
+        h('div.vira-card.eaten', { title: what, 'aria-label': what }, h('i'), h('i'), h('i'), h('i'), h('i')),
+        h('div.vira-info', h('div.vira-lbl', 'SEM VIRA'), h('div.manilha-lbl', 'Manilha'), h('div.manilha-val', 'nenhuma'),
+          h('div.manilha-suits', { title: 'As cartas valem pela ordem comum; cartas iguais empatam' }, '3 › 2 › A … 4')));
+      return;
+    }
+    clear(this.viraEl).append(...[chip].filter(Boolean),
       h('img.vira-card', { src: cardDataURL(h1.vira, { size: 'lg' }), alt: 'Vira: ' + cardName(h1.vira), title: 'Vira: ' + cardName(h1.vira) }),
       h('div.vira-info', h('div.vira-lbl', 'VIRA'), h('div.manilha-lbl', 'Manilha'), h('div.manilha-val', RANK_LABEL[h1.manilhaRank] || h1.manilhaRank),
         h('div.manilha-suits', '♣ ♥ ♠ ♦')));
+  }
+
+  /**
+   * Sentinela Espectral: o servidor só manda (para quem invocou e para o parceiro) se ela está
+   * em alerta e quantas vezes já gritou nesta mão. Cada grito novo dispara o aviso, o som e a cena.
+   */
+  syncSentinel(view) {
+    const g = view.game;
+    const h1 = g && g.hand;
+    const s = h1 && h1.sentinel && view.status !== 'waiting' && g.phase !== 'matchOver' ? h1.sentinel : null;
+    const key = s ? `${h1.no}:${s.by}` : '';
+    const seen = this.sentinelSeen && this.sentinelSeen.key === key ? this.sentinelSeen.screams : 0;
+    this.sentinelSeen = { key, screams: s ? s.screams : 0 };
+    if (!s || !(s.screams > seen) || !s.alert) return;
+    // se ela acabou de ser invocada, o grito espera a invocação terminar
+    const wait = Math.max(0, (this.sentinelSummonAt || 0) + 1900 - Date.now());
+    const vs = view.you.viewSeat;
+    const owner = view.seats[s.by] ? view.seats[s.by].name : 'Meia Noite';
+    clearTimeout(this.sentinelTimer);
+    this.sentinelHold = Date.now() + wait;
+    this.sentinelTimer = setTimeout(() => {
+      if (!this.root) return;
+      this.sentinelHold = 0;
+      if (this.view) this.renderVira(this.view);
+      toast(s.by === vs && !view.you.spectating ? 'A Sentinela gritou! Não há como ganhar esta mão.' : `A Sentinela de ${owner} gritou! Não há como ganhar esta mão.`, 'error', 6500);
+      this.app.sfx('ab_grito');
+      if (this.app.scene && this.app.scene.sentinelScream) this.app.scene.sentinelScream(s.by);
+      this.root.classList.remove('sentinel-scream');
+      void this.root.offsetWidth;
+      this.root.classList.add('sentinel-scream');
+      setTimeout(() => this.root && this.root.classList.remove('sentinel-scream'), 1500);
+    }, wait);
   }
 
   statusText(view) {
@@ -292,12 +351,17 @@ export class GameUI {
     const forced = h1 && h1.forcedCard;
     const morph = this.moldarSwap && now < this.moldarSwap.until ? this.moldarSwap : null;
     const subst = this.substSwap && now < this.substSwap.until ? (this.substSwap.cards || []).join('+') : '';
-    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${origins ? origins.join('') : ''}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}|${this.abilityMode}|${this.activeAbility}|${morph ? morph.newCard : ''}|${forced || ''}|${view.you.spectating ? `S${specHidden ? 1 : 0}${sp && sp.forged ? sp.forged.map((f) => f.seat + f.card).join('') : ''}` : ''}`;
+    // Mãos Fantasmas: cartas roubadas que continuam com o jogador até serem jogadas
+    const ghosts = (h1 && h1.myGhosts) || [];
+    const ghostIn = this.ghostIn && now < this.ghostIn.until ? this.ghostIn.card : null;
+    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${ghosts.join('')}${ghostIn || ''}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${origins ? origins.join('') : ''}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}|${this.abilityMode}|${this.activeAbility}|${morph ? morph.newCard : ''}|${forced || ''}|${view.you.spectating ? `S${specHidden ? 1 : 0}${sp && sp.forged ? sp.forged.map((f) => f.seat + f.card).join('') : ''}` : ''}`;
     this.handAreaEl.classList.toggle('spectating', !!view.you.spectating);
     if (key === this.handKey) return;
-    const isNewHand = !this.handKey.startsWith(`${h1 ? h1.no : 0}|`) && cards.length === 3;
+    const isNewHand = !this.handKey.startsWith(`${h1 ? h1.no : 0}|`) && cards.length === 3 + ghosts.length && !ghostIn;
     this.handKey = key;
     clear(this.handEl);
+    // com cartas extras a mão passa de três: as cartas se sobrepõem para caber
+    this.handEl.dataset.n = String(Math.min(7, cards.length));
     this.handEl.classList.toggle('playable', playable);
     this.handEl.classList.toggle('covered-mode', this.covered && legal.cover);
     this.handEl.classList.toggle('manga-pick', picking && this.abilityMode === 'manga');
@@ -319,11 +383,18 @@ export class GameUI {
       const substIn = !!(this.substSwap && now < this.substSwap.until && (this.substSwap.cards || []).includes(id));
       const morphed = !!(morph && id === morph.newCard && i === morph.index);
       const cdeck = deckAt(i);
+      if (cards.length >= 4) {
+        const off = i - (cards.length - 1) / 2;
+        style['--rot'] = `${(off * (cards.length >= 6 ? 3.5 : 5)).toFixed(1)}deg`;
+        style['--dy'] = `${Math.round(off * off * (cards.length >= 6 ? 2.2 : 3.5))}px`;
+      }
       if (cdeck === 'madeira') style['--glow'] = id ? SUIT_GLOW[id[1]].css : SUIT_GLOW.p.css;
-      const el = h('button.hand-card.deck-' + cdeck + (cdeck !== deck ? '.foreign' : '') + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand && !shuffling ? '.deal-in' : '') + (swapped ? '.manga-in' : '') + (substIn ? '.subst-in' : '') + (morphed ? (morph.kind === 'falsificacao' ? '.forge-morph' : '.shadow-morph') : '') + (forced && id === forced ? '.forced' : ''),
+      if (cdeck === 'elemental') style['--glow'] = id ? ELEMENT_CSS[id[1]] : ELEMENT_CSS.p;
+      const el = h('button.hand-card.deck-' + cdeck + (cdeck !== deck ? '.foreign' : '') + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand && !shuffling ? '.deal-in' : '') + (swapped ? '.manga-in' : '') + (substIn ? '.subst-in' : '') + (morphed ? (morph.kind === 'falsificacao' ? '.forge-morph' : '.shadow-morph') : '') + (forced && id === forced ? '.forced' : '') + (id && ghosts.includes(id) ? '.ghost-card' : '') + (id && id === ghostIn ? '.ghost-in' : ''),
         { 'aria-label': label, title: label, disabled: !playable, onclick: () => this.onCardClick(i, id) },
         h('img', { src: cardDataURL(id, { size: 'lg', manilha, deck: cdeck }), alt: label, draggable: false }),
         manilha ? h('span.manilha-tag', id[1] === 'p' ? 'ZAP' : 'MANILHA') : null,
+        id && ghosts.includes(id) ? h('span.ghost-tag', { title: 'Carta roubada pelas Mãos Fantasmas: se você não jogar, ela continua com você na próxima mão' }, 'EXTRA') : null,
         id && specForged(id) ? h('span.forge-tag.' + specForged(id).kind, specForged(id).kind === 'sombra' ? 'SOMBRA' : 'FALSA') : null,
         blind ? h('span.blind-tag', '?') : null);
       for (const [k, v] of Object.entries(style)) el.style.setProperty(k.startsWith('--') ? k : k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), v);
@@ -503,10 +574,10 @@ export class GameUI {
         blindedSeat ? h('span.plate-fx.blind', { title: 'Ofuscado: a próxima carta sai às cegas' }, '✸ ofuscado') : null,
         watch ? (watch.kind === 'telepatia'
           ? h('span.plate-fx.mind', { title: 'A mente deste jogador está sendo lida' }, '◉ mente lida')
-          : h('span.plate-fx.seen', { title: 'Alguém está vendo as cartas deste jogador' }, '◉ visto')) : null,
+          : h('span.plate-fx.seen', { title: Number.isInteger(watch.ally) ? 'A dupla adversária está vendo as cartas deste jogador' : 'Alguém está vendo as cartas deste jogador' }, '◉ visto')) : null,
         persuadedSeat ? h('span.plate-fx.persuaded', { title: 'Persuadido: a próxima carta mais forte sai virada' }, '♪ persuadido') : null,
       ].filter(Boolean);
-      const vision = h1 && h1.vision && h1.vision.seat === s.index && g.phase !== 'matchOver' ? h1.vision : null;
+      const vision = (g && g.phase !== 'matchOver' && visionsOf(h1).find((x) => x.seat === s.index)) || null;
       const el = h('div.plate.team' + s.team + (s.kind === 'human' && !s.online ? '.offline' : '') + (blindedSeat ? '.is-blind' : '') + (vision ? (vision.kind === 'telepatia' ? '.has-vision.vision-mind' : '.has-vision') : ''),
         h('div.plate-name', this.abilityChips(s), s.name),
         tags.length ? h('div.plate-tags', tags.join(' • ')) : null,
@@ -616,6 +687,12 @@ export class GameUI {
       if (sp.kind === 'cerveja' && lost.length) {
         this.substPending = null;
         this.soak(lost[0], sp);
+      } else if (DESTROY_TEXT[sp.kind] && lost.length) {
+        this.substPending = null;
+        this.destroyed(lost[0], sp);
+      } else if (sp.kind === 'roubo' && lost.length) {
+        this.substPending = null;
+        this.stolen(lost[0], sp);
       } else if (lost.length && got.length) {
         this.substPending = null;
         this.substSwap = { cards: got, until: Date.now() + 1800 };
@@ -709,7 +786,7 @@ export class GameUI {
     const id = this.activeAbility;
     const vs = view.you.viewSeat;
     const deck = vs !== null && vs !== undefined ? deckForSeat(view.seats[vs]) : 'normal';
-    const order = [mr, ...RANKS.slice().reverse().filter((r) => r !== mr)];
+    const order = [...(mr ? [mr] : []), ...RANKS.slice().reverse().filter((r) => r !== mr)]; // sem vira não há coluna de manilhas
     const suits = ['p', 'c', 'e', 'o']; // Zap, Copas, Espadilha, Pica-fumo
     const cols = order.map((r) => h('div.forge-col' + (r === mr ? '.manilha' : ''), suits.map((su) => {
       const cid = r + su;
@@ -746,6 +823,10 @@ export class GameUI {
       substituicao_total: 'Com qual adversário você quer trocar todas as cartas?',
       persuasao: 'Qual adversário você quer persuadir?',
       cerveja: 'Em qual adversário você vai derramar a cerveja?',
+      maos_fantasmas: 'De qual adversário as Mãos Fantasmas vão roubar?',
+      gota_fogo: 'Em qual adversário cai a Gota de Fogo?',
+      relampago: 'Em qual adversário cai o Relâmpago?',
+      fluxo_gelo: 'Em qual adversário vai o Fluxo de Gelo?',
     }[ab.id] || 'Escolha o alvo.';
     this.decisionEl.classList.add('show');
     this.decisionEl.append(h('div.panel.decision-box.ability-choose.ab-' + ab.id,
@@ -804,6 +885,16 @@ export class GameUI {
       if (id === 'moldar') this.burstOnHandCard(d.index, 'shadow', '#a898ff');
       else this.burstOnHandCard(d.index, 'spark', '#ffd24a');
     }
+    if (id === 'maos_fantasmas') {
+      if (d.card) {
+        this.ghostIn = { card: d.card, until: Date.now() + 1900 };
+        toast(`Você roubou o ${cardName(d.card, mr)} de ${who}. Carta extra: fica com você até ser jogada.`, 'success', 5200);
+        this.handKey = '';
+        if (this.view) this.renderHand(this.view);
+        setTimeout(() => this.burstOnHandCard(d.index, 'spectral', '#8ff0dc'), 900);
+        setTimeout(() => { this.handKey = ''; if (this.view) this.renderHand(this.view); }, 1950);
+      } else toast(`As Mãos Fantasmas pegaram uma cópia de carta que você já tem: ela se desfez no caminho.`, 'warn', 5000);
+    }
     if (id === 'manga' && d.newCard) {
       this.mangaSwap = { ...d, until: Date.now() + 1600 };
       toast(`Carta na Manga: ${cardName(d.oldCard, mr)} → ${cardName(d.newCard, mr)}`, 'success', 4200);
@@ -824,6 +915,29 @@ export class GameUI {
     setTimeout(() => ghost.remove(), 2200);
   }
 
+  /** Magias da Elsa na minha carta: ela queima, é fulminada ou congela e some. */
+  destroyed(card, sp) {
+    const t = DESTROY_TEXT[sp.kind];
+    toast(`${sp.by} ${t.me} o seu ${cardName(card, sp.mr)}! Você ficou com uma carta a menos.`, 'warn', 5000);
+    const vs = this.view && this.view.you.viewSeat;
+    const o = this.lastOrigins && Number.isInteger(this.lastOrigins[card]) ? this.lastOrigins[card] : vs;
+    const deck = o !== null && o !== undefined ? deckForSeat(this.view.seats[o]) : 'normal';
+    const ghost = h('div.destroy-ghost.' + sp.kind, h('img', { src: cardDataURL(card, { size: 'lg', deck }), alt: '' }));
+    this.root.append(ghost);
+    setTimeout(() => ghost.remove(), 2000);
+  }
+
+  /** Mãos Fantasmas na minha carta: duas mãos espectrais a levam embora. */
+  stolen(card, sp) {
+    toast(`${sp.by} roubou o seu ${cardName(card, sp.mr)} com as Mãos Fantasmas! Você ficou com uma carta a menos.`, 'warn', 5200);
+    const vs = this.view && this.view.you.viewSeat;
+    const o = this.lastOrigins && Number.isInteger(this.lastOrigins[card]) ? this.lastOrigins[card] : vs;
+    const deck = o !== null && o !== undefined ? deckForSeat(this.view.seats[o]) : 'normal';
+    const ghost = h('div.steal-ghost', h('img', { src: cardDataURL(card, { size: 'lg', deck }), alt: '' }), h('img.sg-hand', { src: abilityIconURL('maos_fantasmas', { size: 64 }), alt: '' }));
+    this.root.append(ghost);
+    setTimeout(() => ghost.remove(), 2100);
+  }
+
   onAbilityEvent(view, ev) {
     const vs = view.you.spectating ? null : view.you.viewSeat; // para quem assiste, tudo é narrado em terceira pessoa
     const mine = vs !== null && vs !== undefined && ev.seat === vs;
@@ -839,9 +953,35 @@ export class GameUI {
       case 'clarividencia':
       case 'telepatia': {
         const tele = ev.ability === 'telepatia';
-        if (targetMe) toast(tele ? `${who} está lendo a sua mente: ela vê as suas cartas!` : `${who} está vendo as suas cartas!`, 'warn', 4200);
-        else if (mine) toast(tele ? `Você lê a mente de ${target}.` : `Seus olhos brilham: você vê as cartas de ${target}.`, 'success');
-        else toast(tele ? `${who} leu a mente de ${target}.` : `${who} usou Clarividência em ${target}.`);
+        // em dupla, a Clarividência mostra as cartas do alvo também ao parceiro de quem usou
+        const ally = !tele && Number.isInteger(ev.ally) && view.seats[ev.ally] ? view.seats[ev.ally] : null;
+        const allyMe = !!ally && vs !== null && vs !== undefined && ev.ally === vs;
+        if (targetMe) toast(tele ? `${who} está lendo a sua mente: ela vê as suas cartas!` : ally ? `${who} está vendo as suas cartas, e ${ally.name} também!` : `${who} está vendo as suas cartas!`, 'warn', 4600);
+        else if (mine) toast(tele ? `Você lê a mente de ${target}.` : ally ? `Seus olhos brilham: você e ${ally.name} veem as cartas de ${target}.` : `Seus olhos brilham: você vê as cartas de ${target}.`, 'success', ally ? 4600 : undefined);
+        else if (allyMe) toast(`${who} usou Clarividência em ${target}: você também vê as cartas!`, 'success', 4800);
+        else toast(tele ? `${who} leu a mente de ${target}.` : ally ? `${who} usou Clarividência em ${target}. ${ally.name} também vê as cartas.` : `${who} usou Clarividência em ${target}.`);
+        break;
+      }
+      case 'sentinela': {
+        const partner = view.n === 4 && vs !== null && vs !== undefined && ev.seat === (vs + 2) % 4;
+        this.sentinelSummonAt = Date.now();
+        if (mine) toast('A Sentinela Espectral está vigiando. Se ela gritar, não há como ganhar esta mão; se ficar quieta, há chance.', 'success', 6000);
+        else if (partner) toast(`${who} invocou a Sentinela Espectral. Você também ouve o grito dela.`, 'success', 5200);
+        else toast(`${who} invocou a Sentinela Espectral.`);
+        break;
+      }
+      case 'maos_fantasmas': {
+        const none = ev.left === 0 ? ' Não sobrou nenhuma carta!' : '';
+        if (targetMe) { if (!pending('roubo')) toast(`${who} roubou uma carta sua com as Mãos Fantasmas!${none}`, 'warn', 4800); }
+        else if (!mine) toast(`${who} roubou uma carta de ${target} com as Mãos Fantasmas.${none}`, 'info', 4400);
+        break;
+      }
+      case 'comer_vira': {
+        toast(`${mine ? 'Você comeu a vira' : `${who} comeu a vira`} (${cardName(ev.eaten)}). Até o fim desta mão não há manilha: as cartas valem do 3 ao 4.`, 'warn', 5800);
+        this.viraEl.classList.remove('chomped');
+        void this.viraEl.offsetWidth;
+        this.viraEl.classList.add('chomped');
+        setTimeout(() => this.viraEl.classList.remove('chomped'), 1400);
         break;
       }
       case 'reflexao':
@@ -854,6 +994,34 @@ export class GameUI {
         setTimeout(() => { this.handKey = ''; if (this.view) this.renderHand(this.view); }, 1550);
         toast(mine ? 'PANCADA! Todas as cartas foram embaralhadas.' : `${who} bateu na mesa! As cartas de todos foram embaralhadas.`, 'warn', 4200);
         break;
+      case 'pancada_rapida':
+        // supervelocidade: a mão já volta embaralhada em menos de um segundo
+        this.shuffleUntil = Date.now() + 650;
+        this.handKey = '';
+        this.handEl.classList.add('fast');
+        setTimeout(() => { this.handKey = ''; this.handEl.classList.remove('fast'); if (this.view) this.renderHand(this.view); }, 700);
+        toast(mine ? 'PANCADA RÁPIDA! As cartas já foram embaralhadas.' : `${who} bateu na mesa num piscar de olhos! As cartas de todos foram embaralhadas.`, 'warn', 4200);
+        break;
+      case 'troca_rapida': {
+        const rank = RANK_LABEL[ev.manilhaRank] || ev.manilhaRank;
+        const what = ev.changed ? `A manilha agora é ${rank}.` : `A manilha continua sendo ${rank}.`;
+        toast(`${mine ? 'Troca Rápida: você trocou a vira' : `${who} trocou a vira`} por ${cardName(ev.vira)}. ${what}`, ev.changed ? 'warn' : 'info', 5200);
+        this.viraEl.classList.remove('swapped');
+        void this.viraEl.offsetWidth; // reinicia a animação
+        this.viraEl.classList.add('swapped');
+        setTimeout(() => this.viraEl.classList.remove('swapped'), 1300);
+        break;
+      }
+      case 'gota_fogo':
+      case 'relampago':
+      case 'fluxo_gelo': {
+        const t = DESTROY_TEXT[ev.element] || DESTROY_TEXT.fogo;
+        const name = (abilityInfo(this.app, ev.ability) || { name: ev.ability }).name;
+        const none = ev.left === 0 ? ' Não sobrou nenhuma carta!' : '';
+        if (targetMe) { if (!pending(ev.element)) toast(`${who} ${t.me} uma carta sua com ${name}!${none}`, 'warn', 4800); }
+        else toast(`${mine ? `${name}: você ${t.you}` : `${who} ${t.other}`} uma carta de ${target}.${none}`, mine ? 'success' : 'info', 4400);
+        break;
+      }
       case 'manga':
         if (!mine) toast(`${who} puxou uma carta da manga!`);
         break;
@@ -890,17 +1058,19 @@ export class GameUI {
   /** Clarividência: o vinco verde e as cartas reveladas aparecem na plaquinha do alvo. */
   renderVision(view) {
     const g = view.game;
-    const v = g && g.hand && g.hand.vision;
-    const on = !!(v && view.status !== 'waiting' && g.phase !== 'matchOver');
-    this.root.classList.toggle('vision-on', on && v.kind !== 'telepatia');
-    this.root.classList.toggle('mind-on', on && v.kind === 'telepatia');
+    // vale tanto para a visão própria quanto para a que o parceiro compartilha pela Clarividência
+    const list = g && g.hand && view.status !== 'waiting' && g.phase !== 'matchOver' ? visionsOf(g.hand) : [];
+    this.root.classList.toggle('vision-on', list.some((v) => v.kind !== 'telepatia'));
+    this.root.classList.toggle('mind-on', list.some((v) => v.kind === 'telepatia') && !list.some((v) => v.kind !== 'telepatia'));
   }
 
   visionCards(view, v) {
     const s = view.seats[v.seat];
     const mr = view.game.hand.manilhaRank;
     const deckOf = (i) => deckForSeat(view.seats[v.origins && Number.isInteger(v.origins[i]) ? v.origins[i] : v.seat]);
-    return h('div.plate-vision', { title: `${v.kind === 'telepatia' ? 'Telepatia' : 'Clarividência'}: cartas de ${s ? s.name : '?'}` },
+    const from = v.shared && view.seats[v.by] ? view.seats[v.by].name : null;
+    return h('div.plate-vision' + (from ? '.shared' : ''), { title: `${v.kind === 'telepatia' ? 'Telepatia' : 'Clarividência'}${from ? ` de ${from}` : ''}: cartas de ${s ? s.name : '?'}` },
+      from ? h('span.vp-from', `◉ ${from} mostra`) : null,
       v.cards.length
         ? v.cards.map((id, i) => h(isSmoothDeck(deckOf(i)) ? 'img.smooth' : 'img', { src: cardDataURL(id, { size: 'lg', manilha: id[0] === mr, deck: deckOf(i) }), alt: cardName(id, mr), title: cardName(id, mr) }))
         : h('span.vp-empty', 'sem cartas'));

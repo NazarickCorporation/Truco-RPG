@@ -1,5 +1,5 @@
 // Arte das cartas em pixel art, gerada no próprio navegador (sem imagens externas).
-// Cada jogador humano tem um baralho próprio, ligado ao seu avatar; os bots usam o clássico.
+// Cada jogador humano tem um baralho próprio, ligado ao seu avatar; a Dália e o Oren também; os outros bots usam o clássico.
 import { drawText, hash2, vnoise } from './pixel.js';
 import { GLYPHS } from './font-data.js';
 
@@ -19,9 +19,13 @@ export const DECKS = {
   sombra: { id: 'sombra', name: 'Tecidas de sombra', desc: 'Cartas feitas de escuridão viva: a fumaça escorre pelas bordas e as inscrições brilham pálidas no breu.' },
   violeta: { id: 'violeta', name: 'Arcano violeta', desc: 'Veludo roxo cortado por filetes de energia mágica; as inscrições brilham em violeta e magenta, e o verso traz uma dália de luz.' },
   luxo: { id: 'luxo', name: 'Reserva do taverneiro', desc: 'Papel de linho marfim, bordas de folha de ouro, tintas carmim e ébano e verso de veludo bordô com o cervo dourado.' },
+  elemental: { id: 'elemental', name: 'Tríade elemental', desc: 'Páginas de grimório verde-musgo com a borda indo do fogo ao raio e ao gelo. Copas e ouros ardem em chamas, espadas são de gelo e paus estalam em relâmpago.' },
+  alcateia: { id: 'alcateia', name: 'Aço da alcateia', desc: 'Couro azul-noite em moldura de aço rebitada, com tufos de pelo, marcas de garra e riscos de velocidade. As inscrições em prata e carmim deixam um rastro.' },
 };
 export const DECK_BY_BOT = { dalia: 'violeta', oren: 'luxo' };
-export const DECK_BY_AVATAR = { elfo: 'madeira', guerreiro: 'rustico', lupina: 'sangue', cartomante: 'metal', andarilho: 'sombra' };
+export const DECK_BY_AVATAR = { elfo: 'madeira', guerreiro: 'rustico', lupina: 'sangue', cartomante: 'metal', andarilho: 'sombra', maga: 'elemental', berserk: 'alcateia' };
+// baralhos escuros em que as inscrições são de luz (sem painel claro atrás das figuras)
+const GLOW_DECKS = { madeira: true, sombra: true, violeta: true, elemental: true, alcateia: true };
 
 /** Baralho usado por um assento (informação pública: depende só do personagem). */
 export function deckForSeat(seat) {
@@ -379,6 +383,157 @@ export const SHADOW_INK = {
 };
 const shadowPal = (suit) => (suit === 'c' || suit === 'o' ? SHADOW_INK.red : SHADOW_INK.dark);
 
+// ------------------------------------------------------------------- Tríade elemental (Elsa Sylwood)
+/** Cada naipe é um elemento: copas é fogo, ouros é brasa dourada, espadas é gelo e paus é relâmpago. */
+export const ELEMENT_CSS = { c: '#ff7a2a', o: '#ffc040', e: '#7ad0ff', p: '#a88cff' };
+export const ELEMENT_INK = {
+  c: { deep: [110, 20, 8], mid: [255, 96, 36], bright: [255, 168, 72], core: [255, 240, 200] },
+  o: { deep: [120, 64, 6], mid: [255, 176, 40], bright: [255, 222, 110], core: [255, 250, 220] },
+  e: { deep: [16, 70, 110], mid: [96, 200, 255], bright: [176, 232, 255], core: [240, 252, 255] },
+  p: { deep: [44, 24, 120], mid: [150, 116, 255], bright: [200, 180, 255], core: [246, 240, 255] },
+};
+const EL_FIRE = [255, 140, 50], EL_BOLT = [150, 116, 255], EL_ICE = [110, 210, 255];
+/** Cor da borda numa altura da carta: fogo em cima, raio no meio, gelo embaixo. */
+const elementAt = (t) => (t < 0.5 ? mix(EL_FIRE, EL_BOLT, t * 2) : mix(EL_BOLT, EL_ICE, (t - 0.5) * 2));
+
+/**
+ * Página de grimório verde-musgo (a cor do capuz dela). A borda vai do fogo ao raio e ao gelo,
+ * e o fundo ganha o clima do elemento do naipe: brasas subindo, geada nos cantos ou estalos de raio.
+ */
+function surfaceElemental(ctx, w, h, seed, suit = null) {
+  const img = ctx.createImageData(w, h);
+  const d = img.data;
+  const so = (seed % 977) * 0.37;
+  const warm = suit === 'c' || suit === 'o';
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const ty = y / (h - 1);
+      let c = mix([13, 26, 23], [22, 44, 37], (x / w + ty) / 2);
+      const n = vnoise(x * 0.16 + so, y * 0.16 - so);
+      c = c.map((v) => v + (n - 0.5) * 16);
+      if (warm) {
+        // brasas: o calor sobe de baixo em línguas irregulares
+        const lick = (ty - 0.62) / 0.38 + (vnoise(x * 0.32 + so, y * 0.2 + so) - 0.5) * 0.55;
+        if (lick > 0) c = mix(c, suit === 'o' ? [150, 88, 12] : [150, 44, 12], Math.min(0.5, lick * 0.55));
+      } else if (suit === 'e') {
+        // geada: cristais claros crescendo dos cantos
+        const corner = Math.min(x, w - 1 - x) + Math.min(y, h - 1 - y);
+        const frost = 1 - corner / (9 + vnoise(x * 0.5 + so, y * 0.5) * 7);
+        if (frost > 0) c = mix(c, [176, 228, 250], Math.min(0.42, frost * 0.5));
+      } else if (suit === 'p') {
+        // estalos: filetes roxo-azulados onde o ruído cruza um nível
+        const e = vnoise(x * 0.11 + so * 1.3, y * 0.08 + 7);
+        const dist = Math.abs(((e * 4) % 1) - 0.5);
+        if (dist < 0.03) c = mix(c, [112, 92, 214], 0.3);
+      }
+      // faíscas: pontinhos da cor do elemento daquela altura
+      if (hash2(x * 7 + seed, y * 11 + seed) > 0.992) c = mix(elementAt(ty), [255, 255, 255], 0.3);
+      const edge = Math.min(x, y, w - 1 - x, h - 1 - y);
+      let a = 255;
+      if (edge === 0) c = [6, 12, 12];
+      else if (edge === 1) c = mix(elementAt(ty), [255, 255, 255], hash2(x, y) * 0.25);
+      if (edge === 0 && (x < 1 || x > w - 2) && (y < 1 || y > h - 2)) a = 0;
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = a;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  // gemas nos cantos, uma de cada elemento
+  for (const [x, y, c] of [[2, 2, EL_FIRE], [w - 3, 2, EL_FIRE], [2, h - 3, EL_ICE], [w - 3, h - 3, EL_ICE]]) { ctx.fillStyle = rgb(mix(c, [255, 255, 255], 0.45)); ctx.fillRect(x, y, 1, 1); }
+}
+
+// ------------------------------------------------------------------- Aço da alcateia (Reina Kurasaki)
+/** Prata fria nos naipes pretos e carmim vivo nos vermelhos, sobre o couro azul-noite. */
+export const PACK_INK = {
+  red: { deep: [96, 14, 22], mid: [232, 62, 68], bright: [255, 132, 124], core: [255, 236, 230] },
+  dark: { deep: [58, 78, 108], mid: [172, 198, 228], bright: [224, 238, 252], core: [255, 255, 255] },
+};
+const packPal = (suit) => (suit === 'c' || suit === 'o' ? PACK_INK.red : PACK_INK.dark);
+
+/**
+ * Couro azul-noite (o tecido dela) dentro de uma moldura de aço rebitada (a armadura), com
+ * tufos de pelo junto às bordas, três marcas de garra e riscos de velocidade atravessando.
+ */
+function surfaceSteelFur(ctx, w, h, seed, lg, claws = true) {
+  silhouette(ctx, w, h, '#0c1018');
+  const f = lg ? 2 : 1; // espessura da moldura
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      let c = mix([20, 32, 58], [32, 52, 90], y / h);
+      const k = ((x + y) % 4 === 0 ? 7 : 0) + ((x - y + 400) % 4 === 0 ? -5 : 0) + (hash2(x + seed, y * 3 + seed) - 0.5) * 8;
+      c = c.map((v) => v + k);
+      ctx.fillStyle = rgb(c);
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  // riscos de velocidade: traços horizontais que somem para a esquerda
+  const rs = rng(seed ^ 0x51ed);
+  const lines = lg ? 9 : 4;
+  for (let k = 0; k < lines; k++) {
+    const y = f + 2 + Math.floor(rs() * (h - 2 * f - 4));
+    const len = (lg ? 7 : 4) + Math.floor(rs() * (lg ? 14 : 6));
+    const x1 = f + 2 + len + Math.floor(rs() * Math.max(1, w - 2 * f - 4 - len));
+    for (let t = 0; t < len; t++) {
+      ctx.fillStyle = `rgba(120,190,240,${0.34 * (1 - t / len)})`;
+      ctx.fillRect(x1 - t, y, 1, 1);
+    }
+  }
+  if (lg && claws) {
+    // marcas de garra: três rasgos paralelos na diagonal
+    for (let k = 0; k < 3; k++) {
+      const x0 = 30 + k * 4, y0 = 17 + k;
+      for (let t = 0; t < 17; t++) {
+        const x = x0 - Math.round(t * 0.55), y = y0 + t;
+        const a = Math.sin((t / 16) * Math.PI);
+        ctx.fillStyle = `rgba(150,200,240,${0.3 * a})`; ctx.fillRect(x, y, 1, 1);
+        ctx.fillStyle = `rgba(6,10,20,${0.45 * a})`; ctx.fillRect(x + 1, y, 1, 1);
+      }
+    }
+  }
+  // moldura de aço com bisel: clara em cima e à esquerda, escura embaixo e à direita
+  for (let k = 0; k < f; k++) {
+    const o = 1 + k;
+    const hi = k === 0 ? '#e2e8f2' : '#aab4c6', lo = k === 0 ? '#6c7688' : '#48505f';
+    ctx.fillStyle = hi; ctx.fillRect(o, o, w - 2 * o, 1); ctx.fillRect(o, o, 1, h - 2 * o);
+    ctx.fillStyle = lo; ctx.fillRect(o, h - 1 - o, w - 2 * o, 1); ctx.fillRect(w - 1 - o, o, 1, h - 2 * o);
+  }
+  if (lg) {
+    // rebites nos cantos
+    for (const [x, y] of [[3, 3], [w - 5, 3], [3, h - 5], [w - 5, h - 5]]) {
+      ctx.fillStyle = '#2a303c'; ctx.fillRect(x, y, 2, 2);
+      ctx.fillStyle = '#f4f8ff'; ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  // tufos de pelo junto à moldura, em cima e embaixo
+  const FUR = ['#a8aab8', '#6e7084', '#474a5a', '#8c8ea0'];
+  for (let x = f + 1 + (lg ? 3 : 0); x < w - f - 1 - (lg ? 3 : 0); x++) {
+    const tall = lg ? 1 + Math.floor(hash2(x * 13, seed % 89) * 3) : 1;
+    for (let t = 0; t < tall; t++) {
+      ctx.fillStyle = FUR[(x + t * 2 + (hash2(x, t + seed) > 0.5 ? 1 : 0)) % FUR.length];
+      ctx.fillRect(x, f + 1 + t, 1, 1);
+      ctx.fillRect(w - 1 - x, h - f - 2 - t, 1, 1);
+    }
+  }
+}
+
+/** Tinta veloz: cada traço deixa um vulto para a direita, como se a carta ainda estivesse em movimento. */
+function swiftInk(ctx, ink, fig, w, h, suit, rnd, lg) {
+  const pal = packPal(suit);
+  const trail = canvas(w, h);
+  const tc = trail.getContext('2d');
+  tc.drawImage(ink, 0, 0);
+  tc.globalCompositeOperation = 'source-in';
+  tc.fillStyle = rgb(pal.mid);
+  tc.fillRect(0, 0, w, h);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(2, 2, w - 4, h - 4); ctx.clip();
+  const steps = lg ? [[1, 0.3], [2, 0.17], [3, 0.08]] : [[1, 0.22]];
+  for (const [dx, a] of steps) { ctx.globalAlpha = a; ctx.drawImage(trail, dx, 0); }
+  ctx.restore();
+  if (fig) magicInk(ctx, fig, w, h, pal, rnd, 0.4, 'tone');
+  magicInk(ctx, ink, w, h, pal, rnd, 0.45);
+}
+
 // =================================================================== inscrições
 const PIPS = {
   2: [[18, 12], [18, 42]],
@@ -447,7 +602,7 @@ function inscriptionsLg(ctx, id, w, h, deck, figCtx = null, L = {}) {
     ctx.fillRect(21, 15, 2, 2); ctx.fillRect(21, 46, 2, 2);
     glyph(ctx, sg, 12, 21, col, 3);
   } else {
-    if (deck !== 'madeira' && deck !== 'sombra' && deck !== 'violeta') {
+    if (!GLOW_DECKS[deck]) {
       const panel = deck === 'rustico' ? (col === RED ? '#e6c3a6' : '#cbc6c8') : deck === 'luxo' ? (col === RED ? '#f4e2c4' : '#e6e2d4') : col === RED ? '#f6d7c8' : '#d9ddf0';
       const pc = L.panel || ctx;
       pc.fillStyle = panel;
@@ -671,12 +826,14 @@ function drawFace(ctx, id, w, h, size, manilha, deck) {
   else if (deck === 'sombra') surfaceShadow(ctx, w, h, seed);
   else if (deck === 'violeta') surfaceViolet(ctx, w, h, seed);
   else if (deck === 'luxo') surfaceLuxury(ctx, w, h, seed);
+  else if (deck === 'elemental') surfaceElemental(ctx, w, h, seed, suit);
+  else if (deck === 'alcateia') surfaceSteelFur(ctx, w, h, seed, lg);
   else surfacePaper(ctx, w, h, seed % 1000);
 
   if (deck === 'sombra') shadowWisps(ctx, w, h, rnd, lg);
   const ink = canvas(w, h);
   const ic = ink.getContext('2d');
-  const fig = (deck === 'madeira' || deck === 'sombra' || deck === 'violeta') && lg ? canvas(w, h) : null;
+  const fig = GLOW_DECKS[deck] && lg ? canvas(w, h) : null;
   if (lg) inscriptionsLg(ic, id, w, h, deck, fig ? fig.getContext('2d') : null); else inscriptionsSm(ic, id);
   if (deck === 'madeira') {
     if (fig) magicInk(ctx, fig, w, h, SUIT_GLOW[suit], rnd, 0.7, 'tone');
@@ -690,6 +847,11 @@ function drawFace(ctx, id, w, h, size, manilha, deck) {
     if (fig) magicInk(ctx, fig, w, h, violetPal(suit), rnd, 0.75, 'tone');
     magicInk(ctx, ink, w, h, violetPal(suit), rnd, 1);
   }
+  else if (deck === 'elemental') {
+    if (fig) magicInk(ctx, fig, w, h, ELEMENT_INK[suit], rnd, 0.7, 'tone');
+    magicInk(ctx, ink, w, h, ELEMENT_INK[suit], rnd, 0.9);
+  }
+  else if (deck === 'alcateia') swiftInk(ctx, ink, fig, w, h, suit, rnd, lg);
   else if (deck === 'rustico') worn(ctx, ink, w, h, rnd);
   else if (deck === 'metal') engraved(ctx, ink, w, h);
   else if (deck === 'luxo') luxuryInk(ctx, ink, w, h);
@@ -924,6 +1086,93 @@ function drawBackLuxury(ctx, w, h, size) {
   }
 }
 
+// Tríade elemental: o orbe do cajado no centro e os três elementos em volta
+const FLAME = ['..y..', '..o..', '.oo..', '.oyo.', 'ooyoo', 'oyyyo', 'oywyo', '.ooo.'];
+const BOLT = ['...vv', '..vv.', '.vv..', 'vvvvv', '..vv.', '.vv..', 'vv...', 'v....'];
+const FLAKE = ['...c...', '.c.c.c.', '..ccc..', 'cccwccc', '..ccc..', '.c.c.c.', '...c...'];
+const EL_PAL = { o: '#ff7a2a', y: '#ffd24a', w: '#ffffff', v: '#a890ff', c: '#8adcff' };
+function sprite(ctx, rows, x0, y0, pal) {
+  for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) {
+    const ch = rows[r][c];
+    if (ch === '.') continue;
+    ctx.fillStyle = pal[ch]; ctx.fillRect(x0 + c, y0 + r, 1, 1);
+  }
+}
+function drawBackElemental(ctx, w, h, size) {
+  const lg = size === 'lg';
+  surfaceElemental(ctx, w, h, 7373 + w, null);
+  const cx = (w - 1) / 2, cy = (h - 1) / 2;
+  const dot = (x, y, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), 1, 1); };
+  // orbe azul do cajado
+  const R = lg ? 6 : 3;
+  for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
+    const r = Math.hypot(x, y);
+    if (r > R + 0.3) continue;
+    const t = Math.min(1, Math.hypot(x + R * 0.35, y + R * 0.4) / (R * 1.5));
+    dot(cx + x, cy + y, r > R - 0.7 ? '#d6ecff' : rgb(mix([170, 220, 255], [28, 62, 170], t)));
+  }
+  dot(cx - R * 0.4, cy - R * 0.45, '#ffffff');
+  if (lg) {
+    dot(cx - 1, cy - 3, '#ffffff');
+    for (let a = 0; a < 5; a += 0.35) dot(cx + Math.cos(a + 1) * (1 + a * 0.7), cy + Math.sin(a + 1) * (1 + a * 0.7), 'rgba(214,236,255,0.6)');
+    // círculo de runas pontilhado ligando os três elementos
+    for (let a = 0; a < Math.PI * 2; a += 0.11) if (Math.sin(a * 9) > -0.2) dot(cx + Math.cos(a) * 15, cy + Math.sin(a) * 21, rgb(elementAt((Math.sin(a) + 1) / 2), 0.75));
+    sprite(ctx, FLAME, Math.round(cx) - 2, 6, EL_PAL);
+    sprite(ctx, BOLT, 6, h - 21, EL_PAL);
+    sprite(ctx, FLAKE, w - 13, h - 20, EL_PAL);
+    // estrelinhas nos outros dois pontos do triângulo, para o desenho não pesar para um lado
+    for (const [x, y, c] of [[cx, h - 8, '#8adcff'], [6, 14, '#ff9a4a'], [w - 7, 14, '#ff9a4a']]) { dot(x, y, c); dot(x - 1, y, c); dot(x + 1, y, c); dot(x, y - 1, c); dot(x, y + 1, c); }
+  } else {
+    for (const [x, y, c] of [[cx, 5, '#ff9a4a'], [5, h - 8, '#a890ff'], [w - 6, h - 8, '#8adcff']]) { dot(x, y, c); dot(x, y + 1, c); dot(x + (x > cx ? -1 : x < cx ? 1 : 0), y + (x === cx ? -1 : 0), c); }
+  }
+}
+
+// Aço da alcateia: cabeça de loba em prata, olhos azuis, sobre três rasgos de garra
+const WOLF = [
+  's.............s',
+  'ss...........ss',
+  'sds.........sds',
+  'sdds.......sdds',
+  'sssss.....sssss',
+  'sssssssssssssss',
+  'sssssssssssssss',
+  'sseessssssseess',
+  'ssseessssseesss',
+  'dsssssssssssssd',
+  '.d.sssssssss.d.',
+  '...sssssssss...',
+  '....sssnsss....',
+  '.....snnns.....',
+  '......sss......',
+  '.......d.......',
+];
+const WOLF_SM = ['s.....s', 'ss...ss', 'sssssss', 'sessses', '.sssss.', '..sns..', '...d...'];
+const WOLF_PAL = { s: '#dfe6f0', d: '#8a94a8', e: '#5ad8ff', n: '#141a26' };
+function drawBackPack(ctx, w, h, size) {
+  const lg = size === 'lg';
+  surfaceSteelFur(ctx, w, h, 9191 + w, lg, false);
+  const cx = Math.round((w - 1) / 2), cy = Math.round((h - 1) / 2);
+  if (lg) {
+    // três rasgos de garra atravessando o verso
+    for (let k = -1; k <= 1; k++) {
+      for (let t = -19; t <= 19; t++) {
+        const x = cx + k * 6 - Math.round(t * 0.42), y = cy + t;
+        const a = Math.cos((t / 19) * Math.PI / 2);
+        ctx.fillStyle = `rgba(90,216,255,${0.5 * a})`; ctx.fillRect(x, y, 1, 1);
+        ctx.fillStyle = `rgba(4,8,18,${0.55 * a})`; ctx.fillRect(x + 1, y, 1, 1);
+      }
+    }
+    // medalhão escuro e a cabeça da loba
+    ctx.fillStyle = '#0e1624';
+    for (let y = -10; y <= 10; y++) for (let x = -11; x <= 11; x++) if ((x * x) / 121 + (y * y) / 100 <= 1) ctx.fillRect(cx + x, cy + y, 1, 1);
+    for (let a = 0; a < Math.PI * 2; a += 0.09) { ctx.fillStyle = '#aab4c6'; ctx.fillRect(Math.round(cx + Math.cos(a) * 11.4), Math.round(cy + Math.sin(a) * 10.4), 1, 1); }
+    sprite(ctx, WOLF, cx - 7, cy - 8, WOLF_PAL);
+  } else {
+    ctx.fillStyle = '#0e1624'; ctx.fillRect(cx - 4, cy - 4, 9, 9);
+    sprite(ctx, WOLF_SM, cx - 3, cy - 3, WOLF_PAL);
+  }
+}
+
 function drawBack(ctx, w, h, size, deck) {
   if (deck === 'sombra') drawBackShadow(ctx, w, h, size);
   else if (deck === 'violeta') drawBackViolet(ctx, w, h, size);
@@ -931,6 +1180,8 @@ function drawBack(ctx, w, h, size, deck) {
   else if (deck === 'madeira') drawBackWood(ctx, w, h, size);
   else if (deck === 'rustico') drawBackRustic(ctx, w, h, size);
   else if (deck === 'metal') drawBackMetal(ctx, w, h, size);
+  else if (deck === 'elemental') drawBackElemental(ctx, w, h, size);
+  else if (deck === 'alcateia') drawBackPack(ctx, w, h, size);
   else drawBackClassic(ctx, w, h, size);
 }
 

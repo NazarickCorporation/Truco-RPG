@@ -3,7 +3,7 @@
 import { h, clear, modal, toast, button } from './dom.js';
 import { CHARACTERS, AVATAR_IDS, BOT_IDS, portraitURL, fullURL } from '../characters.js';
 import { cardDataURL, DECKS, DECK_BY_AVATAR, isSmoothDeck } from '../cards-art.js';
-import { ABILITY_BY_AVATAR, ABILITY_INFO, abilityInfo, abilityIconURL } from '../abilities-art.js';
+import { ABILITIES_BY_AVATAR, ABILITY_INFO, abilityInfo, abilityIconURL, usesOf } from '../abilities-art.js';
 import { APP_VERSION } from '../version.js';
 
 export function renderTitle(app) {
@@ -43,8 +43,8 @@ export function renderSelect(app) {
       h('div.char-name', c.name),
       h('div.char-title', c.title),
       h('div.char-desc', c.desc),
-      abilityPreview(app, ABILITY_BY_AVATAR[id]),
-      deckPreview(DECK_BY_AVATAR[id]));
+      abilityPreview(app, ABILITIES_BY_AVATAR[id], id),
+      deckPreview(DECK_BY_AVATAR[id] || 'normal'));
   });
   go.onclick = async () => {
     const name = nameInput.value.trim();
@@ -67,14 +67,18 @@ export function renderSelect(app) {
   refresh();
 }
 
-function abilityPreview(app, base) {
-  if (!base) return null;
-  const a = abilityInfo(app, base.id);
-  return h('div.char-ability', { title: a.long },
-    h('img', { src: abilityIconURL(a.id, { size: 32 }), alt: '' }),
-    h('div',
-      h('div.ca-name', a.name, h('span.ca-cd', ` • recarga ${a.cooldown} mãos`)),
-      h('div.ca-desc', a.short)));
+/** Habilidades do aventureiro na tela de escolha (uma ou várias), com a recarga ou os usos por partida. */
+function abilityPreview(app, list, avatarId) {
+  if (!list || !list.length) return null;
+  const limit = (a) => (a.uses ? `${usesOf(a, avatarId)} usos` : `recarga ${a.cooldown} mãos`);
+  return h('div.char-abilities' + (list.length > 1 ? '.multi' : ''), list.map((base) => {
+    const a = abilityInfo(app, base.id);
+    return h('div.char-ability', { title: a.long },
+      h('img', { src: abilityIconURL(a.id, { size: 32 }), alt: '' }),
+      h('div',
+        h('div.ca-name', a.name, h('span.ca-cd', ` • ${limit(a)}`)),
+        h('div.ca-desc', a.short)));
+  }));
 }
 
 function deckPreview(deck) {
@@ -226,14 +230,18 @@ export function openRules(app) {
       h('h3', 'Mão de Ferro'),
       h('p', 'Se as duas equipes tiverem 11, ninguém vê as próprias cartas: todos jogam às cegas e quem vencer a mão vence a partida.'),
       h('h3', 'Habilidades especiais'),
-      h('p', 'Cada aventureiro tem uma habilidade. Use-a na sua vez, antes de jogar a carta (não vale com pedido de truco pendente nem na Mão de Ferro). Depois de usada, ela recarrega por algumas mãos. Os bots da casa também têm habilidades (a Dália tem três e o Oren tem duas): eles decidem sozinhos quando usar, e o Mestre pode usá-las quando controla um bot. Na sua vez, quem tem mais de uma habilidade pode usar várias (a Dália lê a mente e em seguida faz a Substituição). As de recarga, uma vez; as de usos por partida (Pancada e Carta na Manga), quantas vezes quiser, até acabarem os usos. Cartas que mudam de mão (Pancada, Substituições) levam o verso de quem era a dona. Pancada e Carta na Manga dependem da sorte: em vez de recarga, têm um número de usos por partida. Com a Leni, a única honesta da casa, sentada à mesa, nenhuma habilidade funciona.'),
+      h('p', 'Cada aventureiro tem uma ou mais habilidades (a Elsa tem três magias; Meia Noite, Luci, Kennay e Reina têm duas). Use-as na sua vez, antes de jogar a carta (não vale com pedido de truco pendente nem na Mão de Ferro). Algumas recarregam por algumas mãos depois de usadas; outras não têm recarga e sim um número de usos por partida. Os bots da casa também têm habilidades (a Dália tem três e o Oren tem duas): eles decidem sozinhos quando usar, e o Mestre pode usá-las quando controla um bot. Na sua vez, quem tem mais de uma habilidade pode usar várias (a Dália lê a mente e em seguida faz a Substituição). As de recarga, uma vez; as de usos por partida (Pancada, Carta na Manga, as magias da Elsa, Pancada Rápida e Troca Rápida), quantas vezes quiser, até acabarem os usos. Cartas que mudam de mão (Pancada, Substituições) levam o verso de quem era a dona. Carta destruída por magia sai do jogo sem ser revelada, e quem fica sem cartas passa a vez sem jogar. Em dupla, a Clarividência do Meia Noite mostra as cartas do adversário escolhido também ao parceiro dele. A Sentinela Espectral dele grita, só para a dupla, quando não há como ganhar a mão. A carta roubada pelas Mãos Fantasmas do Kennay é uma carta extra, que continua com ele nas mãos seguintes até ser jogada. Quando a Luci come a vira, a mão segue sem manilha. Com a Leni, a única honesta da casa, sentada à mesa, nenhuma habilidade funciona.'),
       h('div.rules-abilities', Object.values(ABILITY_INFO).map((base) => {
         const a = abilityInfo(app, base.id);
         const owners = [...(a.avatar ? [a.avatar] : []), ...(a.bots || [])].map((id) => CHARACTERS[id] ? (CHARACTERS[id].kind === 'bot' ? `${CHARACTERS[id].name}, bot` : CHARACTERS[id].name) : id);
         const who = owners.join(' e ');
+        // alguns personagens têm um número próprio de usos (a Pancada da Luci, a Carta na Manga do Kennay)
+        const ids = [...(a.avatar ? [a.avatar] : []), ...(a.bots || [])];
+        const per = a.uses && a.usesFor ? ids.map((id) => `${usesOf(a, id)} com ${CHARACTERS[id] ? CHARACTERS[id].name : id}`).join(', ') : null;
+        const limit = a.passive ? 'passiva' : a.uses ? (per ? `usos por partida: ${per}` : `${a.uses} usos por partida`) : `recarga ${a.cooldown} mãos`;
         return h('div.rules-ability',
           h('img', { src: abilityIconURL(a.id, { size: 32 }), alt: '' }),
-          h('div', h('b', `${a.name} (${who}) — ${a.passive ? 'passiva' : a.uses ? `${a.uses} usos por partida` : `recarga ${a.cooldown} mãos`}. `), a.long));
+          h('div', h('b', `${a.name} (${who}) — ${limit}. `), a.long));
       })),
       h('h3', 'Na mesa'),
       h('p', 'Toque/clique numa carta da sua mão para jogá-la (ative a confirmação nas Configurações, se preferir). Arraste na cena ou mova o mouse para olhar ao redor. Abra o chat pelo balão no canto.'),

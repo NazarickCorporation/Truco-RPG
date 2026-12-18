@@ -335,7 +335,8 @@ test('habilidades pela rede: validadas no servidor e sem vazar cartas', async ()
     await s.req({ t: 'join', tableId, seat: 1 });
     assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
     const vk = await k.waitView((v) => v.game && v.game.phase === 'playing');
-    assert.deepEqual(vk.you.abilities.map((a) => a.id), ['manga']);
+    assert.deepEqual(vk.you.abilities.map((a) => a.id), ['manga', 'maos_fantasmas']);
+    assert.equal(vk.you.abilities[0].uses, 4, 'a Carta na Manga do Kennay tem 4 usos');
     assert.deepEqual(vk.seats[1].abilities.map((a) => a.id), ['reflexao']);
     const turn = vk.game.hand.turn;
     const [first, second] = turn === 0 ? [k, s] : [s, k];
@@ -360,10 +361,10 @@ test('habilidades pela rede: validadas no servidor e sem vazar cartas', async ()
       const ev = await s.waitFor((x) => x.t === 'events' && x.events.some((e) => e.type === 'ability'));
       assert.ok(!JSON.stringify(s.inbox).includes(`"${r.data.newCard}"`), 'adversário soube da carta nova');
       assert.equal(ev.events.find((e) => e.type === 'ability').ability, 'manga');
-      // usos por partida: pode repetir na mesma vaza até acabarem (6 usos)
+      // usos por partida: pode repetir na mesma vaza até acabarem (4 usos, no caso do Kennay)
       const weakest = () => t.match.hand.cards[0].slice().sort((x, y) => C.cardPower(x, mr) - C.cardPower(y, mr))[0];
       let full = false; // a mão pode ficar tão boa que não sobra carta mais forte no monte
-      for (let n = 2; n <= 6 && !full; n++) {
+      for (let n = 2; n <= 4 && !full; n++) {
         r = await k.req({ t: 'ability', cardId: weakest() });
         if (!r.ok && /mais forte/.test(r.error)) full = true;
         else assert.ok(r.ok, `uso ${n}: ${r.error}`);
@@ -371,7 +372,7 @@ test('habilidades pela rede: validadas no servidor e sem vazar cartas', async ()
       if (!full) {
         r = await k.req({ t: 'ability', cardId: weakest() });
         assert.equal(r.ok, false, 'usos esgotados');
-        assert.match(r.error, /6 usos/);
+        assert.match(r.error, /4 usos/);
       }
     } else {
       // Seirios ofusca Kennay: Kennay não recebe as próprias cartas e não escolhe por id
@@ -390,6 +391,149 @@ test('habilidades pela rede: validadas no servidor e sem vazar cartas', async ()
       void kv;
     }
     for (const x of [m, k, s]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('Sentinela Espectral pela rede: fala no chat, espírito público e grito só para a dupla', async () => {
+  const srv = await startServer();
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Vigia', mode: '2v2', autoStart: false, turnTime: 0 });
+    const a = await player(srv, 'Meia Noite', 'elfo');
+    const b = await player(srv, 'Seirios', 'guerreiro');
+    const p = await player(srv, 'Luci', 'lupina');
+    const d = await player(srv, 'Kennay', 'cartomante');
+    for (const [c, seat] of [[a, 0], [b, 1], [p, 2], [d, 3]]) assert.ok((await c.req({ t: 'join', tableId, seat })).ok);
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const va = await a.waitView((v) => v.game && v.game.phase === 'playing');
+    assert.deepEqual(va.you.abilities.map((x) => x.id), ['clarividencia', 'sentinela']);
+    // usos por personagem: a Pancada da Luci tem 6 e a Carta na Manga do Kennay tem 4
+    const vp = await p.waitView((v) => v.game && v.game.phase === 'playing');
+    assert.deepEqual(vp.you.abilities.map((x) => [x.id, x.uses]), [['pancada', 6], ['comer_vira', null]]);
+    const vd = await d.waitView((v) => v.game && v.game.phase === 'playing');
+    assert.deepEqual(vd.you.abilities.map((x) => [x.id, x.uses]), [['manga', 4], ['maos_fantasmas', 4]]);
+
+    // mão sem saída para a dupla do Meia Noite, e é a vez dele
+    const t = srv.game.tables.get(tableId);
+    const h = t.match.hand;
+    h.cards = [['4p', '5c', '6o'], ['3p', '2c', 'Ao'], ['4e', '5e', '6e'], ['3c', '2e', 'Ae']];
+    h.origin = h.cards.map((cs, s) => Object.fromEntries(cs.map((c) => [c, s])));
+    h.vira = '7o'; h.manilhaRank = 'Q';
+    h.mao = 0; h.turn = 0; h.tricks = [{ leader: 0, plays: [], winnerTeam: null, winnerSeat: null }];
+    // os adversários ficam sem habilidade pronta, para a análise depender só das cartas
+    t.match.abilityReadyAt = { 1: { reflexao: 99 }, 3: {} };
+    t.match.abilityUses = { 3: { manga: 4, maos_fantasmas: 4 } };
+    t.changed();
+    for (const c of [a, b, p, d]) c.clear();
+
+    // fora da vez não invoca
+    assert.equal((await p.req({ t: 'ability', ability: 'sentinela' })).ok, false);
+    const r = await a.req({ t: 'ability', ability: 'sentinela' });
+    assert.ok(r.ok, r.error);
+    // todos recebem a fala no chat, em nome de quem invocou
+    for (const c of [a, b, p, d]) {
+      const chat = await c.waitFor((x) => x.t === 'chat' && x.message.text === 'Sentinela Espectral, vigie!');
+      assert.equal(chat.message.name, 'Meia Noite');
+      assert.equal(chat.message.seat, 0);
+    }
+    // quem invocou e o parceiro recebem o grito
+    for (const c of [a, p]) {
+      const v = await c.waitView((x) => x.game.hand.sentinel && x.game.hand.sentinel.alert);
+      assert.deepEqual(v.game.hand.sentinel, { by: 0, alert: true, screams: 1 });
+    }
+    // os adversários veem o espírito, mas nunca o alerta
+    for (const c of [b, d]) {
+      const v = await c.waitView((x) => x.game.hand.sentinels.includes(0));
+      assert.equal(v.game.hand.sentinel, null);
+      assert.ok(!JSON.stringify(c.inbox).includes('"alert"'), 'adversário recebeu o alerta');
+      assert.ok(!JSON.stringify(c.inbox).includes('lossRate'));
+    }
+    // a sentinela não mostra carta nenhuma a quem invocou
+    assert.ok(!['3p', '2c', 'Ao', '3c', '2e', 'Ae'].some((c) => JSON.stringify(a.inbox).includes(`"${c}"`)));
+    // só uma por mão
+    assert.equal((await a.req({ t: 'ability', ability: 'sentinela' })).ok, false);
+    // quem só assiste (sem ver as cartas) também não recebe o alerta
+    assert.ok((await m.req({ t: 'admin', op: 'updateTable', tableId, openCards: false })).ok);
+    const w = await player(srv, 'Curiosa', 'maga');
+    assert.ok((await w.req({ t: 'watch', tableId })).ok);
+    const vw = await w.waitView((x) => x.game && x.game.hand);
+    assert.equal(vw.game.hand.sentinel, null);
+    assert.deepEqual(vw.game.hand.sentinels, [0]);
+    assert.ok(!JSON.stringify(w.inbox).includes('"alert"'));
+    for (const x of [m, a, b, p, d, w]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('Mãos Fantasmas e Comer Vira pela rede: carta extra que passa de mão e mão sem manilha', async () => {
+  const srv = await startServer({ handPauseMs: 80 });
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Fantasmas', mode: '1v1', autoStart: false, turnTime: 0 });
+    const k = await player(srv, 'Kennay', 'cartomante');
+    const l = await player(srv, 'Luci', 'lupina');
+    await k.req({ t: 'join', tableId, seat: 0 });
+    await l.req({ t: 'join', tableId, seat: 1 });
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    await k.waitView((v) => v.game && v.game.phase === 'playing');
+    const t = srv.game.tables.get(tableId);
+    const h = t.match.hand;
+    h.cards = [['3p', '2c', 'Ao'], ['Qp', '5c', '6o']];
+    h.origin = h.cards.map((cs, s) => Object.fromEntries(cs.map((c) => [c, s])));
+    h.vira = '7o'; h.manilhaRank = 'Q';
+    h.mao = 0; h.turn = 0; h.tricks = [{ leader: 0, plays: [], winnerTeam: null, winnerSeat: null }];
+    t.changed();
+    k.clear(); l.clear();
+
+    // Kennay rouba uma carta: só ele recebe qual foi; a Luci fica com duas
+    const r = await k.req({ t: 'ability', ability: 'maos_fantasmas' });
+    assert.ok(r.ok, r.error);
+    const stolen = r.data.card;
+    assert.ok(['Qp', '5c', '6o'].includes(stolen));
+    const vk = await k.waitView((v) => v.game.hand.myCards.length === 4);
+    assert.deepEqual(vk.game.hand.myGhosts, [stolen]);
+    assert.deepEqual(vk.game.hand.myOrigins, [0, 0, 0, 1], 'a carta roubada tem o verso da Luci');
+    const vl = await l.waitView((v) => v.game.hand.myCards.length === 2);
+    assert.deepEqual(vl.game.hand.counts, [4, 2]);
+    assert.ok(!vl.game.hand.myCards.includes(stolen));
+    const evL = await l.waitFor((x) => x.t === 'events' && x.events.some((e) => e.ability === 'maos_fantasmas'));
+    assert.ok(!JSON.stringify(evL).includes(`"${stolen}"`), 'o evento público não diz qual carta foi');
+    assert.ok(!['3p', '2c', 'Ao'].some((c) => JSON.stringify(l.inbox).includes(`"${c}"`)), 'a Luci não vê as cartas dele');
+    assert.equal(vk.you.abilities.find((x) => x.id === 'maos_fantasmas').usesLeft, 3);
+
+    // Kennay joga uma carta dele; a Luci come a vira e a mão segue sem manilha
+    assert.ok((await k.req({ t: 'play', cardId: '3p' })).ok);
+    await l.waitView((v) => v.game.hand.turn === 1);
+    const eat = await l.req({ t: 'ability', ability: 'comer_vira' });
+    assert.ok(eat.ok, eat.error);
+    for (const c of [k, l]) {
+      const v = await c.waitView((x) => x.game.hand.eaten);
+      assert.equal(v.game.hand.vira, null);
+      assert.equal(v.game.hand.manilhaRank, null);
+      assert.deepEqual(v.game.hand.eaten, { card: '7o', by: 1 });
+    }
+    assert.equal((await l.req({ t: 'ability', ability: 'comer_vira' })).ok, false, 'a vira já foi comida');
+    // a Luci joga o que tiver; Kennay ganha a mão sem usar a carta roubada
+    const mine = t.match.hand.cards[1].slice();
+    assert.ok((await l.req({ t: 'play', cardId: mine[0] })).ok);
+    await k.waitView((v) => v.game.hand.turn === 0 && v.game.hand.trickNo === 1);
+    assert.ok((await k.req({ t: 'play', cardId: '2c' })).ok);
+    await l.waitView((v) => v.game.hand.turn === 1);
+    assert.ok((await l.req({ t: 'play', cardId: t.match.hand.cards[1][0] })).ok);
+
+    // mão seguinte: três cartas novas e a roubada continua com ele; a vira voltou
+    const next = await k.waitView((v) => v.game.handNo === 2 && v.game.phase === 'playing');
+    assert.equal(next.game.hand.myCards.length, 4);
+    assert.ok(next.game.hand.myCards.includes(stolen));
+    assert.deepEqual(next.game.hand.myGhosts, [stolen]);
+    assert.equal(next.game.hand.myOrigins[next.game.hand.myCards.indexOf(stolen)], 1);
+    assert.deepEqual(next.game.hand.counts, [4, 3]);
+    assert.ok(next.game.hand.vira, 'mão nova tem vira');
+    assert.equal(next.game.hand.eaten, null);
+    const all = [...t.match.hand.cards.flat(), t.match.hand.vira];
+    assert.equal(new Set(all).size, all.length);
+    // reinício do servidor não perde a carta guardada
+    assert.deepEqual(t.toJSON().match.ghost[0], [stolen]);
+    for (const x of [m, k, l]) x.close();
   } finally { await srv.stop(); }
 });
 

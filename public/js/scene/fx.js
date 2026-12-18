@@ -25,7 +25,37 @@ const KINDS = {
   beer: { colors: ['#f0b840', '#ffd36b', '#fff6e0', '#c88a20', '#fffaf0'], speed: 130, flat: 1, lift: 110, g: 340, life: [0.7, 0.6], size: 1.7, drag: 0.98 },
   gold: { colors: ['#ffd24a', '#fff3c0', '#e0a83a', '#ffffff'], speed: 90, flat: 1, lift: 30, g: 20, life: [0.7, 0.7], size: 1.3, drag: 0.95, twinkle: true },
   star: { colors: ['#fff3a0', '#ffffff', '#ffd24a'], speed: 60, flat: 1, lift: 10, g: 0, life: [0.5, 0.6], size: 1.4, drag: 0.92, twinkle: true },
+  // magias da Elsa e a velocidade da Reina
+  fire: { colors: ['#ff4a1a', '#ff7a2a', '#ffb347', '#ffe27a', '#fff6d0'], speed: 85, flat: 0.9, lift: 55, g: -120, life: [0.45, 0.5], size: 1.7, drag: 0.95 },
+  ash: { colors: ['#1a1412', '#2e2622', '#4a3e38', '#6a5a50', '#ff7a2a'], speed: 60, flat: 0.8, lift: 20, g: 120, life: [0.8, 0.8], size: 1.5, drag: 0.96, wob: true },
+  volt: { colors: ['#f4f0ff', '#b9a4ff', '#8a6cff', '#7ad8ff', '#5a8cff'], speed: 230, flat: 1, lift: 0, g: 0, life: [0.16, 0.3], size: 1.2, drag: 0.86, twinkle: true },
+  ice: { colors: ['#ffffff', '#dff6ff', '#bfeaff', '#7ad8ff', '#4aa8e8'], speed: 160, flat: 0.9, lift: 90, g: 420, life: [0.6, 0.6], size: 1.8, drag: 0.985 },
+  frost: { colors: ['#ffffff', '#eaf8ff', '#bfeaff', '#9fd8ff'], speed: 45, flat: 0.8, lift: 12, g: 26, life: [0.8, 0.9], size: 1.2, drag: 0.94, twinkle: true, wob: true },
+  // Sentinela e Mãos Fantasmas: fiapos espectrais que sobem devagar; Comer Vira: migalhas de carta
+  spectral: { colors: ['#ffffff', '#e8fffa', '#8ff0dc', '#8ad8ff', '#5ab8e8'], speed: 55, flat: 0.9, lift: 30, g: -46, life: [0.7, 0.9], size: 1.4, drag: 0.95, twinkle: true, wob: true },
+  crumb: { colors: ['#f7f0dc', '#e8d8a8', '#d8c690', '#c0392b', '#fff8e8'], speed: 120, flat: 0.9, lift: 110, g: 520, life: [0.6, 0.7], size: 1.6, drag: 0.985 },
+  wind: { colors: ['#ffffff', '#c8f4ff', '#7ae8ff', '#5ad8ff'], speed: 320, flat: 0.12, lift: 0, g: 0, life: [0.14, 0.2], size: 1.3, drag: 0.9, streak: 5 },
 };
+
+/** Linha de pixels entre dois pontos. */
+function pixLine(ctx, a, b, s) {
+  const n = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / s));
+  for (let q = 0; q <= n; q++) ctx.fillRect(Math.round(a.x + (b.x - a.x) * q / n - s / 2), Math.round(a.y + (b.y - a.y) * q / n - s / 2), s, s);
+}
+
+/** Caminho em zigue-zague de um ponto a outro. */
+function zigzag(from, to, amp, n) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const o = i === 0 || i === n ? 0 : (Math.random() - 0.5) * 2 * amp * len;
+    pts.push({ x: from.x + dx * t + nx * o, y: from.y + dy * t + ny * o });
+  }
+  return pts;
+}
 
 export class FX {
   constructor() {
@@ -37,6 +67,7 @@ export class FX {
     this.beams = [];
     this.flares = [];
     this.rings = [];
+    this.strikes = [];
     this.quality = 1;
   }
 
@@ -60,7 +91,7 @@ export class FX {
         g: K.g,
         life: K.life[0] + Math.random() * K.life[1], age: 0,
         color: K.colors[Math.floor(Math.random() * K.colors.length)], size: Math.max(1, Math.round(u * K.size)),
-        kind, drag: K.drag, twinkle: !!K.twinkle, wob: K.wob ? Math.random() * 6 : 0,
+        kind, drag: K.drag, twinkle: !!K.twinkle, wob: K.wob ? Math.random() * 6 : 0, streak: K.streak || 0,
       });
     }
   }
@@ -97,6 +128,44 @@ export class FX {
    */
   beam(from, to, { kind = 'motes', colors = ['#7cff8a', '#c8ff9a'], dur = 0.9, delay = 0, width = 6, u = 3, curve = 0.25, count = 26 } = {}) {
     this.beams.push({ from, to, kind, colors, dur, start: performance.now() / 1000 + delay, width, u, curve, count, seed: Math.random() * 10 });
+  }
+
+  /** Raio em zigue-zague entre dois pontos (px), refeito várias vezes por segundo enquanto dura. */
+  strike(from, to, { colors = ['#8a6cff', '#7ad8ff', '#f4f0ff'], dur = 0.5, delay = 0, u = 3, forks = 2, amp = 0.07 } = {}) {
+    this.strikes.push({ from, to, colors, dur, start: performance.now() / 1000 + delay, u, forks, amp, paths: null, next: 0 });
+  }
+
+  drawStrikes(ctx, now) {
+    for (let i = this.strikes.length - 1; i >= 0; i--) {
+      const s = this.strikes[i];
+      const k = (now - s.start) / s.dur;
+      if (k > 1) { this.strikes.splice(i, 1); continue; }
+      if (k < 0) continue;
+      if (!s.paths || now >= s.next) {
+        const main = zigzag(s.from, s.to, s.amp, 9);
+        s.paths = [main];
+        for (let f = 0; f < s.forks; f++) {
+          const a = main[2 + Math.floor(Math.random() * 6)];
+          const len = Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y) * (0.18 + Math.random() * 0.2);
+          const ang = Math.atan2(s.to.y - s.from.y, s.to.x - s.from.x) + (Math.random() - 0.5) * 1.6;
+          s.paths.push(zigzag(a, { x: a.x + Math.cos(ang) * len, y: a.y + Math.sin(ang) * len }, 0.16, 4));
+        }
+        s.next = now + 0.055;
+      }
+      const fade = (k < 0.65 ? 1 : 1 - (k - 0.65) / 0.35) * (0.7 + 0.3 * Math.random());
+      const px = Math.max(2, Math.round(s.u));
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      s.paths.forEach((pts, pi) => {
+        const thin = pi > 0;
+        for (const [w, a, c] of [[px * (thin ? 2 : 4), 0.22, s.colors[0]], [px * (thin ? 1 : 2), 0.55, s.colors[1]], [thin ? Math.max(1, px - 1) : px, 1, s.colors[2]]]) {
+          ctx.globalAlpha = a * fade;
+          ctx.fillStyle = c;
+          for (let j = 0; j < pts.length - 1; j++) pixLine(ctx, pts[j], pts[j + 1], w);
+        }
+      });
+      ctx.restore();
+    }
   }
 
   /** Clarão com raios girando (reflexo de luz). */
@@ -138,6 +207,71 @@ export class FX {
           ctx.lineTo(b.from.x - nx * w * 0.35, b.from.y - ny * w * 0.35);
           ctx.closePath();
           ctx.fill();
+        }
+        ctx.restore();
+        continue;
+      }
+      if (b.kind === 'fireball') {
+        // bolinha de fogo: viaja numa curva deixando brasas
+        if (k > 1) { this.beams.splice(i, 1); continue; }
+        const e = k * k * (3 - 2 * k);
+        const p = at(e);
+        if (Math.random() < 0.9) this.burst(p.x, p.y, 2, 'fire', b.u);
+        const r = b.width * b.u * (0.85 + 0.15 * Math.sin(now * 40));
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const [w, a, c] of [[r * 2.6, 0.16, '#ff4a1a'], [r * 1.7, 0.4, '#ff7a2a'], [r * 1.1, 0.85, '#ffb347'], [r * 0.6, 1, '#fff6d0']]) {
+          ctx.globalAlpha = a;
+          ctx.fillStyle = c;
+          const q = Math.max(2, Math.round(w));
+          ctx.fillRect(Math.round(p.x - q / 2), Math.round(p.y - q / 4), q, Math.round(q / 2));
+          ctx.fillRect(Math.round(p.x - q / 4), Math.round(p.y - q / 2), Math.round(q / 2), q);
+          ctx.fillRect(Math.round(p.x - q * 0.36), Math.round(p.y - q * 0.36), Math.round(q * 0.72), Math.round(q * 0.72));
+        }
+        ctx.restore();
+        continue;
+      }
+      if (b.kind === 'gust') {
+        // rajada constante: o ar gelado sai fino da origem e abre até o alvo enquanto durar
+        if (k > 1) { this.beams.splice(i, 1); continue; }
+        const envl = Math.min(1, k / 0.12) * (k > 0.85 ? Math.max(0, (1 - k) / 0.15) : 1);
+        const reach = Math.min(1, k / 0.16);
+        const px = Math.max(2, Math.round(b.u));
+        const tsec = now - b.start;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        // corpo do sopro: um cone de ar frio, fino na origem e largo no alvo
+        const tip = { x: b.from.x + dx * reach, y: b.from.y + dy * reach };
+        for (const [wide, a, c] of [[2.4, 0.1, '#7ad8ff'], [1.5, 0.14, '#bfeaff'], [0.7, 0.2, '#ffffff']]) {
+          const w0 = b.width * b.u * 0.18 * wide, w1 = b.width * b.u * (0.18 + 0.82 * reach) * wide * (0.92 + 0.08 * Math.sin(tsec * 31));
+          ctx.globalAlpha = a * envl;
+          ctx.fillStyle = c;
+          ctx.beginPath();
+          ctx.moveTo(b.from.x + nx * w0, b.from.y + ny * w0);
+          ctx.lineTo(tip.x + nx * w1, tip.y + ny * w1);
+          ctx.lineTo(tip.x - nx * w1, tip.y - ny * w1);
+          ctx.lineTo(b.from.x - nx * w0, b.from.y - ny * w0);
+          ctx.closePath();
+          ctx.fill();
+        }
+        for (let j = 0; j < b.count; j++) {
+          const sp = 1.6 + ((j * 37) % 11) / 11 * 1.4;
+          const t = (tsec * sp + j / b.count + b.seed) % 1;
+          if (t > reach) continue;
+          const side = (((j * 53) % 17) / 8 - 1) + Math.sin(tsec * 9 + j) * 0.25;
+          const spread = (0.15 + t * 0.85) * b.width * b.u * 2.2;
+          const x = b.from.x + dx * t + nx * side * spread;
+          const y = b.from.y + dy * t + ny * side * spread;
+          ctx.globalAlpha = envl * Math.min(1, (1 - t) * 4 + 0.25) * (0.45 + 0.55 * (((j * 29) % 7) / 7));
+          ctx.fillStyle = b.colors[j % b.colors.length];
+          if (j % 3 === 0) {
+            // risco de vento: alguns pixels na direção do sopro
+            const l = px * (3 + (j % 4));
+            pixLine(ctx, { x, y }, { x: x + dx / len * l, y: y + dy / len * l }, px);
+          } else {
+            const q = px * (1 + (j % 2));
+            ctx.fillRect(Math.round(x), Math.round(y), q, q);
+          }
         }
         ctx.restore();
         continue;
@@ -220,7 +354,7 @@ export class FX {
       ctx.globalAlpha = Math.min(1, (p.life - p.age) / 0.3) * (p.twinkle ? 0.55 + 0.45 * Math.sin(p.age * 30 + p.wob * 9) : 1);
       ctx.fillStyle = p.color;
       const s = p.size * (p.kind === 'dust' ? 1 + p.age * 2 : 1);
-      ctx.fillRect(Math.round(p.x), Math.round(p.y), Math.round(s), Math.round(s));
+      ctx.fillRect(Math.round(p.x), Math.round(p.y), Math.round(s * (p.streak || 1)), Math.round(s));
       if (p.twinkle && s >= 2 && Math.sin(p.age * 30 + p.wob * 9) > 0.6) {
         const q = Math.round(s);
         ctx.fillRect(Math.round(p.x) - q, Math.round(p.y), q, q); ctx.fillRect(Math.round(p.x) + q, Math.round(p.y), q, q);
@@ -228,6 +362,7 @@ export class FX {
       }
     }
     ctx.globalAlpha = 1;
+    this.drawStrikes(ctx, now);
     // raios
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i];

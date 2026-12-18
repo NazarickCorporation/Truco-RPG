@@ -1,7 +1,7 @@
 """Gera os sprites do jogo a partir das artes originais (fundo branco).
 
 Uso: python3 scripts/prepare_sprites.py <pasta_com_imagens_originais>
-As imagens devem se chamar 1.png ... 11.png na ordem de ORDER (as que
+As imagens devem se chamar 1.png ... 13.png na ordem de ORDER (as que
 faltarem são puladas, então dá para refazer só um personagem).
 Gera em public/assets/characters/: <id>_full.png, <id>_seated.png, <id>_portrait.png
 """
@@ -11,18 +11,20 @@ from PIL import Image
 from scipy import ndimage
 
 ORDER = ["brena", "tovin", "oren", "elfo", "guerreiro", "lupina", "cartomante",
-         "leni", "dalia", "dara", "andarilho"]
+         "leni", "dalia", "dara", "andarilho", "maga", "berserk"]
 # fração da altura (após recorte) onde fica a linha da cintura / corte do meio-corpo
 SEATED_CUT = {"brena": 0.47, "tovin": 0.50, "oren": 0.48, "elfo": 0.44,
               "guerreiro": 0.47, "lupina": 0.43, "cartomante": 0.44,
-              "leni": 0.80, "dalia": 0.88, "dara": 0.45, "andarilho": 0.55}
+              "leni": 0.80, "dalia": 0.88, "dara": 0.45, "andarilho": 0.55,
+              "maga": 0.40, "berserk": 0.415}
 # caixa do retrato (x0,y0,x1,y1) em frações do sprite recortado
 PORTRAIT = {"brena": (0.30, 0.0, 0.80, 0.27), "tovin": (0.33, 0.0, 0.70, 0.22),
             "oren": (0.22, 0.0, 0.78, 0.22), "elfo": (0.38, 0.0, 0.82, 0.21),
             "guerreiro": (0.30, 0.0, 0.75, 0.23), "lupina": (0.30, 0.0, 0.72, 0.21),
             "cartomante": (0.33, 0.0, 0.72, 0.21),
             "leni": (0.30, 0.0, 0.85, 0.42), "dalia": (0.30, 0.0, 0.82, 0.44),
-            "dara": (0.28, 0.0, 0.62, 0.17), "andarilho": (0.42, 0.0, 0.8, 0.2)}
+            "dara": (0.28, 0.0, 0.62, 0.17), "andarilho": (0.42, 0.0, 0.8, 0.2),
+            "maga": (0.33, 0.0, 0.70, 0.215), "berserk": (0.29, 0.0, 0.67, 0.245)}
 # só a maior figura (remove objetos soltos, como a lanterna e os livros da Leni)
 MAIN_ONLY = {"leni"}
 
@@ -32,8 +34,12 @@ def remove_bg(im, holes=True):
     # arte que já vem com fundo transparente: usa o alfa original
     if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
         rgba = im.convert("RGBA")
-        al = np.asarray(rgba)[:, :, 3]
+        arr = np.asarray(rgba).copy()
+        al = arr[:, :, 3]
         if (al == 0).mean() > 0.05:
+            # alfa quase zero espalhado pelo fundo (ruído do recorte) alargaria a caixa do sprite
+            arr[al <= 8] = 0
+            rgba = Image.fromarray(arr, "RGBA")
             return rgba.crop(rgba.getbbox())
     a = np.asarray(im.convert("RGB")).astype(np.int16)
     mn = a.min(axis=2); mx = a.max(axis=2)
@@ -83,6 +89,10 @@ def main(src):
     dst = os.path.join(os.path.dirname(__file__), "..", "public", "assets", "characters")
     os.makedirs(dst, exist_ok=True)
     meta = {}
+    meta_path = os.path.join(dst, "meta.json")
+    if os.path.exists(meta_path):  # refazendo só alguns: mantém os dados dos outros
+        with open(meta_path) as f:
+            meta = json.load(f)
     for i, cid in enumerate(ORDER, start=1):
         path = os.path.join(src, f"{i}.png")
         if not os.path.exists(path):
@@ -112,7 +122,7 @@ def main(src):
         por.save(os.path.join(dst, f"{cid}_portrait.png"), optimize=True)
         meta[cid] = {"full": list(full.size), "seated": list(seated.size), "portrait": list(por.size)}
         print(cid, meta[cid])
-    with open(os.path.join(dst, "meta.json"), "w") as f:
+    with open(meta_path, "w") as f:
         json.dump(meta, f, indent=1)
 
 if __name__ == "__main__":

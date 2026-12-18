@@ -95,6 +95,12 @@ export class Actor {
     return b ? { x: b.headX, y: b.headY } : null;
   }
 
+  /** Vulto de supervelocidade por alguns instantes (Reina Kurasaki). */
+  blur(dur = 0.5) {
+    const now = performance.now() / 1000;
+    this.blurUntil = now + dur; this.blurDur = dur;
+  }
+
   /** Inicia uma animação: slam, cheer, laugh, angry, surprised, sad, taunt, toast, glance, look. */
   play(type, intensity = 1) {
     const now = performance.now() / 1000;
@@ -201,6 +207,15 @@ export class Actor {
     ctx.imageSmoothingEnabled = scale < 0.98;
     ctx.imageSmoothingQuality = 'high';
     const x0 = flip ? -((1 - bodyFrac) * wPx) : -bodyFrac * wPx;
+    if (now < (this.blurUntil || 0)) {
+      // supervelocidade: o corpo treme e deixa vultos dos dois lados
+      const b = Math.min(1, (this.blurUntil - now) / (this.blurDur || 0.5));
+      for (const d of [-2, 2, -1, 1]) {
+        ctx.globalAlpha = 0.2 * b;
+        ctx.drawImage(img, x0 + d * wPx * 0.07 * b + Math.sin(now * 70 + d) * wPx * 0.02, -hPx, wPx, hPx);
+      }
+      ctx.globalAlpha = 1;
+    }
     if (p.tint > 0) {
       if (!this.tmp || this.tmp.width !== img.width) {
         this.tmp = document.createElement('canvas');
@@ -232,7 +247,7 @@ export class Actor {
     }
     // olhos brilhando (Clarividência)
     if (this.glowEyes && this.ch.eyes && this.ch.eyes.length) {
-      const pulse = 0.7 + 0.3 * Math.sin(now * 6);
+      const pulse = (0.7 + 0.3 * Math.sin(now * 6)) * (this.glowSoft ? 0.55 : 1);
       for (const [ex, ey, ew] of this.ch.eyes) {
         const lx = x0 + ex * wPx, ly = -hPx + ey * hPx, r = ew * wPx * 1.6;
         const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, r);
@@ -262,7 +277,10 @@ export class Actor {
 
   /** Cartas na mão (verso), seguradas acima da mesa. */
   drawFan(ctx, cam, u, now, off, offsetByAnim = 0) {
-    if (this.cards <= 0) return;
+    // carta que já saiu da mão no servidor, mas que a magia ainda não alcançou na tela
+    // (e a carta roubada pelas Mãos Fantasmas só entra no leque quando as mãos voltam com ela)
+    const held = this.cards + (now < (this.extraUntil || 0) ? 1 : 0) - (now < (this.hideExtraUntil || 0) && this.cards > 0 ? 1 : 0);
+    if (held <= 0) return;
     if (now < this.hideFanUntil) return;
     const sw = seatWorld(cam, this.rel);
     const towards = this.rel === 'left' ? 1 : this.rel === 'right' ? -1 : 0;
@@ -276,10 +294,12 @@ export class Actor {
     ctx.save();
     ctx.translate(c.x * u + off.x, c.y * u + off.y);
     ctx.imageSmoothingEnabled = img.width > 44;
-    const n = this.cards;
+    const n = held;
     const faces = this.faces && this.faces.length === n ? this.faces : null;
     for (let i = 0; i < n; i++) {
-      const a = (i - (n - 1) / 2) * (faces ? 0.3 : 0.22) + towards * 0.15 + Math.sin(now * 1.3 + this.phase) * 0.02;
+      // com cartas extras (Mãos Fantasmas) o leque fecha um pouco para não abrir demais
+      const step = Math.min(faces ? 0.3 : 0.22, (faces ? 1.25 : 0.95) / Math.max(1, n - 1));
+      const a = (i - (n - 1) / 2) * step + towards * 0.15 + Math.sin(now * 1.3 + this.phase) * 0.02;
       ctx.save();
       ctx.rotate(a);
       if (faces) {

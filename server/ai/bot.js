@@ -57,10 +57,12 @@ function buildContext(view, threats = []) {
     hands[(me + 2) % 4] = h.partnerCards.slice();
     for (const c of h.partnerCards) known.add(c);
   }
-  // Telepatia: cartas vistas legitimamente pela habilidade do próprio bot
-  if (h.vision && Array.isArray(h.vision.cards) && hands[h.vision.seat] === null) {
-    hands[h.vision.seat] = h.vision.cards.slice();
-    for (const c of h.vision.cards) known.add(c);
+  // cartas vistas legitimamente: pela Telepatia do próprio bot ou pela Clarividência do parceiro,
+  // que em dupla mostra a mão do alvo aos dois
+  for (const seen of h.visions || (h.vision ? [h.vision] : [])) {
+    if (!seen || !Array.isArray(seen.cards) || hands[seen.seat] !== null) continue;
+    hands[seen.seat] = seen.cards.slice();
+    for (const c of seen.cards) known.add(c);
   }
   const playedBy = Array.from({ length: n }, () => []);
   for (const t of h.tricks) {
@@ -158,7 +160,8 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
         }
         break;
       }
-      case 'pancada': {
+      case 'pancada':
+      case 'pancada_rapida': {
         // só compensa para ele se a mão da equipe dele for pior que a nossa
         if (teamScore(teamOf(t.seat)) >= teamScore(myTeam)) break;
         const pool = [];
@@ -199,6 +202,56 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
       case 'cerveja': {
         const b = ourBest();
         if (b) hands[b.seat].splice(b.i, 1);
+        break;
+      }
+      case 'gota_fogo':
+      case 'relampago':
+      case 'fluxo_gelo': {
+        // magias da Elsa: cada uso destrói uma carta sorteada de alguém da nossa equipe
+        for (let k = 0; k < Math.max(1, Math.min(2, t.uses || 1)); k++) {
+          const cands = ours.filter((s) => hands[s] && hands[s].some((c) => !(s === me && c === reserved)));
+          if (!cands.length) break;
+          const s = cands[Math.floor(rand() * cands.length)];
+          const idx = hands[s].map((c, i) => i).filter((i) => !(s === me && hands[s][i] === reserved));
+          hands[s].splice(idx[Math.floor(rand() * idx.length)], 1);
+        }
+        break;
+      }
+      case 'maos_fantasmas': {
+        // Mãos Fantasmas: cada uso tira uma carta sorteada de alguém da nossa equipe e a põe na mão dele
+        for (let k = 0; k < Math.max(1, Math.min(2, t.uses || 1)); k++) {
+          const cands = ours.filter((s) => hands[s] && hands[s].some((c) => !(s === me && c === reserved)));
+          if (!cands.length) break;
+          const s = cands[Math.floor(rand() * cands.length)];
+          const idx = hands[s].map((c, i) => i).filter((i) => !(s === me && hands[s][i] === reserved));
+          const stolen = hands[s].splice(idx[Math.floor(rand() * idx.length)], 1)[0];
+          if (!oh.includes(stolen)) oh.push(stolen);
+        }
+        break;
+      }
+      case 'comer_vira': {
+        // Comer Vira: a mão fica sem manilha. Ela só come se isso melhorar a equipe dela em relação à nossa.
+        if (!ctx.mr) break;
+        const cur = forced.__pw || pw;
+        const flat = (c) => C.cardPower(c, null);
+        const edge = (fn) => {
+          let d = 0;
+          for (let s = 0; s < n; s++) if (hands[s]) d += (teamOf(s) === myTeam ? -1 : 1) * handScore(hands[s], fn);
+          return d;
+        };
+        if (edge(flat) > edge(cur)) forced.__pw = flat;
+        break;
+      }
+      case 'troca_rapida': {
+        // Troca Rápida: a vira (e a manilha) muda. Ela troca às cegas e, se não gostar,
+        // troca de novo: fica com a manilha que for melhor para a mão dela.
+        let cur = forced.__pw || pw;
+        for (let k = 0; k < Math.max(1, Math.min(2, t.uses || 1)); k++) {
+          const ranks = C.RANKS.filter((r) => r !== ctx.mr);
+          const nr = ranks[Math.floor(rand() * ranks.length)];
+          const npw = (c) => C.cardPower(c, nr);
+          if (handScore(oh, npw) > handScore(oh, cur)) { cur = npw; forced.__pw = npw; }
+        }
         break;
       }
       case 'persuasao': {
@@ -249,7 +302,9 @@ function rolloutPolicy(hand, plays, seat, pw) {
  * Retorna a equipe vencedora (0/1) ou 'none'.
  */
 function playout(ctx, hands, firstMove, forced = null) {
-  const { h, n, pw } = ctx;
+  const { h, n } = ctx;
+  // a força das cartas muda se a vira for trocada no meio da mão (Troca Rápida)
+  const pw = (forced && forced.__pw) || ctx.pw;
   const results = h.results.slice();
   const cur = h.tricks[h.tricks.length - 1];
   let plays = cur.plays.map((p) => ({ seat: p.seat, power: p.covered || !p.card ? -1 : pw(p.card) }));
@@ -503,6 +558,8 @@ function decideBet(ctx, cfg) {
   const proposed = view.legal.bet;
   if (!proposed) return null;
   const { my, opp, target } = scoreContext(view);
+  // a Sentinela Espectral do parceiro gritou: a mão está perdida, não é hora de pedir nada
+  if (h.sentinel && h.sentinel.alert) return null;
   const p = clamp(winProbability(ctx, d.samples, {}) + noise(d.noise + per.variance * 0.5), 0, 1);
   let threshold = 0.74 - per.aggression + (d.askShift || 0);
   if (opp + proposed >= target && my + h.value < target) threshold += 0.06 + per.caution;
@@ -515,6 +572,8 @@ function decideBet(ctx, cfg) {
     return null;
   }
   if (p >= threshold) return { type: 'bet', bluff: false, p };
+  // blefe não cola contra quem tem uma Sentinela Espectral vigiando: ela enxerga a mão
+  if ((h.sentinels || []).some((s) => teamOf(s) !== teamOf(ctx.me))) return null;
   const safe = opp + proposed < target && h.value < 9;
   if (d.pro) {
     // blefe calculado: só contra quem costuma correr, e na medida certa
@@ -537,6 +596,8 @@ function decideResponse(ctx, cfg) {
   const br = modelOpp ? opponentBluffRate(cfg.memory, view) : 0.2;
   let p = winProbability(ctx, d.samples, { oppAsked: true, oppBluffRate: br, qCenter: d.qCenter, qScale: d.qScale });
   p = clamp(p + noise(d.noise + per.variance * 0.5) - d.gullible, 0, 1);
+  // a sentinela do parceiro viu todas as cartas e gritou: o bot quase não acredita mais na mão
+  if (h.sentinel && h.sentinel.alert) p *= 0.25;
   // valor esperado: aceitar ⇒ ±proposed ; correr ⇒ -prev
   let threshold = (pend.proposed - pend.prev) / (2 * pend.proposed);
   threshold += 0.01 + per.caution - per.aggression * 0.6 + (d.respShift || 0);
@@ -547,7 +608,8 @@ function decideResponse(ctx, cfg) {
   if (raiseTo && p > 0.8 - per.aggression + (d.raiseShift || 0) && opp + pend.proposed < target) {
     return { type: 'respond', answer: 'raise', p };
   }
-  if (raiseTo && p > threshold && rand() < per.bluff * d.bluffMul * 0.25 && opp + raiseTo < target) {
+  const watched = (h.sentinels || []).some((s) => teamOf(s) !== teamOf(ctx.me));
+  if (raiseTo && !watched && p > threshold && rand() < per.bluff * d.bluffMul * 0.25 && opp + raiseTo < target) {
     return { type: 'respond', answer: 'raise', p, bluff: true };
   }
   return { type: 'respond', answer: p > threshold ? 'accept' : 'run', p };
@@ -596,7 +658,8 @@ function handScore(cards, pw) {
 
 /** As cartas mais fortes do baralho que o bot ainda não tem (para falsificar). */
 function forgeChoices(mine, mr) {
-  const order = [mr + 'p', mr + 'c', mr + 'e', mr + 'o'];
+  // sem vira (a Luci comeu) não existe manilha: a carta mais forte é o 3
+  const order = mr ? [mr + 'p', mr + 'c', mr + 'e', mr + 'o'] : [];
   for (const r of ['3', '2', 'A', 'K', 'J', 'Q', '7', '6', '5', '4']) if (r !== mr) for (const su of ['p', 'c', 'e', 'o']) order.push(r + su);
   return order.filter((c) => !mine.includes(c));
 }
@@ -651,8 +714,11 @@ function decideAbility(view, cfg = {}, statuses = []) {
     (Number(played.has(a)) - Number(played.has(b))) || (h.counts[b] - h.counts[a]) || (Math.random() - 0.5))[0];
 
   // Telepatia: no começo da mão, para saber o que o adversário tem
-  if (by.telepatia && !h.vision && (diff === 'easy' ? chance(0.4) : trickNo === 0 || chance(0.5))) {
-    return { ability: 'telepatia', target: target(by.telepatia) };
+  // (se o parceiro já mostra a mão de um adversário pela Clarividência, ela lê a mente do outro)
+  const seenNow = h.visions || (h.vision ? [h.vision] : []);
+  const unread = by.telepatia ? by.telepatia.targets.filter((t) => !seenNow.some((x) => x.seat === t)) : [];
+  if (by.telepatia && unread.length && !seenNow.some((x) => !x.shared) && (diff === 'easy' ? chance(0.4) : trickNo === 0 || chance(0.5))) {
+    return { ability: 'telepatia', target: target(by.telepatia, unread) };
   }
   // Substituição Total: com a mente lida, troca se a mão do alvo for claramente melhor;
   // sem saber, só como cartada de desespero com uma mão muito fraca
@@ -734,4 +800,4 @@ function observeHand(memory, view, askerSeats = []) {
   return memory;
 }
 
-module.exports = { decide, decideAbility, observeHand, observeResponse, winProbability, buildContext, heuristicPlay };
+module.exports = { decide, decideAbility, observeHand, observeResponse, winProbability, buildContext, heuristicPlay, applyThreats, knownEffects };

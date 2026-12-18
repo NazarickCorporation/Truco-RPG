@@ -9,6 +9,58 @@ import { cardCanvas, deckForSeat } from '../cards-art.js';
 
 const CARD_W = 0.1, CARD_H = 0.14;
 
+// Sentinela Espectral: espírito encapuzado em pixel art (corpo claro, capuz azul-escuro, olhos azulados).
+// O quadro "gritando" abre a boca; a barra do corpo ondula em dois quadros.
+const SPIRIT_ROWS = [
+  '....hhhhhh....',
+  '...hhhhhhhh...',
+  '..hhHHHHHHhh..',
+  '..hHddddddHh..',
+  '.hhHeeddeeHhh.',
+  '.hhHeeddeeHhh.',
+  '.hhHddMMddHhh.',
+  '.hhhHdMMdHhhh.',
+  '..hhhHHHHhhh..',
+  '..bbbbbbbbbb..',
+  '..bbbBbbbbbb..',
+  '.bbbbbbbbBbbb.',
+  '.bbbbbbbbbbbb.',
+  '.bbBbbbbbbbbb.',
+];
+const SPIRIT_TAILS = [['.bbb.bbbb.bbb.', '..b...bb...b..', '.......b......'], ['.bb.bbbb.bbbb.', '.b...bb...b...', '......b.......']];
+const SPIRIT_PAL = { h: '#1d3a6e', H: '#122448', d: '#060c1c', e: '#bff4ff', b: '#bfe2f4', B: '#eaf8ff' };
+const spiritCache = {};
+function spiritSprite(screaming, frame) {
+  const key = `${screaming ? 1 : 0}${frame}`;
+  if (spiritCache[key]) return spiritCache[key];
+  const rows = [...SPIRIT_ROWS, ...SPIRIT_TAILS[frame % 2]];
+  const c = document.createElement('canvas');
+  c.width = rows[0].length; c.height = rows.length;
+  const x = c.getContext('2d');
+  rows.forEach((row, r) => {
+    for (let i = 0; i < row.length; i++) {
+      const ch = row[i];
+      if (ch === '.') continue;
+      // a boca só aparece no grito
+      x.fillStyle = ch === 'M' ? (screaming ? '#dff8ff' : SPIRIT_PAL.d) : SPIRIT_PAL[ch];
+      x.fillRect(i, r, 1, 1);
+    }
+  });
+  return (spiritCache[key] = c);
+}
+
+// Mãos Fantasmas: mão espectral aberta (a outra é a mesma, espelhada)
+const GHOST_HAND_ROWS = ['.g.g.g...', '.g.g.g.g.', '.g.g.g.g.', '.gGgGgGg.', 'gggggggg.', 'ggGggggg.', '.ggggggg.', '.gggggg..', '..gggg...', '..gggg...'];
+let ghostHandCanvas = null;
+function ghostHandSprite() {
+  if (ghostHandCanvas) return ghostHandCanvas;
+  const c = document.createElement('canvas');
+  c.width = GHOST_HAND_ROWS[0].length; c.height = GHOST_HAND_ROWS.length;
+  const x = c.getContext('2d');
+  GHOST_HAND_ROWS.forEach((row, r) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') { x.fillStyle = row[i] === 'G' ? '#f0fffb' : '#8ff0dc'; x.fillRect(i, r, 1, 1); } });
+  return (ghostHandCanvas = c);
+}
+
 export class Scene {
   constructor(canvas, hooks = {}) {
     this.canvas = canvas;
@@ -23,6 +75,11 @@ export class Scene {
     this.view = null;
     this.flights = [];
     this.swirls = [];
+    this.dying = [];
+    this.viraSwap = null;
+    this.viraEat = null;      // Comer Vira: a carta voando até a boca de quem comeu
+    this.sentinels = new Map(); // Sentinela Espectral: assento → { born, phase, screamAt }
+    this.ghostHands = [];     // Mãos Fantasmas: as mãos indo buscar a carta e voltando com ela
     this.highlights = [];
     this.tableJump = 0;
     this.look = { tx: 0, ty: 0, dragging: false };
@@ -130,7 +187,7 @@ export class Scene {
     const viewSeat = view.you.viewSeat ?? 0;
     const changedLayout = n !== this.n || viewSeat !== this.viewSeat || overview !== !!this.overview;
     this.n = n; this.viewSeat = viewSeat; this.overview = overview;
-    if (changedLayout) { this.actors.clear(); this.flights = []; this.swirls = []; }
+    if (changedLayout) { this.actors.clear(); this.flights = []; this.swirls = []; this.dying = []; this.viraSwap = null; this.viraEat = null; this.sentinels.clear(); this.ghostHands = []; }
     // cartas abertas para o espectador (só chegam do servidor quando a mesa permite)
     const open = view.spectate && view.spectate.open && view.spectate.hands ? view.spectate : null;
     this.seatDecks = {};
@@ -147,25 +204,33 @@ export class Scene {
     this.game = view.game;
     const h = this.game && this.game.hand;
     const acting = view.actors && view.status === 'playing' ? view.actors.seats : [];
+    // Sentinela Espectral: o espírito flutua ao redor de quem invocou (todos veem) até o fim da mão
+    const sens = h && view.status !== 'waiting' && view.game.phase !== 'matchOver' ? (h.sentinels || []) : [];
+    for (const seat of [...this.sentinels.keys()]) if (!sens.includes(seat)) this.sentinels.delete(seat);
+    for (const seat of sens) if (!this.sentinels.has(seat)) this.sentinels.set(seat, { born: performance.now() / 1000, phase: Math.random() * 6, screamAt: -9 });
     // efeitos persistentes das habilidades
     const blinded = (h && h.blinded) || [];
     const watching = (h && h.watching) || [];
-    const vision = h && h.vision;
+    // mãos que eu vejo: a minha visão e, em dupla, a Clarividência que o parceiro compartilha
+    const visions = h ? h.visions || (h.vision ? [h.vision] : []) : [];
     for (const [seat, a] of this.actors) {
+      const vision = visions.find((x) => x.seat === seat) || null;
       a.cards = h && view.game.phase !== 'matchOver' ? h.counts[seat] : 0;
       a.active = acting.includes(seat) && view.actors.kind === 'play';
       a.blinded = view.status === 'playing' && blinded.includes(seat);
       const seen = watching.find((w) => w.target === seat);
       a.watched = seen ? (seen.kind || 'clarividencia') : false;
-      const seer = watching.find((w) => w.by === seat);
+      // os olhos de quem usou brilham; os do parceiro que também vê (Clarividência em dupla), mais fraco
+      const seer = watching.find((w) => w.by === seat) || watching.find((w) => w.ally === seat);
       a.glowEyes = seer ? (seer.kind === 'telepatia' ? 'rgba(206,128,255,ALPHA)' : 'rgba(124,255,138,ALPHA)') : null;
+      a.glowSoft = !!seer && seer.by !== seat;
       a.persuaded = view.status === 'playing' && !!(h && h.persuaded && h.persuaded.includes(seat));
-      a.faces = vision && vision.seat === seat ? vision.cards : null;
+      a.faces = vision ? vision.cards : null;
       a.facesStyle = null;
       // versos de cada carta: depois de uma Pancada ou Substituição, a mão mistura baralhos
       const skins = h && h.skins && h.skins[seat];
       a.cardDecks = skins ? skins.map((o) => this.deckOf(o)) : null;
-      a.faceDecks = a.faces && vision.origins ? vision.origins.map((o) => this.deckOf(o)) : null;
+      a.faceDecks = vision && vision.origins ? vision.origins.map((o) => this.deckOf(o)) : null;
       // mesa inteira com cartas abertas: o leque de cada jogador aparece de frente
       if (overview && open && open.hands[seat] && a.cards > 0) {
         a.faces = open.hands[seat];
@@ -343,6 +408,20 @@ export class Scene {
           const t = this.actors.get(ev.target);
           if (t) t.play('surprised');
         });
+        // em dupla, a visão passa também para o parceiro: um fio de luz liga os olhos dos dois
+        if (Number.isInteger(ev.ally)) {
+          const allyMe = this.relOf(ev.ally) === 'me';
+          const ally = this.actors.get(ev.ally);
+          const aeye = ally && ally.ch.eyes && ally.ch.eyes[0];
+          const at = allyMe ? { x: W / 2, y: H * 0.7 } : this.actorPoint(ev.ally, aeye, this.sourceOf(ev.ally));
+          this.fx.beam(from, at, { kind: 'motes', colors: ['#c8ff9a', '#7cff8a', '#ffffff'], dur: 0.8, delay: 0.45, width: 2, u, curve: -0.14, count: 26 });
+          later(1150, () => {
+            this.fx.flare(at.x, at.y, { color: '124,255,138', radius: (allyMe ? 60 : 24) * u, dur: 0.8, rays: 6 });
+            this.fx.burst(at.x, at.y, 20, 'nature', u);
+            if (allyMe) this.fx.doFlash('rgba(80,255,120,0.2)', 0.9);
+            else if (ally) ally.play('think');
+          });
+        }
         break;
       }
       case 'reflexao': {
@@ -373,6 +452,162 @@ export class Scene {
           caster.pendingImpact = { kind: 'pancada', ev };
           caster.play('slam', 1.6);
         } else this.pancadaImpact(me ? bottom : this.sourceOf(ev.seat), ev);
+        break;
+      }
+      case 'sentinela': {
+        // o espírito surge de um redemoinho frio ao lado de quem invocou e passa a flutuar ao redor dele
+        const now = performance.now() / 1000;
+        const st = this.sentinels.get(ev.seat) || { phase: Math.random() * 6, screamAt: -9 };
+        st.born = now + 0.75;
+        this.sentinels.set(ev.seat, st);
+        const c = this.sentinelAnchor(ev.seat) || { x: W / 2, y: H * 0.4, r: 30 * u };
+        this.fx.banner('SENTINELA ESPECTRAL!', { color: '#8ad8ff', outline: '#08183a', inner: '#eafaff', scale: 0.5, hold: 1.1, y: 0.28 });
+        if (caster) caster.play('think');
+        this.fx.flare(c.x, c.y, { color: '138,216,255', radius: 44 * u, dur: 1.3, rays: 8 });
+        for (let i = 0; i < 6; i++) later(i * 110, () => this.fx.burst(c.x + Math.cos(i * 1.05) * c.r, c.y + Math.sin(i * 1.05) * c.r * 0.4, 9, 'spectral', u));
+        later(750, () => {
+          this.fx.ring(c.x, c.y, { color: '#8ad8ff', radius: 40 * u, dur: 0.6, u });
+          this.fx.burst(c.x, c.y, 30, 'spectral', u);
+        });
+        break;
+      }
+      case 'maos_fantasmas': {
+        // duas mãos espectrais vão até a mão do alvo e voltam com uma carta (de verso: só os dois sabem qual é)
+        const toMe = this.relOf(ev.target) === 'me';
+        const from = me ? { x: W / 2, y: H * 0.8, w: W * 0.08 } : this.sourceOf(ev.seat);
+        const to = toMe ? { x: W / 2, y: H * 0.86, w: W * 0.08 } : this.sourceOf(ev.target);
+        const victim = this.actors.get(ev.target);
+        this.fx.banner('MÃOS FANTASMAS!', { color: '#8ff0dc', outline: '#04201e', inner: '#f0fffb', scale: 0.56, hold: 1.1, y: 0.28 });
+        if (caster) caster.play('taunt');
+        this.fx.burst(from.x, from.y, 22, 'spectral', u);
+        // a carta continua no leque do alvo até as mãos chegarem (para quem rouba, ela aparece na mão pela interface)
+        if (victim) victim.extraUntil = performance.now() / 1000 + 0.62;
+        this.ghostHands.push({ from, to, start: performance.now() / 1000 + 0.1, go: 0.5, hold: 0.16, back: 0.6, card: ev.kept !== false, deck: this.deckOf(Number.isInteger(ev.skin) ? ev.skin : ev.target) });
+        later(620, () => {
+          this.fx.burst(to.x, to.y, 26, 'spectral', u);
+          this.fx.ring(to.x, to.y, { color: '#8ff0dc', radius: 26 * u, dur: 0.45, u });
+          if (victim) victim.play('surprised');
+          if (toMe) this.fx.doFlash('rgba(143,240,220,0.22)', 0.6);
+        });
+        later(1400, () => {
+          this.fx.burst(from.x, from.y, 20, 'spectral', u);
+          if (ev.kept === false) this.fx.burst(from.x, from.y, 20, 'shadow', u);
+          const mine = this.actors.get(ev.seat);
+          if (mine) mine.extraUntil = 0;
+        });
+        // o leque de quem rouba só ganha a carta quando as mãos voltam
+        if (caster) { caster.hideExtraUntil = performance.now() / 1000 + 1.35; }
+        break;
+      }
+      case 'comer_vira': {
+        // a Luci abocanha a vira: a carta voa da mesa até a boca dela e sobram as migalhas
+        const now = performance.now() / 1000;
+        const mouth = me ? { x: W / 2, y: H * 0.92 } : this.actorPoint(ev.seat, null, this.sourceOf(ev.seat));
+        const to = me ? mouth : { x: mouth.x, y: mouth.y + (caster && caster.lastBox ? caster.lastBox.headW * 0.22 : 0) };
+        const vp = this.screenOf(0.04, WORLD.tableY + 0.03, 1.285);
+        this.viraEat = { card: ev.eaten, start: now + 0.25, dur: 0.5, to };
+        if (caster) caster.play('taunt');
+        this.fx.ring(vp.x, vp.y, { color: '#ffc27a', radius: 30 * u, dur: 0.4, u });
+        later(760, () => {
+          this.fx.banner('NHAC!', { color: '#ffc27a', outline: '#3a1a04', inner: '#fff0d0', scale: 0.55, hold: 0.8, y: 0.28 });
+          this.fx.shake(6 * u / 3);
+          this.fx.burst(to.x, to.y, 44, 'crumb', u);
+          this.fx.ring(to.x, to.y, { color: '#f7f0dc', radius: 34 * u, dur: 0.4, u });
+          if (caster) caster.play('laugh');
+          for (const a of this.actors.values()) if (a !== caster) a.play('surprised');
+          if (this.hooks.onChomp) this.hooks.onChomp();
+        });
+        later(1050, () => this.fx.burst(to.x, to.y, 16, 'crumb', u));
+        later(900, () => this.fx.burst(vp.x, vp.y, 14, 'crumb', u));
+        break;
+      }
+      case 'pancada_rapida': {
+        // a mesma pancada, em supervelocidade: o golpe cai antes de dar tempo de ver
+        if (caster && !this.reducedMotion) {
+          caster.pendingImpact = { kind: 'pancada', ev, fast: true };
+          caster.play('slam', 1.9);
+          caster.anim.dur = 0.34;
+          caster.blur(0.75);
+          const hp = caster.headPoint() || this.sourceOf(ev.seat);
+          this.fx.burst(hp.x, hp.y, 26, 'wind', u);
+        } else this.pancadaImpact(me ? bottom : this.sourceOf(ev.seat), ev, true);
+        break;
+      }
+      case 'troca_rapida': {
+        const now = performance.now() / 1000;
+        const vp = this.screenOf(0.04, WORLD.tableY + 0.03, 1.285);
+        const from = me ? bottom : this.actorPoint(ev.seat, null, this.sourceOf(ev.seat));
+        this.fx.banner('TROCA RÁPIDA!', { color: '#7ae8ff', outline: '#04202a', inner: '#f0feff', scale: 0.62, hold: 0.9, y: 0.28 });
+        if (caster) { caster.play('glance'); caster.blur(0.6); }
+        // um vulto vai até a vira e volta
+        this.fx.beam(from, vp, { kind: 'ray', colors: ['rgb(122,232,255)'], dur: 0.22, width: 3 * u, u });
+        this.fx.beam(vp, from, { kind: 'ray', colors: ['rgb(200,244,255)'], dur: 0.22, delay: 0.2, width: 2 * u, u });
+        this.fx.burst(from.x, from.y, 18, 'wind', u);
+        this.viraSwap = { old: ev.oldVira, start: now + 0.1, dur: 0.5 };
+        later(130, () => {
+          this.fx.burst(vp.x, vp.y, 34, 'wind', u);
+          this.fx.ring(vp.x, vp.y, { color: '#7ae8ff', radius: 34 * u, dur: 0.4, u });
+        });
+        later(380, () => {
+          this.fx.burst(vp.x, vp.y, 22, 'star', u);
+          this.fx.ring(vp.x, vp.y, { color: ev.changed ? '#ffd24a' : '#c8f4ff', radius: 46 * u, dur: 0.5, u });
+        });
+        break;
+      }
+      case 'gota_fogo':
+      case 'relampago':
+      case 'fluxo_gelo': {
+        const toMe = this.relOf(ev.target) === 'me';
+        const orb = me ? { x: W * 0.22, y: H * 0.66 } : this.actorPoint(ev.seat, caster && caster.ch.orb, this.sourceOf(ev.seat));
+        const src = this.sourceOf(ev.target);
+        const to = toMe ? { x: W / 2, y: H * 0.86, w: W * 0.1 } : src;
+        const victim = this.actors.get(ev.target);
+        // a carta destruída aparece de verso (ninguém além do dono sabe qual era); a de quem joga aqui é mostrada pela interface
+        const die = (element, delay, dur) => { if (victim) victim.extraUntil = performance.now() / 1000 + delay; if (!toMe) this.dying.push({ at: to, deck: this.deckOf(Number.isInteger(ev.skin) ? ev.skin : ev.target), element, start: performance.now() / 1000 + delay, dur, seed: Math.random() * 9 }); };
+        if (caster) caster.play('taunt');
+        if (ev.ability === 'gota_fogo') {
+          this.fx.banner('GOTA DE FOGO!', { color: '#ff8a3a', outline: '#3a0a04', inner: '#fff0c0', scale: 0.62, hold: 1.0, y: 0.28 });
+          this.fx.flare(orb.x, orb.y, { color: '255,150,70', radius: 30 * u, dur: 0.7, rays: 6 });
+          this.fx.burst(orb.x, orb.y, 22, 'fire', u);
+          this.fx.beam(orb, to, { kind: 'fireball', dur: 0.55, delay: 0.12, width: 5, u, curve: me ? 0.12 : -0.22 });
+          die('fogo', 0.62, 1.15);
+          later(670, () => {
+            this.fx.burst(to.x, to.y, 46, 'fire', u);
+            this.fx.burst(to.x, to.y, 16, 'ember', u);
+            this.fx.ring(to.x, to.y, { color: '#ff7a2a', radius: 30 * u, dur: 0.45, u });
+            if (toMe) { this.fx.doFlash('rgba(255,120,40,0.3)', 0.7); this.fx.shake(4 * u / 3); }
+            if (victim) victim.play('surprised');
+          });
+          later(1500, () => this.fx.burst(to.x, to.y, 26, 'ash', u));
+        } else if (ev.ability === 'relampago') {
+          this.fx.banner('RELÂMPAGO!', { color: '#b9a4ff', outline: '#14083a', inner: '#f4f0ff', scale: 0.66, hold: 1.0, y: 0.28 });
+          this.fx.flare(orb.x, orb.y, { color: '150,120,255', radius: 34 * u, dur: 0.6, rays: 7 });
+          this.fx.burst(orb.x, orb.y, 20, 'volt', u);
+          this.fx.strike(orb, to, { dur: 0.55, delay: 0.25, u, forks: 3 });
+          die('raio', 0.27, 1.0);
+          later(260, () => {
+            this.fx.doFlash('rgba(150,130,255,0.34)', 0.35);
+            this.fx.shake((toMe ? 7 : 4) * u / 3);
+            this.fx.burst(to.x, to.y, 50, 'volt', u);
+            this.fx.ring(to.x, to.y, { color: '#8a6cff', radius: 36 * u, dur: 0.4, u });
+            this.fx.ring(to.x, to.y, { color: '#7ad8ff', radius: 56 * u, dur: 0.55, u, delay: 0.06 });
+            if (victim) victim.play('surprised');
+          });
+          later(520, () => this.fx.burst(to.x, to.y, 24, 'volt', u));
+        } else {
+          this.fx.banner('FLUXO DE GELO!', { color: '#bfeaff', outline: '#08243a', inner: '#ffffff', scale: 0.62, hold: 1.1, y: 0.28 });
+          this.fx.flare(orb.x, orb.y, { color: '170,225,255', radius: 30 * u, dur: 1.2, rays: 6 });
+          this.fx.burst(orb.x, orb.y, 18, 'frost', u);
+          this.fx.beam(orb, to, { kind: 'gust', colors: ['#ffffff', '#dff6ff', '#bfeaff', '#7ad8ff', '#9fd8ff'], dur: 1.25, delay: 0.1, width: 11, u, count: 170 });
+          die('gelo', 0.4, 1.35);
+          for (const ms of [400, 650, 900, 1150]) later(ms, () => this.fx.burst(to.x, to.y, 10, 'frost', u));
+          later(450, () => { if (victim) victim.play('surprised'); if (toMe) this.fx.doFlash('rgba(170,225,255,0.26)', 1.0); });
+          later(1420, () => {
+            this.fx.burst(to.x, to.y, 46, 'ice', u);
+            this.fx.ring(to.x, to.y, { color: '#dff6ff', radius: 34 * u, dur: 0.45, u });
+            if (toMe) this.fx.shake(4 * u / 3);
+          });
+        }
         break;
       }
       case 'moldar': {
@@ -567,19 +802,23 @@ export class Scene {
     }
   }
 
-  pancadaImpact(at, ev) {
+  pancadaImpact(at, ev, fast = false) {
     const u = this.u;
     const now = performance.now() / 1000;
+    // Pancada Rápida: o mesmo golpe, com tudo acontecendo em menos da metade do tempo
+    const T = fast ? 0.4 : 1;
     this.fx.shake(18 * u / 3);
-    this.fx.doFlash('rgba(255,150,90,0.32)', 0.5);
+    this.fx.doFlash(fast ? 'rgba(122,232,255,0.3)' : 'rgba(255,150,90,0.32)', fast ? 0.3 : 0.5);
     this.fx.burst(at.x, at.y, 44, 'dust', u);
     this.fx.burst(at.x, at.y, 34, 'splinter', u);
-    this.fx.ring(at.x, at.y, { color: '#ffd24a', radius: 80 * u, dur: 0.55, u });
-    this.fx.ring(at.x, at.y, { color: '#ff9a5a', radius: 130 * u, dur: 0.8, u, delay: 0.08 });
-    this.fx.banner('PANCADA!', { color: '#ff8a5a', outline: '#3a0a04', inner: '#ffe0c0', scale: 1.0, hold: 1.0 });
+    if (fast) this.fx.burst(at.x, at.y, 50, 'wind', u);
+    this.fx.ring(at.x, at.y, { color: fast ? '#7ae8ff' : '#ffd24a', radius: 80 * u, dur: 0.55 * (fast ? 0.6 : 1), u });
+    this.fx.ring(at.x, at.y, { color: fast ? '#f0feff' : '#ff9a5a', radius: 130 * u, dur: 0.8 * (fast ? 0.6 : 1), u, delay: fast ? 0.04 : 0.08 });
+    if (fast) this.fx.banner('PANCADA RÁPIDA!', { color: '#7ae8ff', outline: '#04202a', inner: '#f0feff', scale: 0.56, hold: 0.7 });
+    else this.fx.banner('PANCADA!', { color: '#ff8a5a', outline: '#3a0a04', inner: '#ffe0c0', scale: 1.0, hold: 1.0 });
     this.tableJump = now;
     for (const a of this.actors.values()) if (!a.pendingImpact) a.play('surprised');
-    if (this.hooks.onPancada) this.hooks.onPancada();
+    if (this.hooks.onPancada) this.hooks.onPancada(fast);
     // todas as cartas das mãos voam para o centro, se misturam e voltam para mãos diferentes,
     // cada uma com o verso de quem era a dona (os versos são públicos: o evento traz antes e depois)
     const center = this.screenOf(0, WORLD.tableY + 0.22, 1.02);
@@ -600,16 +839,82 @@ export class Scene {
       if (!n) continue;
       const src = this.sourceOf(seat);
       const a = this.actors.get(seat);
-      if (a) a.hideFanUntil = now + 1.55;
+      if (a) a.hideFanUntil = now + 1.55 * T + (fast ? 0.05 : 0);
       for (let i = 0; i < n; i++, j++) {
         const skin = before && before[seat] && Number.isInteger(before[seat][i]) ? before[seat][i] : seat;
         const toSeat = dest[skin] && dest[skin].length ? dest[skin].pop() : seat;
         this.swirls.push({
-          from: src, to: this.sourceOf(toSeat), center, start: now + 0.04 + j * 0.025, dur: 1.45,
-          ang: (j / total) * Math.PI * 2, spd: 6 + Math.random() * 7, wob: 0.55 + Math.random() * 0.6,
+          from: src, to: this.sourceOf(toSeat), center, start: now + (0.04 + j * 0.025) * T, dur: 1.45 * T,
+          ang: (j / total) * Math.PI * 2, spd: (6 + Math.random() * 7) * (fast ? 1.9 : 1), wob: 0.55 + Math.random() * 0.6, fast,
           r: 40 * u * (this.portrait ? 0.8 : 1), deck: this.deckOf(skin),
         });
       }
+    }
+  }
+
+  /** Cartas destruídas pelas magias da Elsa: aparecem de verso sobre a mão do alvo e queimam, estouram ou congelam. */
+  drawDying(now) {
+    const ctx = this.ctx, u = this.u;
+    for (let i = this.dying.length - 1; i >= 0; i--) {
+      const d = this.dying[i];
+      const k = (now - d.start) / d.dur;
+      if (k < 0) continue;
+      if (k >= 1) { this.dying.splice(i, 1); continue; }
+      const img = cardCanvas(null, { size: 'sm', deck: d.deck });
+      const w = Math.max(18, d.at.w * 0.5);
+      const hgt = w * (img.height / img.width);
+      const rise = Math.min(1, k / 0.15);
+      let x = d.at.x, y = d.at.y - rise * hgt * 0.55;
+      ctx.save();
+      ctx.imageSmoothingEnabled = img.width > 44;
+      if (d.element === 'fogo') {
+        // queima de baixo para cima: a parte de baixo vira brasa e some
+        const burn = Math.max(0, (k - 0.1) / 0.9);
+        const keep = Math.max(0, 1 - burn);
+        ctx.translate(x, y);
+        ctx.rotate(Math.sin(d.seed) * 0.15);
+        if (keep > 0.02) {
+          ctx.drawImage(img, 0, 0, img.width, img.height * keep, -w / 2, -hgt / 2, w, hgt * keep);
+          ctx.fillStyle = `rgba(20,8,4,${Math.min(0.85, burn * 1.3)})`;
+          ctx.fillRect(-w / 2, -hgt / 2, w, hgt * keep);
+          const edge = -hgt / 2 + hgt * keep;
+          ctx.fillStyle = '#ffb347'; ctx.fillRect(-w / 2, edge - u, w, u);
+          ctx.fillStyle = '#ff4a1a'; ctx.fillRect(-w / 2, edge, w, Math.max(1, u * 0.7));
+          if (Math.random() < 0.7) this.fx.burst(x + (Math.random() - 0.5) * w, y + edge, 1, 'fire', u);
+        }
+      } else if (d.element === 'raio') {
+        // treme, pisca e se parte em duas metades chamuscadas
+        const split = Math.max(0, (k - 0.3) / 0.7);
+        const jit = (1 - split) * u * 2;
+        x += (Math.random() - 0.5) * jit; y += (Math.random() - 0.5) * jit;
+        ctx.globalAlpha = 1 - split * split;
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(x + side * split * w * 0.9, y + split * split * hgt * 0.7);
+          ctx.rotate(side * split * 0.9);
+          const sx = side < 0 ? 0 : img.width / 2;
+          ctx.drawImage(img, sx, 0, img.width / 2, img.height, side < 0 ? -w / 2 : 0, -hgt / 2, w / 2, hgt);
+          ctx.fillStyle = Math.sin(now * 55) > 0 && k < 0.45 ? 'rgba(244,240,255,0.75)' : `rgba(30,16,70,${Math.min(0.7, 0.25 + split)})`;
+          ctx.fillRect(side < 0 ? -w / 2 : 0, -hgt / 2, w / 2, hgt);
+          ctx.restore();
+        }
+      } else {
+        // congela aos poucos, fica branca de gelo e estilhaça no fim
+        const frozen = Math.min(1, k / 0.6);
+        const crack = k > 0.8 ? (k - 0.8) / 0.2 : 0;
+        ctx.translate(x + (k > 0.6 ? (Math.random() - 0.5) * u * (1 + crack * 3) : 0), y);
+        ctx.rotate(Math.sin(d.seed) * 0.12);
+        ctx.globalAlpha = 1 - crack;
+        ctx.drawImage(img, -w / 2, -hgt / 2, w, hgt);
+        ctx.fillStyle = `rgba(190,234,255,${0.75 * frozen})`;
+        ctx.fillRect(-w / 2, -hgt / 2, w, hgt * frozen);
+        ctx.fillStyle = `rgba(255,255,255,${0.9 * frozen})`;
+        ctx.fillRect(-w / 2 - u, -hgt / 2 - u, w + u * 2, u);
+        ctx.fillRect(-w / 2 - u, -hgt / 2, u, hgt * frozen);
+        ctx.fillRect(w / 2, -hgt / 2, u, hgt * frozen);
+        if (frozen >= 1) { ctx.fillRect(-w * 0.2, -hgt / 2, Math.max(1, u * 0.7), hgt * 0.5); ctx.fillRect(-w * 0.2, 0, w * 0.45, Math.max(1, u * 0.7)); }
+      }
+      ctx.restore();
     }
   }
 
@@ -735,6 +1040,7 @@ export class Scene {
     this.drawTableCards(now);
     this.drawFlights(now);
     this.drawSwirls(now);
+    this.drawDying(now);
     for (const a of this.actors.values()) a.drawStatus(ctx, u, now);
     for (const a of this.actors.values()) a.drawEmote(ctx, u, now);
     this.drawGrade(now);
@@ -746,7 +1052,136 @@ export class Scene {
         this.fxCanvas.width = this.canvas.width; this.fxCanvas.height = this.canvas.height;
       } else fc.clearRect(0, 0, this.fxCanvas.width, this.fxCanvas.height);
     }
+    this.drawGhostHands(fc, now);
+    this.drawSentinels(fc, now);
     this.fx.draw(fc, this.canvas.width, this.canvas.height, u, now, dt, this.portrait);
+  }
+
+  /** Onde a Sentinela de um assento flutua: ao redor da cabeça dele, ou ao lado da minha mão. */
+  sentinelAnchor(seat) {
+    const W = this.canvas.width, H = this.canvas.height;
+    // a minha: dá voltas na frente de mim, sobre a mesa, logo acima da minha mão
+    if (this.relOf(seat) === 'me') return this.portrait ? { x: W * 0.5, y: H * 0.56, r: W * 0.3, big: 1.5 } : { x: W * 0.5, y: H * 0.69, r: W * 0.17, big: 1.5 };
+    const a = this.actors.get(seat);
+    const b = a && a.lastBox;
+    if (!b) return null;
+    return { x: b.headX, y: b.headTop + b.headW * 0.25, r: b.headW * 0.95 };
+  }
+
+  /** Posição atual do espírito (para os efeitos saírem dele). */
+  sentinelPos(seat, now) {
+    const st = this.sentinels.get(seat);
+    const c = this.sentinelAnchor(seat);
+    if (!st || !c) return null;
+    const t = now * 0.9 + st.phase;
+    return { x: c.x + Math.cos(t) * c.r, y: c.y + Math.sin(t) * c.r * (c.big ? 0.16 : 0.28) + Math.sin(now * 2.3 + st.phase) * this.u * 2.5, depth: Math.sin(t), big: c.big || 1 };
+  }
+
+  drawSentinels(ctx, now) {
+    if (!this.sentinels.size) return;
+    const u = this.u;
+    const px = Math.max(2, Math.round(u * 1.5));
+    for (const [seat, st] of this.sentinels) {
+      const p = this.sentinelPos(seat, now);
+      if (!p) continue;
+      const k = Math.max(0, Math.min(1, (now - st.born) / 0.7));
+      if (k <= 0) continue;
+      const sk = (now - st.screamAt) / 1.4;
+      const screaming = sk >= 0 && sk < 1;
+      // um pouco menor quando passa por trás, maior quando grita
+      const scale = p.big * (0.86 + 0.14 * (p.depth * 0.5 + 0.5)) * (0.5 + 0.5 * k) * (screaming ? 1.55 + 0.25 * Math.sin(now * 38) : 1);
+      const img = spiritSprite(screaming, Math.floor(now * 4) % 2);
+      const w = img.width * px * scale, hgt = img.height * px * scale;
+      const jx = screaming ? (Math.random() - 0.5) * u * 3 : 0;
+      const x = Math.round(p.x - w / 2 + jx), y = Math.round(p.y - hgt / 2);
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      // brilho frio em volta do corpo translúcido
+      ctx.globalCompositeOperation = 'lighter';
+      const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, hgt * 0.85);
+      halo.addColorStop(0, `rgba(122,216,255,${(screaming ? 0.5 : 0.26) * k})`);
+      halo.addColorStop(1, 'rgba(122,216,255,0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(Math.round(p.x - hgt), Math.round(p.y - hgt), Math.round(hgt * 2), Math.round(hgt * 2));
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = (screaming ? 0.9 : 0.66) * k;
+      ctx.drawImage(img, x, y, Math.round(w), Math.round(hgt));
+      // os olhos azulados brilham por cima
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (0.55 + 0.35 * Math.sin(now * 4 + st.phase)) * k;
+      ctx.fillStyle = '#7ae8ff';
+      for (const ex of [4, 8]) ctx.fillRect(Math.round(x + ex * px * scale - px * 0.5), Math.round(y + 4 * px * scale - px * 0.5), Math.round(2 * px * scale + px), Math.round(2 * px * scale + px));
+      ctx.restore();
+      if (!this.reducedMotion && Math.random() < (screaming ? 0.9 : 0.12)) this.fx.burst(p.x + (Math.random() - 0.5) * w * 0.6, p.y + hgt * 0.4, 1, 'spectral', u);
+    }
+  }
+
+  /** O grito da Sentinela: só é chamado no navegador de quem invocou e do parceiro. */
+  sentinelScream(seat) {
+    const now = performance.now() / 1000;
+    const st = this.sentinels.get(seat);
+    const u = this.u;
+    if (st) st.screamAt = now;
+    const p = this.sentinelPos(seat, now) || { x: this.canvas.width / 2, y: this.canvas.height * 0.4 };
+    this.fx.banner('GRITO ESPECTRAL!', { color: '#bfeaff', outline: '#08183a', inner: '#ffffff', scale: 0.6, hold: 1.2, y: 0.3 });
+    this.fx.doFlash('rgba(150,215,255,0.34)', 0.6);
+    this.fx.shake(9 * u / 3);
+    this.fx.burst(p.x, p.y, 46, 'spectral', u);
+    for (let i = 0; i < 4; i++) this.fx.ring(p.x, p.y, { color: i % 2 ? '#ffffff' : '#7ad8ff', radius: (70 + i * 55) * u, dur: 0.7 + i * 0.12, u, delay: i * 0.16 });
+    const owner = this.actors.get(seat);
+    if (owner) owner.play('surprised');
+  }
+
+  drawGhostHands(ctx, now) {
+    if (!this.ghostHands.length) return;
+    const u = this.u;
+    const px = Math.max(2, Math.round(u * 0.95));
+    const hand = ghostHandSprite();
+    for (let i = this.ghostHands.length - 1; i >= 0; i--) {
+      const g = this.ghostHands[i];
+      const t = now - g.start;
+      if (t < 0) continue;
+      if (t > g.go + g.hold + g.back + 0.25) { this.ghostHands.splice(i, 1); continue; }
+      // vai até a mão do alvo, segura a carta e volta com ela
+      const going = t < g.go;
+      const k = going ? t / g.go : t < g.go + g.hold ? 1 : Math.max(0, 1 - (t - g.go - g.hold) / g.back);
+      const e = k * k * (3 - 2 * k);
+      const mx = (g.from.x + g.to.x) / 2, my = Math.min(g.from.y, g.to.y) - Math.abs(g.to.x - g.from.x) * 0.12 - 30 * u;
+      const q = (a, c, b) => (1 - e) * (1 - e) * a + 2 * (1 - e) * e * c + e * e * b;
+      const x = q(g.from.x, mx, g.to.x), y = q(g.from.y, my, g.to.y);
+      const fade = t > g.go + g.hold + g.back ? Math.max(0, 1 - (t - g.go - g.hold - g.back) / 0.25) : Math.min(1, t / 0.15);
+      const carrying = !going && g.card;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      if (carrying) {
+        const img = cardCanvas(null, { size: 'sm', deck: g.deck });
+        const cw = Math.max(16, (g.to.w || 22 * u) * 0.55), ch = cw * (img.height / img.width);
+        ctx.globalAlpha = fade;
+        ctx.translate(x, y);
+        ctx.rotate(Math.sin(now * 9) * 0.12);
+        ctx.imageSmoothingEnabled = img.width > 44;
+        ctx.drawImage(img, -cw / 2, -ch / 2, cw, ch);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.imageSmoothingEnabled = false;
+      }
+      const w = hand.width * px, hgt = hand.height * px;
+      const gap = (carrying ? 0.5 : 0.9 - 0.4 * e) * w + Math.sin(now * 7) * u;
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(Math.round(x + side * gap), Math.round(y + Math.sin(now * 6 + side) * u * 1.5));
+        ctx.scale(side, 1);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.22 * fade;
+        ctx.fillStyle = '#8ff0dc';
+        ctx.fillRect(-w / 2 - px, -hgt / 2 - px, w + px * 2, hgt + px * 2);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 0.72 * fade;
+        ctx.drawImage(hand, -w / 2, -hgt / 2, w, hgt);
+        ctx.restore();
+      }
+      ctx.restore();
+      if (!this.reducedMotion && Math.random() < 0.5) this.fx.burst(x, y, 1, 'spectral', u);
+    }
   }
 
   drawActor(a, now) {
@@ -755,9 +1190,9 @@ export class Scene {
       const sw = seatWorld(this.cam, a.rel);
       const p = this.screenOf(a.rel === 'far' ? 0 : isFar(a.rel) ? sw.x * 0.7 : Math.sign(sw.x) * (this.cam.tableHalfW - 0.08), WORLD.tableY, isFar(a.rel) ? WORLD.tableFar - 0.05 : sw.z - 0.1);
       if (a.pendingImpact && a.pendingImpact.kind === 'pancada') {
-        const ev = a.pendingImpact.ev;
+        const { ev, fast } = a.pendingImpact;
         a.pendingImpact = null;
-        this.pancadaImpact(p, ev);
+        this.pancadaImpact(p, ev, !!fast);
         return;
       }
       const value = a.pendingBetValue || 3;
@@ -787,9 +1222,9 @@ export class Scene {
   }
 
   /** Desenha uma carta deitada sobre o tampo, em perspectiva. */
-  drawCardFlat(img, X, Z, { rot = 0, alpha = 1, glow = false, scale = 1, lift = 0, shadow = false } = {}) {
+  drawCardFlat(img, X, Z, { rot = 0, alpha = 1, glow = false, scale = 1, lift = 0, shadow = false, flipX = 1 } = {}) {
     const ctx = this.ctx, u = this.u;
-    const hw = (CARD_W / 2) * scale, hd = (CARD_H / 2) * scale;
+    const hw = (CARD_W / 2) * scale * flipX, hd = (CARD_H / 2) * scale;
     const c = Math.cos(rot), s = Math.sin(rot);
     const pt = (lx, lz) => this.screenOf(X + lx * c - lz * s, WORLD.tableY + 0.002 + lift, Z + lx * s + lz * c);
     const p0 = pt(-hw, hd), p1 = pt(hw, hd), p2 = pt(-hw, -hd);
@@ -810,7 +1245,7 @@ export class Scene {
       ctx.fillRect(-2, -2, img.width + 4, img.height + 4);
     }
     if (glow) {
-      ctx.fillStyle = 'rgba(255,210,74,0.9)';
+      ctx.fillStyle = typeof glow === 'string' ? glow : 'rgba(255,210,74,0.9)';
       ctx.fillRect(-2, -2, img.width + 4, img.height + 4);
     }
     ctx.imageSmoothingEnabled = img.width > 44; // baralhos em alta resolução (sangue)
@@ -830,7 +1265,17 @@ export class Scene {
     if (h && g.phase !== 'idle') {
       const back = cardCanvas(null, { size: 'sm' });
       for (let i = 0; i < 4; i++) this.drawCardFlat(back, -0.1 + i * 0.002, 1.285 - i * 0.002, { rot: 1.45 + jrot('m' + i), scale: 0.9, lift: jump });
-      this.drawCardFlat(cardCanvas(h.vira, { size: 'sm' }), 0.04, 1.285, { rot: 0.08 + jrot('v'), scale: 0.9, lift: jump });
+      // Troca Rápida: a vira antiga gira de lado e a nova aparece no lugar
+      const vs = this.viraSwap;
+      const vk = vs ? (now - vs.start) / vs.dur : 1;
+      if (vs && vk >= 1) this.viraSwap = null;
+      if (vs && vk < 1) {
+        const k = Math.max(0, vk);
+        const flipX = Math.max(0.04, Math.abs(Math.cos(k * Math.PI * 3)));
+        const hop = Math.sin(k * Math.PI) * 0.07;
+        this.drawCardFlat(cardCanvas(k < 0.5 ? vs.old : h.vira, { size: 'sm' }), 0.04, 1.285, { rot: 0.08, scale: 0.9 + 0.25 * Math.sin(k * Math.PI), lift: jump + hop, flipX, glow: 'rgba(122,232,255,0.9)' });
+      } else if (h.vira) this.drawCardFlat(cardCanvas(h.vira, { size: 'sm' }), 0.04, 1.285, { rot: 0.08 + jrot('v'), scale: 0.9, lift: jump });
+      else this.drawEatenVira(now, jump);
     }
     if (!h) return;
     const flying = new Set(this.flights.filter((f) => f.key).map((f) => f.key));
@@ -850,6 +1295,35 @@ export class Scene {
         this.drawCardFlat(img, sp.x, sp.z, { shadow: p.forged || false, lift: jump, rot: (hashRot(key) - 0.5) * 0.25 + jrot(key), alpha: old && !win ? 0.78 : 1, glow: win && (pulse || Math.sin(now * 3) > -0.2) && k <= curTrick });
       }
     });
+  }
+
+  /** Comer Vira: a carta sai da mesa em direção à boca de quem comeu; depois ficam só as migalhas. */
+  drawEatenVira(now, jump) {
+    const ctx = this.ctx, u = this.u;
+    const at = this.screenOf(0.04, WORLD.tableY + 0.01 + jump, 1.285);
+    const ve = this.viraEat;
+    const k = ve ? (now - ve.start) / ve.dur : 1;
+    if (ve && k >= 1) this.viraEat = null;
+    if (ve && k < 1) {
+      if (k < 0) { this.drawCardFlat(cardCanvas(ve.card, { size: 'sm' }), 0.04, 1.285, { rot: 0.08, scale: 0.9, lift: jump }); return; }
+      const img = cardCanvas(ve.card, { size: 'sm' });
+      const e = k * k;
+      const x = at.x + (ve.to.x - at.x) * e, y = at.y + (ve.to.y - at.y) * e - Math.sin(k * Math.PI) * 26 * u;
+      const w = Math.max(10, 20 * u * (1 - 0.55 * k)), hgt = w * (img.height / img.width);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(k * 5);
+      ctx.imageSmoothingEnabled = img.width > 44;
+      ctx.drawImage(img, -w / 2, -hgt / 2, w, hgt);
+      ctx.restore();
+      return;
+    }
+    // migalhas onde a vira estava
+    const s = Math.max(2, Math.round(u * 0.8));
+    for (const [dx, dy, c] of [[-5, 0, '#f1e3bc'], [3, -2, '#d8c690'], [7, 1, '#f7f0dc'], [-1, 2, '#c0392b'], [-9, -1, '#e8d8a8'], [11, -2, '#f1e3bc']]) {
+      ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(Math.round(at.x + dx * u) + 1, Math.round(at.y + dy * u) + 1, s, s);
+      ctx.fillStyle = c; ctx.fillRect(Math.round(at.x + dx * u), Math.round(at.y + dy * u), s, s);
+    }
   }
 
   drawFlights(now) {

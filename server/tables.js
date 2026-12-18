@@ -7,13 +7,15 @@
 const crypto = require('crypto');
 const E = require('./truco/engine');
 const AB = require('./truco/abilities');
+const CARDS = require('./truco/cards');
 const AI = require('./ai/bot');
+const SENT = require('./ai/sentinel');
 const { BOTS, DIFFICULTIES, PHRASES } = require('./ai/personalities');
 const { getRules } = require('./truco/rules');
 const { hashPassword, verifyPassword } = require('./auth');
 const { makeMessage } = require('./chat');
 
-const AVATARS = ['elfo', 'guerreiro', 'lupina', 'cartomante', 'andarilho'];
+const AVATARS = ['elfo', 'guerreiro', 'lupina', 'cartomante', 'andarilho', 'maga', 'berserk'];
 const BOT_IDS = Object.keys(BOTS);
 const MAX_CHAT = 80;
 const ok = (data = {}) => ({ ok: true, ...data });
@@ -506,6 +508,7 @@ class Table {
       if (ev.type === 'play' && byAI) ev.byAI = true;
     }
     this.afterEvents(r.events, seat, action);
+    this.refreshSentinels();
     this.emit(r.events);
     this.changed();
     this.schedule();
@@ -539,6 +542,30 @@ class Table {
       if (p && p.id === 'honestidade') map[i] = { passive: p.id, name: this.displayName(i) };
     });
     AB.applyImmunity(this.match, map);
+    // quem ocupa cada assento: alguns personagens têm um número próprio de usos (a Pancada da Luci)
+    AB.applyOwners(this.match, Object.fromEntries(this.seats.map((s, i) => [i, this.ownerId(i)]).filter(([, v]) => v)));
+  }
+
+  /** Id do personagem no assento (avatar do jogador ou bot), ou null. */
+  ownerId(i) {
+    const s = this.seats[i];
+    if (!s) return null;
+    return s.kind === 'human' ? s.avatar : s.kind === 'bot' ? s.botId : null;
+  }
+
+  /** Total de usos por partida da habilidade para quem está no assento. */
+  maxUses(i, abilityId) {
+    return AB.totalUses({ owners: { [i]: this.ownerId(i) } }, i, abilityId);
+  }
+
+  /**
+   * Reavalia as Sentinelas Espectrais ativas depois de cada jogada ou habilidade.
+   * O resultado (grita ou fica quieta) vai só na visão de quem invocou e do parceiro.
+   */
+  refreshSentinels() {
+    const m = this.match;
+    if (!m || !m.hand || !m.hand.sentinel || !Object.keys(m.hand.sentinel).length) return;
+    SENT.refresh(m, (seat) => this.threatsAgainst(seat));
   }
 
   /** A habilidade pedida (params.ability) ou a primeira do personagem. */
@@ -573,9 +600,13 @@ class Table {
     const ev = r.events[0];
     const who = this.displayName(seat);
     const target = ev.target != null ? ` em ${this.displayName(ev.target)}` : '';
-    const note = ev.swapped === false ? ' (nada melhor para trocar)' : ev.ability === 'cerveja' && ev.left === 0 ? ' (ficou sem cartas)' : '';
+    const note = ev.swapped === false ? ' (nada melhor para trocar)'
+      : (ev.ability === 'cerveja' || AB.DESTROY[ev.ability] || ev.ability === 'maos_fantasmas') && ev.left === 0 ? ' (ficou sem cartas)'
+        : ev.ability === 'comer_vira' ? ' (a mão segue sem manilha)'
+        : ev.ability === 'troca_rapida' ? ` (a manilha ${ev.changed ? 'agora é' : 'continua sendo'} ${CARDS.RANK_NAMES[ev.manilhaRank] || ev.manilhaRank})` : '';
     this.addLog(`${who} usou ${a.name}${target}${note}.`);
     this.afterEvents(r.events, seat, { type: 'ability' });
+    this.refreshSentinels();
     // dá tempo de a animação terminar antes da próxima ação dos bots (inclusive outra habilidade)
     this.abilityHoldUntil = Date.now() + Math.min(1900, this.cfg.botDelayMs * 1.7);
     this.emit(r.events);
@@ -632,7 +663,11 @@ class Table {
     const out = [];
     for (let o = 0; o < this.n; o++) {
       if (this.teamOf(o) === this.teamOf(i)) continue;
-      for (const a of this.abilitiesOf(o)) if (AB.couldUseThisHand(m, o, a.id)) out.push({ seat: o, ability: a.id });
+      for (const a of this.abilitiesOf(o)) {
+        if (!AB.couldUseThisHand(m, o, a.id)) continue;
+        // as de usos por partida podem ser repetidas na mesma mão (até acabarem)
+        out.push({ seat: o, ability: a.id, uses: a.uses ? AB.usesLeft(m, o, a.id) : 1 });
+      }
     }
     return out;
   }
@@ -809,6 +844,8 @@ class Table {
     const key = {
       clarividencia: 'abVision', reflexao: 'abBlind', pancada: 'abPancada', manga: 'abManga', substituicao: 'abSubst', moldar: 'abSombra',
       telepatia: 'abTelepatia', substituicao_total: 'abSubstTotal', persuasao: 'abPersuasao', falsificacao: 'abFalsif', cerveja: 'abCerveja',
+      gota_fogo: 'abDestroy', relampago: 'abDestroy', fluxo_gelo: 'abDestroy', pancada_rapida: 'abPancada', troca_rapida: 'abVira',
+      sentinela: 'abSentinel', maos_fantasmas: 'abSteal', comer_vira: 'abEat',
     }[ev.ability];
     if (!key) return;
     const caster = this.seats[ev.seat];
@@ -822,9 +859,11 @@ class Table {
     }
     // o alvo reclama; sem alvo, algum adversário de quem usou comenta
     let who = ev.target != null && this.seats[ev.target] && this.seats[ev.target].kind === 'bot' ? [ev.target] : [];
+    // carta destruída de outra pessoa: quem comenta não fala como se a carta fosse dele
+    const say = who.length || (key !== 'abDestroy' && key !== 'abSteal') ? key : (key === 'abSteal' ? 'abStealSeen' : 'abDestroySeen');
     if (!who.length) who = bots((i) => this.teamOf(i) !== this.teamOf(ev.seat));
     if (!who.length) who = bots(() => true);
-    if (who.length) setTimeout(() => this.say(pick(who), key, null, 0.95), 1300).unref?.();
+    if (who.length) setTimeout(() => this.say(pick(who), say, null, 0.95), 1300).unref?.();
   }
 
   // ---------------------------------------------------------------- visões
@@ -936,7 +975,7 @@ class Table {
     return this.abilitiesOf(i).map((a) => ({
       id: a.id,
       readyIn: this.match ? AB.readyIn(this.match, i, a.id) : 0,
-      usesLeft: a.uses ? (this.match ? AB.usesLeft(this.match, i, a.id) : a.uses) : null,
+      usesLeft: a.uses ? (this.match ? AB.usesLeft(this.match, i, a.id) : this.maxUses(i, a.id)) : null,
       sealed: !!(this.match && AB.honestyAtTable(this.match)),
     }));
   }
@@ -944,7 +983,7 @@ class Table {
   abilityStatusesFor(seat) {
     if (!(seat >= 0)) return [];
     return this.abilitiesOf(seat).map((a) => {
-      if (!this.match) return { id: a.id, name: a.name, cooldown: a.cooldown, readyIn: 0, uses: a.uses || null, usesLeft: a.uses || null, usable: false, reason: 'Aguardando a partida.', targets: [] };
+      if (!this.match) return { id: a.id, name: a.name, cooldown: a.cooldown, readyIn: 0, uses: a.uses ? this.maxUses(seat, a.id) : null, usesLeft: a.uses ? this.maxUses(seat, a.id) : null, usable: false, reason: 'Aguardando a partida.', targets: [] };
       const st = AB.status(this.match, seat, a.id);
       if (this.status !== 'playing') { st.usable = false; st.reason = 'A partida não está em andamento.'; }
       else if (!this.humanControlled(seat)) { st.usable = false; st.reason = 'Piloto automático ligado.'; }

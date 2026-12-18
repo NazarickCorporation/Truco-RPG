@@ -365,13 +365,28 @@ class GameServer {
     if (seat < 0 && conn.isMaster) seat = t.controlledSeatOf(p.id);
     if (seat < 0) return { ok: false, error: 'Só jogadores sentados usam habilidades.' };
     if (!t.canActFor(seat, p, conn.isMaster)) return { ok: false, error: 'Você não controla esse assento agora.' };
-    return t.useAbility(seat, {
+    const r = t.useAbility(seat, {
       ability: typeof msg.ability === 'string' ? msg.ability.slice(0, 32) : null,
       target: Number.isInteger(msg.target) ? msg.target : null,
       cardId: typeof msg.cardId === 'string' ? msg.cardId.slice(0, 4) : null,
       index: Number.isInteger(msg.index) ? msg.index : null,
       toCard: typeof msg.toCard === 'string' ? msg.toCard.slice(0, 4) : null,
     });
+    // Sentinela Espectral: quem invoca dá a ordem em voz alta, no chat da mesa
+    if (r.ok && r.data && r.data.ability === 'sentinela') this.sayInChat(t, seat, 'Sentinela Espectral, vigie!');
+    return r;
+  }
+
+  /** Fala de um personagem sentado, registrada no chat da mesa (frases de habilidade). */
+  sayInChat(t, seat, text) {
+    const s = t.seats[seat];
+    if (!s || s.kind === 'empty') return;
+    const msg = makeMessage({ from: s.kind === 'human' ? s.playerId : `seat:${seat}`, name: t.displayName(seat), text, kind: 'user' });
+    msg.seat = seat;
+    msg.ability = true;
+    t.pushChat(msg);
+    this.broadcastTable(t, { t: 'chat', tableId: t.id, message: msg });
+    this.persist();
   }
 
   onChat(conn, rawText, quick = false) {

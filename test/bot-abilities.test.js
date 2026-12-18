@@ -19,9 +19,9 @@ test('quem tem o quê: bots com uma, duas ou três habilidades', () => {
   assert.deepEqual(ids('oren'), ['persuasao', 'falsificacao']);
   assert.deepEqual(ids('dalia'), ['substituicao', 'telepatia', 'substituicao_total']);
   assert.deepEqual(ids('leni'), []);
-  // os aventureiros continuam com uma cada
-  assert.deepEqual(AB.abilitiesForAvatar('lupina').map((a) => a.id), ['pancada']);
-  assert.deepEqual(AB.abilitiesForAvatar('cartomante').map((a) => a.id), ['manga']);
+  // a Luci e o Kennay ganharam uma segunda habilidade, que os bots não têm
+  assert.deepEqual(AB.abilitiesForAvatar('lupina').map((a) => a.id), ['pancada', 'comer_vira']);
+  assert.deepEqual(AB.abilitiesForAvatar('cartomante').map((a) => a.id), ['manga', 'maos_fantasmas']);
 });
 
 test('recargas independentes; na mesma vez, várias habilidades diferentes; as de usos, repetidas', () => {

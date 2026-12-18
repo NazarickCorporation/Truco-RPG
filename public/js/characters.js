@@ -72,9 +72,22 @@ export const CHARACTERS = {
     eyes: [[0.555, 0.235, 0.045], [0.66, 0.235, 0.045]], color: '#6a5acd',
     hand: [0.1, 0.86],
   },
+  maga: {
+    id: 'maga', kind: 'avatar', name: 'Elsa Sylwood', title: 'Maga da Destruição',
+    desc: 'Elfa de capuz verde e cabelos prateados. Do orbe do cajado saem fogo, raio e gelo.',
+    head: [0.56, 0.17], body: 0.53, facing: -1, scale: 1.0,
+    eyes: [[0.5, 0.19, 0.03], [0.585, 0.172, 0.045]], color: '#6f8fe8',
+    orb: [0.12, 0.13],
+  },
+  berserk: {
+    id: 'berserk', kind: 'avatar', name: 'Reina Kurasaki', title: 'Berserk Velocista',
+    desc: 'Loba de olhos azuis, armadura prateada e machado duplo. Tão rápida que a mesa só percebe depois.',
+    head: [0.47, 0.2], body: 0.56, facing: -1, scale: 1.04,
+    eyes: [[0.412, 0.28, 0.03], [0.51, 0.275, 0.045]], color: '#22c3d6',
+  },
 };
 
-export const AVATAR_IDS = ['elfo', 'guerreiro', 'lupina', 'cartomante', 'andarilho'];
+export const AVATAR_IDS = ['elfo', 'guerreiro', 'lupina', 'cartomante', 'andarilho', 'maga', 'berserk'];
 export const BOT_IDS = ['brena', 'tovin', 'oren', 'leni', 'dalia', 'dara'];
 
 const base = 'assets/characters/';

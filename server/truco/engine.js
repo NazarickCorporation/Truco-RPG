@@ -32,6 +32,7 @@ function createMatch({ mode = '1v1', rulesId = 'paulista', firstDealer = null } 
     hand: null,
     history: [],
     abilityReadyAt: {}, // assento → { habilidade: nº da mão em que ela volta }
+    ghost: {},          // assento → cartas roubadas pelas Mãos Fantasmas que ele ainda guarda (passam de mão)
     blind: {},          // assento → true enquanto estiver ofuscado (Reflexão)
     persuaded: {},      // assento → quem persuadiu (Persuasão): a próxima carta forte sai virada
   };
@@ -73,13 +74,32 @@ function startHand(m, rng = C.secureRandomInt) {
   m.handNo += 1;
   m.dealer = (m.dealer + 1) % m.n;
   const mao = (m.dealer + 1) % m.n; // quem joga primeiro: à direita do carteador (pé)
-  const deck = C.shuffle(C.makeDeck(), rng);
+  // Mãos Fantasmas: as cartas roubadas que não foram jogadas continuam com quem roubou.
+  // Elas ficam fora do baralho desta mão (não existe carta repetida) e levam o verso original.
+  const kept = Array.from({ length: m.n }, () => []);
+  const prev = m.hand;
+  if (prev && m.ghost) {
+    for (let s = 0; s < m.n; s++) {
+      for (const c of m.ghost[s] || []) {
+        if (prev.cards[s] && prev.cards[s].includes(c) && !kept.some((ks) => ks.some((x) => x.card === c))) kept[s].push({ card: c, origin: originOf(prev, s, c) });
+      }
+    }
+  }
+  const held = new Set(kept.flat().map((x) => x.card));
+  const deck = C.shuffle(C.makeDeck().filter((c) => !held.has(c)), rng);
   const cards = Array.from({ length: m.n }, () => []);
   let k = 0;
   for (let r = 0; r < 3; r++) {
     for (let i = 0; i < m.n; i++) cards[(mao + i) % m.n].push(deck[k++]);
   }
   const vira = deck[k++];
+  const origin = cards.map((cs, s) => Object.fromEntries(cs.map((c) => [c, s])));
+  m.ghost = {};
+  for (let s = 0; s < m.n; s++) {
+    if (!kept[s].length) continue;
+    m.ghost[s] = kept[s].map((x) => x.card);
+    for (const x of kept[s]) { cards[s].push(x.card); origin[s][x.card] = x.origin; }
+  }
 
   const t = m.rules.targetScore - 1;
   let special = 'normal';
@@ -95,7 +115,7 @@ function startHand(m, rng = C.secureRandomInt) {
     vira,
     manilhaRank: C.manilhaRankFor(vira),
     cards,
-    origin: cards.map((cs, s) => Object.fromEntries(cs.map((c) => [c, s]))),
+    origin,
     tricks: [{ leader: mao, plays: [], winnerTeam: null, winnerSeat: null }],
     results: [],
     turn: mao,
@@ -107,6 +127,8 @@ function startHand(m, rng = C.secureRandomInt) {
     betsAllowed: special === 'normal',
     result: null,
     vision: {}, // Clarividência: assento que vê → assento observado
+    sentinel: {}, // Sentinela Espectral: assento que invocou → { alert, screams }
+    eaten: null, // Comer Vira: { card, by } quando a vira foi comida (mão sem manilha)
   };
   m.phase = special === 'eleven' ? 'eleven' : 'playing';
   return ok([{ type: 'deal', handNo: m.handNo, dealer: m.dealer, mao, vira, special, elevenTeam }]);
@@ -255,6 +277,8 @@ function commitPlay(m, seat, idx, covered, { blind = false, persuaded = false } 
   const card = empty ? null : h.cards[seat].splice(idx, 1)[0];
   const origin = empty ? null : originOf(h, seat, card);
   if (!empty) dropOrigin(h, seat, card);
+  // carta roubada pelas Mãos Fantasmas: jogada, deixa de ser carta extra
+  if (!empty && m.ghost && m.ghost[seat] && !h.cards[seat].includes(card)) m.ghost[seat] = m.ghost[seat].filter((c) => c !== card);
   if (blind) delete m.blind[seat]; // a luz passa depois da jogada às cegas
   if (persuaded) delete m.persuaded[seat];
   // carta moldada (sombra) ou falsificada: aparece marcada quando jogada aberta
@@ -398,6 +422,8 @@ function getView(m, seat = null) {
     mao: h.mao,
     vira: h.vira,
     manilhaRank: h.manilhaRank,
+    // Comer Vira: a vira foi comida e a mão segue sem manilha (público)
+    eaten: h.eaten ? { card: h.eaten.card, by: h.eaten.by } : null,
     value: h.value,
     special: h.special,
     elevenTeam: h.elevenTeam,
@@ -429,10 +455,21 @@ function getView(m, seat = null) {
     skins: handSkins(h),
     // efeitos públicos das habilidades (quem está ofuscado / quem observa quem)
     blinded: Object.keys(m.blind || {}).filter((k) => m.blind[k]).map(Number),
-    watching: Object.entries(h.vision || {}).map(([by, target]) => ({ by: Number(by), target, kind: (h.visionKind && h.visionKind[by]) || 'clarividencia' })),
+    watching: Object.entries(h.vision || {}).map(([by, target]) => {
+      const kind = (h.visionKind && h.visionKind[by]) || 'clarividencia';
+      const w = { by: Number(by), target, kind };
+      // em dupla, a Clarividência também mostra as cartas ao parceiro de quem usou (todos sabem disso)
+      if (kind === 'clarividencia' && m.n === 4) w.ally = (Number(by) + 2) % 4;
+      return w;
+    }),
     persuaded: Object.keys(m.persuaded || {}).filter((k) => isPersuaded(m, Number(k))).map(Number),
+    // Sentinela Espectral: todos veem o espírito ao redor de quem invocou; o que ele diz, não
+    sentinels: Object.keys(h.sentinel || {}).map(Number),
+    sentinel: null,
+    myGhosts: null,
     blind: false,
     vision: null,
+    visions: null,
     forcedCard: null,
   };
   if (isSeat) {
@@ -444,10 +481,35 @@ function getView(m, seat = null) {
       v.hand.partnerCards = h.cards[(seat + 2) % 4].slice();
       v.hand.partnerOrigins = v.hand.partnerCards.map((c) => originOf(h, (seat + 2) % 4, c));
     }
-    // Clarividência / Telepatia: só quem usou recebe as cartas do alvo
-    const target = h.vision ? h.vision[seat] : undefined;
-    if (Number.isInteger(target) && h.special !== 'iron' && !blind) {
-      v.hand.vision = { seat: target, cards: h.cards[target].slice(), origins: h.cards[target].map((c) => originOf(h, target, c)), kind: (h.visionKind && h.visionKind[seat]) || 'clarividencia' };
+    // Clarividência / Telepatia: quem usou recebe as cartas do alvo. Em dupla, a Clarividência
+    // também as mostra ao parceiro de quem usou; a Telepatia continua só de quem leu a mente.
+    // Nunca vai para adversários nem para quem só assiste. Quem está ofuscado não enxerga nada.
+    if (h.special !== 'iron' && !blind) {
+      const sees = [];
+      const look = (by) => {
+        const target = h.vision ? h.vision[by] : undefined;
+        if (!Number.isInteger(target)) return;
+        const kind = (h.visionKind && h.visionKind[by]) || 'clarividencia';
+        if (by !== seat && kind !== 'clarividencia') return;
+        if (sees.some((x) => x.seat === target)) return;
+        const seen = { seat: target, cards: h.cards[target].slice(), origins: h.cards[target].map((c) => originOf(h, target, c)), kind };
+        if (by !== seat) { seen.by = by; seen.shared = true; }
+        sees.push(seen);
+      };
+      look(seat);
+      if (m.n === 4) look((seat + 2) % 4);
+      if (sees.length) { v.hand.vision = sees[0]; v.hand.visions = sees; }
+    }
+    // Sentinela Espectral: o alerta só chega a quem invocou e, em dupla, ao parceiro.
+    // É um único bit (grita ou fica quieta); nenhuma carta alheia vai junto.
+    if (h.sentinel && h.special !== 'iron') {
+      const by = h.sentinel[seat] ? seat : (m.n === 4 && h.sentinel[(seat + 2) % 4] ? (seat + 2) % 4 : null);
+      if (by !== null) v.hand.sentinel = { by, alert: !!h.sentinel[by].alert, screams: h.sentinel[by].screams || 0 };
+    }
+    // Mãos Fantasmas: quem roubou sabe quais das cartas dele são as extras (as que passam de mão)
+    if (v.hand.myCards && m.ghost && m.ghost[seat] && m.ghost[seat].length) {
+      const mine = m.ghost[seat].filter((c) => v.hand.myCards.includes(c));
+      if (mine.length) v.hand.myGhosts = mine;
     }
     // Persuasão: o próprio jogador sabe qual carta vai sair virada
     if (isPersuaded(m, seat) && v.hand.myCards && v.hand.myCards.length) {
