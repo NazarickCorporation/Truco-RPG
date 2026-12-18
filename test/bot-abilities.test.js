@@ -13,15 +13,17 @@ const rng = C.seededRng(21);
 
 test('quem tem o quê: bots com uma, duas ou três habilidades', () => {
   const ids = (b) => AB.abilitiesForBot(b).map((a) => a.id);
-  assert.deepEqual(ids('dara'), ['pancada']);
+  assert.deepEqual(ids('dara'), ['martelada']);
   assert.deepEqual(ids('tovin'), ['manga']);
-  assert.deepEqual(ids('brena'), ['cerveja']);
+  assert.deepEqual(ids('brena'), ['cerveja', 'molhar_vira']);
   assert.deepEqual(ids('oren'), ['persuasao', 'falsificacao']);
   assert.deepEqual(ids('dalia'), ['substituicao', 'telepatia', 'substituicao_total']);
   assert.deepEqual(ids('leni'), []);
   // a Luci e o Kennay ganharam uma segunda habilidade, que os bots não têm
   assert.deepEqual(AB.abilitiesForAvatar('lupina').map((a) => a.id), ['pancada', 'comer_vira']);
   assert.deepEqual(AB.abilitiesForAvatar('cartomante').map((a) => a.id), ['manga', 'maos_fantasmas']);
+  // os personagens jogáveis também sentam como bots, com as habilidades deles
+  for (const av of AB.AVATAR_IDS) assert.deepEqual(ids(av), AB.abilitiesForAvatar(av).map((a) => a.id), av);
 });
 
 test('recargas independentes; na mesma vez, várias habilidades diferentes; as de usos, repetidas', () => {
@@ -40,16 +42,19 @@ test('recargas independentes; na mesma vez, várias habilidades diferentes; as d
   assert.equal(again0.ok, false);
   // as de usos por partida: quantas vezes quiser, na mesma vaza, até acabarem
   const m2 = forcedHand({ cards: [['4c', 'Kc', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 0 });
-  for (let k = 0; k < 10; k++) {
-    const st = AB.status(m2, 0, 'pancada');
-    assert.equal(st.usesLeft, 10 - k);
-    assert.equal(st.usable, true, `Pancada ${k + 1}: ${st.reason}`);
+  for (let k = 0; k < 15; k++) {
+    const st = AB.status(m2, 0, 'martelada');
+    assert.equal(st.usesLeft, 15 - k);
+    assert.equal(st.usable, true, `Martelada ${k + 1}: ${st.reason}`);
     assert.equal(st.usedNow, k > 0);
-    assert.ok(AB.useAbility(m2, 0, 'pancada', {}, rng).ok);
+    const r2 = AB.useAbility(m2, 0, 'martelada', {}, rng);
+    assert.ok(r2.ok);
+    assert.equal(r2.events[0].damage, k + 1, 'cada Martelada racha a mesa mais um pouco');
+    assert.equal(E.getView(m2, 1).hand.tableDamage, k + 1);
   }
-  const over = AB.useAbility(m2, 0, 'pancada', {}, rng);
+  const over = AB.useAbility(m2, 0, 'martelada', {}, rng);
   assert.equal(over.ok, false);
-  assert.match(over.error, /os 10 usos desta partida já foram gastos/);
+  assert.match(over.error, /os 15 usos desta partida já foram gastos/);
   // Carta na Manga várias vezes seguidas na mesma vaza (até 6; a mão pode ficar tão boa
   // que não sobra carta mais forte no monte, e aí o uso não é gasto)
   const m3 = forcedHand({ cards: [['4c', '5e', '6o'], ['3p', 'Qe', '7c']], vira: 'Ko', mao: 0 });
@@ -236,8 +241,9 @@ test('estresse: partidas inteiras com todas as habilidades, sem erros nem vazame
         else if (d.type === 'respond') res = E.respondBet(m, seat, d.answer);
         else if (d.type === 'eleven') res = E.decideEleven(m, seat, d.choice);
         assert.ok(res && res.ok, `${d.type}: ${res && res.error}`);
+        // Mãos Fantasmas e Extração Sombria dão cartas extras (até 7 e 9 cartas na mão)
         const counts = m.hand ? m.hand.cards.map((c) => c.length) : [];
-        for (const n of counts) assert.ok(n >= 0 && n <= 3);
+        for (const n of counts) assert.ok(n >= 0 && n <= 9);
       }
       assert.equal(m.phase, 'matchOver', `${mode} partida ${g} terminou`);
     }

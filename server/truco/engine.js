@@ -35,6 +35,8 @@ function createMatch({ mode = '1v1', rulesId = 'paulista', firstDealer = null } 
     ghost: {},          // assento → cartas roubadas pelas Mãos Fantasmas que ele ainda guarda (passam de mão)
     blind: {},          // assento → true enquanto estiver ofuscado (Reflexão)
     persuaded: {},      // assento → quem persuadiu (Persuasão): a próxima carta forte sai virada
+    orders: {},         // Ordem do General: assento → { kind, by, left } (virar, aceitar, correr, pedir)
+    silenced: {},       // Ordem do General: assento → { by, until } proibido de usar habilidades
   };
 }
 
@@ -65,9 +67,23 @@ function dropOrigin(h, seat, card) {
 function handSkins(h) {
   return h.cards.map((cs, s) => cs.map((c) => originOf(h, s, c)).sort((a, b) => a - b));
 }
-const isPersuaded = (m, seat) => !!(m.persuaded && m.persuaded[seat] != null && m.persuaded[seat] !== false);
+// Persuasão do Oren ou a Ordem do General "jogue virada a carta mais forte"
+const orderOf = (m, seat) => (m.orders && m.orders[seat]) || null;
+const isPersuaded = (m, seat) => !!((m.persuaded && m.persuaded[seat] != null && m.persuaded[seat] !== false) || (orderOf(m, seat) && orderOf(m, seat).kind === 'virar'));
+
+/** Cumpre uma vez a ordem do assento (as que valem duas vezes, pelo eco da Marca, ficam com uma). */
+function consumeOrder(m, seat) {
+  const o = orderOf(m, seat);
+  if (!o) return;
+  if (o.left > 1) o.left -= 1;
+  else delete m.orders[seat];
+}
 
 function startHand(m, rng = C.secureRandomInt) {
+  return enforceOrders(m, startHandRaw(m, rng));
+}
+
+function startHandRaw(m, rng) {
   if (m.phase === 'matchOver') return fail('A partida já terminou.');
   if (m.phase === 'playing' || m.phase === 'eleven') return fail('Já existe uma mão em andamento.');
 
@@ -126,8 +142,9 @@ function startHand(m, rng = C.secureRandomInt) {
     elevenTeam,
     betsAllowed: special === 'normal',
     result: null,
-    vision: {}, // Clarividência: assento que vê → assento observado
-    sentinel: {}, // Sentinela Espectral: assento que invocou → { alert, screams }
+    vision: {}, // Telepatia: assento que vê → assento observado
+    visionExtra: {}, // eco da Marca na Telepatia: assento que vê → outros assentos observados
+    sentinel: {}, // Sentinela Espectral: assento que invocou → { alert, cheer, screams, cheers, lossRate, winRate }
     eaten: null, // Comer Vira: { card, by } quando a vira foi comida (mão sem manilha)
   };
   m.phase = special === 'eleven' ? 'eleven' : 'playing';
@@ -257,7 +274,7 @@ function playCard(m, seat, { cardId = null, index = null, covered = false } = {}
     if (covered && blind) return fail('Ofuscado não dá para esconder a carta.');
     if (covered && !canCover(m)) return fail('Carta coberta não é permitida nesta vaza.');
   }
-  return autoPassEmpty(m, commitPlay(m, seat, idx, covered, { blind, persuaded }));
+  return enforceOrders(m, autoPassEmpty(m, commitPlay(m, seat, idx, covered, { blind, persuaded })));
 }
 
 /** Índice da carta mais forte da mão (empate: a primeira). */
@@ -279,8 +296,19 @@ function commitPlay(m, seat, idx, covered, { blind = false, persuaded = false } 
   if (!empty) dropOrigin(h, seat, card);
   // carta roubada pelas Mãos Fantasmas: jogada, deixa de ser carta extra
   if (!empty && m.ghost && m.ghost[seat] && !h.cards[seat].includes(card)) m.ghost[seat] = m.ghost[seat].filter((c) => c !== card);
-  if (blind) delete m.blind[seat]; // a luz passa depois da jogada às cegas
-  if (persuaded) delete m.persuaded[seat];
+  // a luz passa depois da jogada às cegas (com o eco da Marca, depois de duas)
+  if (blind) {
+    if (typeof m.blind[seat] === 'number' && m.blind[seat] > 1) m.blind[seat] -= 1;
+    else delete m.blind[seat];
+  }
+  if (persuaded) {
+    if (orderOf(m, seat) && orderOf(m, seat).kind === 'virar') consumeOrder(m, seat);
+    else {
+      const left = m.persuadedLeft ? m.persuadedLeft[seat] : 0;
+      if (left > 1) m.persuadedLeft[seat] = left - 1;
+      else { delete m.persuaded[seat]; if (m.persuadedLeft) delete m.persuadedLeft[seat]; }
+    }
+  }
   // carta moldada (sombra) ou falsificada: aparece marcada quando jogada aberta
   let forged = false;
   if (!empty && h.forged && h.forged.length) {
@@ -330,7 +358,51 @@ function autoPassEmpty(m, res) {
   return r;
 }
 
+/** Se quem está na vez ficou sem cartas (um espelho devolveu o ataque), ele passa sem jogar. */
+function passIfEmpty(m) {
+  if (m.phase !== 'playing' || !m.hand || m.hand.pending || m.hand.cards[m.hand.turn].length > 0) return [];
+  return enforceOrders(m, autoPassEmpty(m, { ok: true, events: [] })).events;
+}
+
+/**
+ * Ordem do General: o servidor cumpre sozinho as ordens de truco na hora certa. Quem recebeu
+ * "aceite" ou "corra" responde assim que a equipe dele é desafiada; quem recebeu "peça truco"
+ * pede assim que estiver na vez e puder pedir. Os eventos levam `ordered` (quem mandou).
+ */
+function enforceOrders(m, res) {
+  let r = res;
+  for (let guard = 0; r && r.ok && guard < 8; guard++) {
+    const h = m.hand;
+    if (m.phase !== 'playing' || !h || !m.orders || !Object.keys(m.orders).length) break;
+    let seat = null;
+    let step = null;
+    let o = null;
+    if (h.pending) {
+      seat = Object.keys(m.orders).map(Number).find((s) => teamOf(s) === h.pending.toTeam && (m.orders[s].kind === 'aceitar' || m.orders[s].kind === 'correr'));
+      if (seat === undefined) break;
+      o = { ...m.orders[seat] };
+      consumeOrder(m, seat);
+      step = respondBetRaw(m, seat, o.kind === 'aceitar' ? 'accept' : 'run');
+    } else {
+      seat = h.turn;
+      o = orderOf(m, seat);
+      if (!o || o.kind !== 'pedir' || !canBet(m, seat)) break;
+      o = { ...o };
+      consumeOrder(m, seat);
+      step = askBetRaw(m, seat);
+    }
+    if (!step.ok) break;
+    for (const e of step.events) if ((e.type === 'respond' || e.type === 'bet') && e.seat === seat) e.ordered = { by: o.by, kind: o.kind };
+    r = { ...r, events: [...r.events, ...step.events] };
+  }
+  return r;
+}
+
 function askBet(m, seat) {
+  return enforceOrders(m, askBetRaw(m, seat));
+}
+
+function askBetRaw(m, seat) {
   const h = m.hand;
   if (m.phase !== 'playing' || !h) return fail('Não é possível pedir agora.');
   if (h.pending) return fail('Já existe um pedido aguardando resposta.');
@@ -346,6 +418,10 @@ function askBet(m, seat) {
 }
 
 function respondBet(m, seat, answer) {
+  return enforceOrders(m, respondBetRaw(m, seat, answer));
+}
+
+function respondBetRaw(m, seat, answer) {
   const h = m.hand;
   const p = h && h.pending;
   if (m.phase !== 'playing' || !p) return fail('Não há pedido para responder.');
@@ -396,6 +472,45 @@ function abortMatch(m) {
   if (m.hand) m.hand.pending = null;
 }
 
+/** Quem invocou a Sentinela Espectral que este assento ouve (ele mesmo ou o parceiro), ou null. */
+function sentinelOwner(m, seat) {
+  const h = m.hand;
+  if (!h || !h.sentinel) return null;
+  if (h.sentinel[seat]) return seat;
+  if (m.n === 4 && h.sentinel[(seat + 2) % 4]) return (seat + 2) % 4;
+  return null;
+}
+
+/** Quem está vendo as cartas de quem (público): olho sobre o alvo. */
+function watchingList(m) {
+  const h = m.hand;
+  const out = [];
+  for (const [by, target] of Object.entries(h.vision || {})) {
+    if (!Number.isInteger(target)) continue;
+    out.push({ by: Number(by), target, kind: (h.visionKind && h.visionKind[by]) || 'telepatia' });
+    for (const t of (h.visionExtra && h.visionExtra[by]) || []) out.push({ by: Number(by), target: t, kind: 'telepatia' });
+  }
+  // a Sentinela mostra todas as mãos adversárias a quem invocou e ao parceiro (todos sabem disso)
+  for (const k of Object.keys(h.sentinel || {})) {
+    const by = Number(k);
+    for (let o = 0; o < m.n; o++) {
+      if (teamOf(o) === teamOf(by)) continue;
+      const w = { by, target: o, kind: 'sentinela' };
+      if (m.n === 4) w.ally = (by + 2) % 4;
+      out.push(w);
+    }
+  }
+  return out;
+}
+
+/** Total de golpes que racharam a mesa nesta partida (0 a 15). */
+function tableDamage(m) {
+  if (Number.isInteger(m.cracks)) return Math.min(15, m.cracks);
+  let n = 0;
+  for (const k of Object.keys(m.abilityUses || {})) n += (m.abilityUses[k] && m.abilityUses[k].martelada) || 0;
+  return Math.min(15, n);
+}
+
 /**
  * Visão de um assento (ou de espectador, seat = null).
  * Nunca inclui cartas ocultas de outros jogadores.
@@ -422,8 +537,8 @@ function getView(m, seat = null) {
     mao: h.mao,
     vira: h.vira,
     manilhaRank: h.manilhaRank,
-    // Comer Vira: a vira foi comida e a mão segue sem manilha (público)
-    eaten: h.eaten ? { card: h.eaten.card, by: h.eaten.by } : null,
+    // Comer Vira / Molhar Vira: a vira foi comida ou encharcada e a mão segue sem manilha (público)
+    eaten: h.eaten ? { card: h.eaten.card, by: h.eaten.by, how: h.eaten.how || 'comida' } : null,
     value: h.value,
     special: h.special,
     elevenTeam: h.elevenTeam,
@@ -455,13 +570,16 @@ function getView(m, seat = null) {
     skins: handSkins(h),
     // efeitos públicos das habilidades (quem está ofuscado / quem observa quem)
     blinded: Object.keys(m.blind || {}).filter((k) => m.blind[k]).map(Number),
-    watching: Object.entries(h.vision || {}).map(([by, target]) => {
-      const kind = (h.visionKind && h.visionKind[by]) || 'clarividencia';
-      const w = { by: Number(by), target, kind };
-      // em dupla, a Clarividência também mostra as cartas ao parceiro de quem usou (todos sabem disso)
-      if (kind === 'clarividencia' && m.n === 4) w.ally = (Number(by) + 2) % 4;
-      return w;
-    }),
+    watching: watchingList(m),
+    // Marca da Reverberação e Espelho das Preces Negadas: ficam de mão em mão e todos veem
+    marks: Object.keys(m.marks || {}).filter((k) => m.marks[k]).map((k) => ({ target: Number(k), by: m.marks[k].by })),
+    // (ward: o assento protegido ou 'table'; espelhos antigos protegiam a equipe inteira)
+    mirrors: Object.keys(m.mirrors || {}).filter((k) => m.mirrors[k] && m.mirrors[k].left > 0).map((k) => ({ seat: Number(k), left: m.mirrors[k].left, ward: m.mirrors[k].ward === 'table' || Number.isInteger(m.mirrors[k].ward) ? m.mirrors[k].ward : 'team' })),
+    // Ordem do General: ordens à espera de serem cumpridas e quem está proibido de usar habilidades (público)
+    orders: Object.keys(m.orders || {}).filter((k) => m.orders[k]).map((k) => ({ target: Number(k), by: m.orders[k].by, kind: m.orders[k].kind, left: m.orders[k].left || 1 })),
+    silenced: Object.keys(m.silenced || {}).filter((k) => m.silenced[k] && m.silenced[k].until >= m.handNo).map((k) => ({ target: Number(k), by: m.silenced[k].by, until: m.silenced[k].until })),
+    // Martelada: quanto a mesa já rachou nesta partida (0 a 15)
+    tableDamage: tableDamage(m),
     persuaded: Object.keys(m.persuaded || {}).filter((k) => isPersuaded(m, Number(k))).map(Number),
     // Sentinela Espectral: todos veem o espírito ao redor de quem invocou; o que ele diz, não
     sentinels: Object.keys(h.sentinel || {}).map(Number),
@@ -482,30 +600,31 @@ function getView(m, seat = null) {
       v.hand.partnerCards = h.cards[(seat + 2) % 4].slice();
       v.hand.partnerOrigins = v.hand.partnerCards.map((c) => originOf(h, (seat + 2) % 4, c));
     }
-    // Clarividência / Telepatia: quem usou recebe as cartas do alvo. Em dupla, a Clarividência
-    // também as mostra ao parceiro de quem usou; a Telepatia continua só de quem leu a mente.
-    // Nunca vai para adversários nem para quem só assiste. Quem está ofuscado não enxerga nada.
+    // Mãos que este jogador vê. Telepatia: só quem leu a mente. Sentinela Espectral: quem invocou e,
+    // em dupla, o parceiro veem as mãos de todos os adversários. Nunca vai para adversários nem para
+    // quem só assiste. Quem está ofuscado não enxerga nada; na Mão de Ferro ninguém vê.
     if (h.special !== 'iron' && !blind) {
       const sees = [];
-      const look = (by) => {
-        const target = h.vision ? h.vision[by] : undefined;
-        if (!Number.isInteger(target)) return;
-        const kind = (h.visionKind && h.visionKind[by]) || 'clarividencia';
-        if (by !== seat && kind !== 'clarividencia') return;
-        if (sees.some((x) => x.seat === target)) return;
+      const add = (target, kind, by) => {
+        if (!Number.isInteger(target) || !h.cards[target] || sees.some((x) => x.seat === target)) return;
         const seen = { seat: target, cards: h.cards[target].slice(), origins: h.cards[target].map((c) => originOf(h, target, c)), kind };
         if (by !== seat) { seen.by = by; seen.shared = true; }
         sees.push(seen);
       };
-      look(seat);
-      if (m.n === 4) look((seat + 2) % 4);
+      if (h.vision && Number.isInteger(h.vision[seat])) add(h.vision[seat], (h.visionKind && h.visionKind[seat]) || 'telepatia', seat);
+      for (const t of (h.visionExtra && h.visionExtra[seat]) || []) add(t, 'telepatia', seat);
+      const owner = sentinelOwner(m, seat);
+      if (owner !== null) for (let o = 0; o < m.n; o++) if (teamOf(o) !== teamOf(seat)) add(o, 'sentinela', owner);
       if (sees.length) { v.hand.vision = sees[0]; v.hand.visions = sees; }
     }
-    // Sentinela Espectral: o alerta só chega a quem invocou e, em dupla, ao parceiro.
-    // É um único bit (grita ou fica quieta); nenhuma carta alheia vai junto.
+    // Sentinela Espectral: o que ela conclui só chega a quem invocou e, em dupla, ao parceiro.
+    // Grita (mão perdida), comemora (mão ganha) ou fica quieta.
     if (h.sentinel && h.special !== 'iron') {
-      const by = h.sentinel[seat] ? seat : (m.n === 4 && h.sentinel[(seat + 2) % 4] ? (seat + 2) % 4 : null);
-      if (by !== null) v.hand.sentinel = { by, alert: !!h.sentinel[by].alert, screams: h.sentinel[by].screams || 0 };
+      const by = sentinelOwner(m, seat);
+      if (by !== null) {
+        const st = h.sentinel[by];
+        v.hand.sentinel = { by, alert: !!st.alert, cheer: !!st.cheer, screams: st.screams || 0, cheers: st.cheers || 0 };
+      }
     }
     // Mãos Fantasmas: quem roubou sabe quais das cartas dele são as extras (as que passam de mão)
     if (v.hand.myCards && m.ghost && m.ghost[seat] && m.ghost[seat].length) {
@@ -529,5 +648,5 @@ function getView(m, seat = null) {
 module.exports = {
   teamOf, createMatch, startHand, playCard, askBet, respondBet, decideEleven, abortMatch,
   getView, legalActions, pendingActors, handWinner, canCover, canBet, isBlind, isPersuaded, bestIndex,
-  originOf, setOrigin, dropOrigin, handSkins,
+  originOf, setOrigin, dropOrigin, handSkins, passIfEmpty, enforceOrders,
 };

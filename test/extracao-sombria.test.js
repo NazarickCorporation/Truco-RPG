@@ -195,7 +195,7 @@ test('IA e Sentinela levam a Extração Sombria em conta; partidas inteiras de e
   const m = forcedHand({ cards: [['3e', '2c', 'Ao'], ['4p', '5c', '6o']], vira: '7o', mao: 0 });
   play(m, 0, '3e');
   // o Makoto adversário pode copiar o 3 que está na mesa: a mão ganha deixa de ser certa
-  const threat = [{ seat: 1, ability: 'extracao', uses: 6 }];
+  const threat = [{ seat: 1, ability: 'extracao', uses: 6, rate: Infinity }]; // pior caso: ele usa agora
   assert.equal(SENT.analyze(m, 0, []).lossRate, 0);
   const a = SENT.analyze(m, 0, threat);
   assert.ok(a.lossRate >= 0 && a.lossRate <= 1);

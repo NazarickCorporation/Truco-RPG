@@ -14,8 +14,12 @@
  * trocando a vira...) e resolve cada caso. O resultado é a fração de casos em
  * que a mão está perdida. Sem habilidades em jogo, a resposta é exata (0 ou 1).
  *
- * O que sai daqui é um único bit por equipe (grita ou fica quieta), entregue
- * só a quem invocou e ao parceiro. Nenhuma carta alheia é revelada.
+ * A análise supõe o pior caso razoável: cada adversário gasta até dois usos das
+ * habilidades limitadas dele nesta mão, se isso o ajudar.
+ *
+ * O que sai daqui é o estado da sentinela (grita, comemora ou fica quieta),
+ * entregue só a quem invocou e ao parceiro. As cartas que ela mostra aos dois
+ * vêm da visão do jogo (engine.getView), não daqui.
  */
 const C = require('../truco/cards');
 const E = require('../truco/engine');
@@ -128,17 +132,23 @@ function analyze(m, seat, threats = [], { samples = 140, aware = 0.85 } = {}) {
     }, team);
   };
   const fresh = () => h.cards.map((c) => c.slice());
+  // pior caso razoável: o adversário gasta até dois usos limitados nesta mão, se ajudar
+  ctx.threats = ctx.threats.map((t) => ({ ...t, rate: Infinity }));
   if (!ctx.threats.length) {
     const hands = fresh();
-    return { lossRate: once(hands, activeEffects(m, hands, ctx.pw)) === 0 ? 1 : 0, samples: 1, threats: 0 };
+    const v = once(hands, activeEffects(m, hands, ctx.pw));
+    return { lossRate: v === 0 ? 1 : 0, winRate: v === 1 ? 1 : 0, samples: 1, threats: 0 };
   }
   let lost = 0;
+  let won = 0;
   for (let i = 0; i < samples; i++) {
     const hands = fresh();
     const forced = AI.applyThreats(ctx, hands, aware, null, activeEffects(m, hands, ctx.pw));
-    if (once(hands, forced) === 0) lost += 1;
+    const v = once(hands, forced);
+    if (v === 0) lost += 1;
+    else if (v === 1) won += 1;
   }
-  return { lossRate: lost / samples, samples, threats: ctx.threats.length };
+  return { lossRate: lost / samples, winRate: won / samples, samples, threats: ctx.threats.length };
 }
 
 /**
@@ -157,9 +167,14 @@ function refresh(m, threatsFor = () => [], opts = {}) {
     const a = analyze(m, seat, threatsFor(seat) || [], opts);
     if (!a) continue;
     st.lossRate = a.lossRate;
+    st.winRate = a.winRate;
     const was = !!st.alert;
     st.alert = was ? a.lossRate >= CALM_AT : a.lossRate >= ALERT_AT;
     if (st.alert && !was) { st.screams = (st.screams || 0) + 1; out.push(seat); }
+    // vitória certa: a sentinela comemora (som feliz), com a mesma margem para não ficar piscando
+    const wasCheer = !!st.cheer;
+    st.cheer = !st.alert && (wasCheer ? a.winRate >= CALM_AT : a.winRate >= ALERT_AT);
+    if (st.cheer && !wasCheer) st.cheers = (st.cheers || 0) + 1;
   }
   return out;
 }

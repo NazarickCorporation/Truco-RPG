@@ -9,55 +9,63 @@ const { forcedHand, play } = require('./helpers');
 
 const rng = C.seededRng(11);
 
-test('catálogo: uma habilidade por personagem, com recarga ou com usos por partida', () => {
-  assert.equal(AB.abilityForAvatar('elfo').id, 'clarividencia');
+test('catálogo: habilidades de cada personagem, com recarga ou com usos por partida', () => {
+  // a Clarividência saiu: a Sentinela Espectral passou a mostrar as cartas dos adversários
+  assert.equal(AB.ABILITIES.clarividencia, undefined);
+  assert.deepEqual(AB.abilitiesForAvatar('elfo').map((a) => a.id), ['sentinela', 'marca', 'espelho']);
+  assert.equal(AB.abilityForAvatar('elfo').id, 'sentinela');
   assert.equal(AB.abilityForAvatar('guerreiro').id, 'reflexao');
   assert.equal(AB.abilityForAvatar('lupina').id, 'pancada');
   assert.equal(AB.abilityForAvatar('cartomante').id, 'manga');
   assert.equal(AB.abilityForAvatar('brena'), null);
   for (const a of AB.list()) {
-    if (a.uses) assert.ok(a.cooldown === null && a.uses >= 2 && a.uses <= 10, a.id);
-    else assert.ok(a.cooldown >= 2 && a.cooldown <= 6, a.id);
+    if (a.uses) assert.ok(a.cooldown === null && a.uses >= 2 && a.uses <= 15, a.id);
+    else assert.ok(a.cooldown >= 1 && a.cooldown <= 6, a.id);
   }
-  // as que dependem de sorte trocaram a recarga por usos (a Luci e o Kennay têm um número próprio)
-  assert.equal(AB.ABILITIES.pancada.uses, 10);
+  // as que dependem de sorte trocaram a recarga por usos (o Kennay tem um número próprio na Manga)
+  assert.equal(AB.ABILITIES.pancada.uses, 6);
+  assert.deepEqual(AB.ABILITIES.pancada.bots, [], 'a Dara agora tem a Martelada');
+  assert.equal(AB.ABILITIES.martelada.uses, 15);
+  assert.deepEqual(AB.ABILITIES.martelada.bots, ['dara']);
   assert.equal(AB.ABILITIES.manga.uses, 6);
-  assert.deepEqual(AB.ABILITIES.pancada.usesFor, { lupina: 6 });
   assert.deepEqual(AB.ABILITIES.manga.usesFor, { cartomante: 4 });
+  assert.equal(AB.ABILITIES.reflexao.cooldown, 1);
+  assert.equal(AB.ABILITIES.comer_vira.cooldown, 3);
+  assert.equal(AB.ABILITIES.molhar_vira.cooldown, 3);
+  assert.deepEqual(AB.ABILITIES.molhar_vira.bots, ['brena']);
 });
 
-test('Clarividência: só quem usou vê as cartas do alvo, que seguem atualizadas', () => {
+test('Telepatia: só quem usou vê as cartas do alvo, que seguem atualizadas', () => {
   const m = forcedHand({ cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
-  const r = AB.useAbility(m, 0, 'clarividencia', {}, rng);
+  const r = AB.useAbility(m, 0, 'telepatia', {}, rng);
   assert.ok(r.ok, r.error);
-  assert.deepEqual(r.events, [{ type: 'ability', ability: 'clarividencia', seat: 0, target: 1, handNo: m.handNo }]);
+  assert.deepEqual(r.events, [{ type: 'ability', ability: 'telepatia', seat: 0, target: 1, handNo: m.handNo }]);
   let v0 = E.getView(m, 0);
-  assert.deepEqual(v0.hand.vision, { seat: 1, cards: ['2o', 'Qe', '7c'], origins: [1, 1, 1], kind: 'clarividencia' });
+  assert.deepEqual(v0.hand.vision, { seat: 1, cards: ['2o', 'Qe', '7c'], origins: [1, 1, 1], kind: 'telepatia' });
   // o alvo e os espectadores não recebem nada além do aviso público
   assert.equal(E.getView(m, 1).hand.vision, null);
   assert.equal(E.getView(m, null).hand.vision, null);
-  assert.deepEqual(E.getView(m, null).hand.watching, [{ by: 0, target: 1, kind: 'clarividencia' }]);
+  assert.deepEqual(E.getView(m, null).hand.watching, [{ by: 0, target: 1, kind: 'telepatia' }]);
   play(m, 0, '6o');
   play(m, 1, 'Qe');
   v0 = E.getView(m, 0);
   assert.deepEqual(v0.hand.vision.cards, ['2o', '7c']);
   // recarga: 3 mãos
-  assert.equal(AB.readyIn(m, 0, 'clarividencia'), 3);
-  assert.match(AB.useAbility(m, 0, 'clarividencia', {}, rng).error || '', /recarrega|vez|vendo/);
+  assert.equal(AB.readyIn(m, 0, 'telepatia'), 3);
+  assert.match(AB.useAbility(m, 0, 'telepatia', {}, rng).error || '', /recarrega|vez|vendo/);
 });
 
-test('Clarividência em dupla exige escolher UM adversário', () => {
+test('Telepatia em dupla exige escolher UM adversário e não é dividida com o parceiro', () => {
   const m = forcedHand({ mode: '2v2', cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c'], ['4e', '5e', '6e'], ['Ap', 'Jo', 'Ko']], vira: '4o', mao: 0 });
-  let r = AB.useAbility(m, 0, 'clarividencia', {}, rng);
+  let r = AB.useAbility(m, 0, 'telepatia', {}, rng);
   assert.equal(r.ok, false);
-  r = AB.useAbility(m, 0, 'clarividencia', { target: 2 }, rng);
+  r = AB.useAbility(m, 0, 'telepatia', { target: 2 }, rng);
   assert.equal(r.ok, false, 'parceiro não é alvo');
-  r = AB.useAbility(m, 0, 'clarividencia', { target: 3 }, rng);
+  r = AB.useAbility(m, 0, 'telepatia', { target: 3 }, rng);
   assert.ok(r.ok, r.error);
   const v = E.getView(m, 0);
-  assert.deepEqual(v.hand.vision, { seat: 3, cards: ['Ap', 'Jo', 'Ko'], origins: [3, 3, 3], kind: 'clarividencia' });
-  // o parceiro (assento 2) vê as mesmas cartas, marcadas como compartilhadas por quem usou
-  assert.deepEqual(E.getView(m, 2).hand.vision, { seat: 3, cards: ['Ap', 'Jo', 'Ko'], origins: [3, 3, 3], kind: 'clarividencia', by: 0, shared: true });
+  assert.deepEqual(v.hand.vision, { seat: 3, cards: ['Ap', 'Jo', 'Ko'], origins: [3, 3, 3], kind: 'telepatia' });
+  assert.equal(E.getView(m, 2).hand.vision, null, 'a Telepatia é só de quem leu a mente');
   // os adversários não veem nada
   assert.equal(E.getView(m, 1).hand.vision, null);
   assert.equal(E.getView(m, 3).hand.vision, null);
@@ -144,7 +152,7 @@ test('Pancada: embaralha todas as mãos mantendo quantidades e o conjunto de car
   // evento público não carrega cartas
   assert.ok(!/"[2-7QJKA][oecp]"/.test(JSON.stringify(r.events)));
   assert.equal(AB.readyIn(m, 1, 'pancada'), 0, 'sem recarga');
-  assert.equal(AB.usesLeft(m, 1, 'pancada'), 9, 'gastou 1 dos 10 usos');
+  assert.equal(AB.usesLeft(m, 1, 'pancada'), 5, 'gastou 1 dos 6 usos');
 });
 
 test('Carta na Manga: carta nova sempre mais forte, vinda do monte', () => {
@@ -177,16 +185,16 @@ test('recarga conta em mãos e a habilidade volta a ficar pronta', () => {
   const m = E.createMatch({ mode: '1v1' });
   E.startHand(m, C.seededRng(3));
   m.hand.turn = 0;
-  assert.ok(AB.useAbility(m, 0, 'clarividencia', {}, rng).ok);
-  for (let k = AB.ABILITIES.clarividencia.cooldown; k >= 1; k--) {
-    assert.equal(AB.readyIn(m, 0, 'clarividencia'), k);
-    assert.equal(AB.status(m, 0, 'clarividencia').usable, false);
+  assert.ok(AB.useAbility(m, 0, 'telepatia', {}, rng).ok);
+  for (let k = AB.ABILITIES.telepatia.cooldown; k >= 1; k--) {
+    assert.equal(AB.readyIn(m, 0, 'telepatia'), k);
+    assert.equal(AB.status(m, 0, 'telepatia').usable, false);
     m.phase = 'handOver';
     E.startHand(m, C.seededRng(k));
     m.hand.turn = 0;
   }
-  assert.equal(AB.readyIn(m, 0, 'clarividencia'), 0);
-  assert.equal(AB.status(m, 0, 'clarividencia').usable, true);
+  assert.equal(AB.readyIn(m, 0, 'telepatia'), 0);
+  assert.equal(AB.status(m, 0, 'telepatia').usable, true);
 });
 
 test('Pancada e Carta na Manga: sem recarga, com usos por partida', () => {
@@ -232,9 +240,10 @@ test('bot ofuscado joga uma carta válida sem conhecê-la', () => {
   assert.ok(E.playCard(m, 1, d).ok);
 });
 
-test('ofuscado também perde a Clarividência enquanto durar o clarão', () => {
+test('ofuscado também perde a visão das cartas alheias enquanto durar o clarão', () => {
   const m = forcedHand({ cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c']], vira: '4o', mao: 0 });
-  assert.ok(AB.useAbility(m, 0, 'clarividencia', {}, rng).ok);
+  assert.ok(AB.useAbility(m, 0, 'sentinela', {}, rng).ok);
+  assert.equal(E.getView(m, 0).hand.vision.seat, 1);
   play(m, 0, '6o');
   assert.ok(AB.useAbility(m, 1, 'reflexao', {}, rng).ok);
   assert.equal(E.getView(m, 0).hand.vision, null);

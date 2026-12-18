@@ -20,21 +20,21 @@ const finishHand = (m) => {
 };
 
 test('catálogo: as habilidades novas, as recargas e os usos por personagem', () => {
-  assert.deepEqual(AB.abilitiesForAvatar('elfo').map((a) => a.id), ['clarividencia', 'sentinela']);
+  assert.deepEqual(AB.abilitiesForAvatar('elfo').map((a) => a.id), ['sentinela', 'marca', 'espelho']);
   assert.deepEqual(AB.abilitiesForAvatar('lupina').map((a) => a.id), ['pancada', 'comer_vira']);
   assert.deepEqual(AB.abilitiesForAvatar('cartomante').map((a) => a.id), ['manga', 'maos_fantasmas']);
   assert.equal(AB.ABILITIES.sentinela.cooldown, 2);
   assert.equal(AB.ABILITIES.comer_vira.cooldown, 3);
   assert.equal(AB.ABILITIES.maos_fantasmas.uses, 4);
   assert.equal(AB.ABILITIES.maos_fantasmas.cooldown, null);
-  // nenhum bot ganhou as habilidades novas
+  // nenhuma NPC ganhou estas habilidades (a Brena tem a Molhar Vira, que é parecida com a Comer Vira)
   for (const id of ['sentinela', 'comer_vira', 'maos_fantasmas']) assert.deepEqual(AB.ABILITIES[id].bots, []);
 
-  // a Pancada da Luci tem 6 usos e a da Dara continua com 10; a Carta na Manga do Kennay tem 4 e a do Tovin, 6
+  // a Pancada da Luci tem 6 usos e a Martelada da Dara, 15; a Carta na Manga do Kennay tem 4 e a do Tovin, 6
   const m = forcedHand({ mode: '2v2', cards: [['3p', 'Kc', '6o'], ['2o', 'Qe', '7c'], ['4e', '5e', '6e'], ['Ap', 'Jo', 'Ko']], vira: '4o', mao: 0 });
   AB.applyOwners(m, { 0: 'lupina', 1: 'dara', 2: 'cartomante', 3: 'tovin' });
   assert.equal(AB.status(m, 0, 'pancada').uses, 6);
-  assert.equal(AB.status(m, 1, 'pancada').uses, 10);
+  assert.equal(AB.status(m, 1, 'martelada').uses, 15);
   assert.equal(AB.status(m, 2, 'manga').uses, 4);
   assert.equal(AB.status(m, 3, 'manga').uses, 6);
   assert.equal(AB.usesLeft(m, 0, 'pancada'), 6);
@@ -56,7 +56,7 @@ test('Sentinela: todos veem o espírito, mas o alerta só chega a quem invocou e
 
   for (const seat of [0, 2]) {
     const v = E.getView(m, seat).hand;
-    assert.deepEqual(v.sentinel, { by: 0, alert: true, screams: 1 }, `assento ${seat}`);
+    assert.deepEqual(v.sentinel, { by: 0, alert: true, cheer: false, screams: 1, cheers: 0 }, `assento ${seat}`);
     assert.deepEqual(v.sentinels, [0]);
   }
   for (const seat of [1, 3, null]) {
@@ -66,9 +66,10 @@ test('Sentinela: todos veem o espírito, mas o alerta só chega a quem invocou e
     assert.ok(!JSON.stringify(v).includes('alert'), 'nem o alerta nem a taxa aparecem');
     assert.ok(!JSON.stringify(v).includes('lossRate'));
   }
-  // a sentinela não entrega carta nenhuma: quem invocou continua sem ver as mãos alheias
-  assert.deepEqual(holds(E.getView(m, 0), ['3p', '2c', 'Ao', '3c', '2e', 'Ae', '4e', '5e', '6e']), []);
-  assert.deepEqual(holds(E.getView(m, 2), ['3p', '2c', 'Ao', '3c', '2e', 'Ae', '4p', '5c', '6o']), []);
+  // a sentinela mostra as mãos dos adversários a quem invocou e ao parceiro, mas não a mão de um ao outro
+  assert.deepEqual(holds(E.getView(m, 0), ['3p', '2c', 'Ao', '3c', '2e', 'Ae']), ['3p', '2c', 'Ao', '3c', '2e', 'Ae']);
+  assert.deepEqual(holds(E.getView(m, 0), ['4e', '5e', '6e']), []);
+  assert.deepEqual(holds(E.getView(m, 2), ['4p', '5c', '6o']), []);
 });
 
 test('Sentinela: fica quieta quando há como ganhar e muda de ideia conforme a mão anda', () => {
@@ -76,7 +77,7 @@ test('Sentinela: fica quieta quando há como ganhar e muda de ideia conforme a m
   let m = forcedHand({ cards: [['3p', '2c', 'Ao'], ['4p', '5c', '6o']], vira: '7o', mao: 0 });
   assert.ok(AB.useAbility(m, 0, 'sentinela', {}, rng).ok);
   assert.deepEqual(SENT.refresh(m), []);
-  assert.deepEqual(E.getView(m, 0).hand.sentinel, { by: 0, alert: false, screams: 0 });
+  assert.deepEqual(E.getView(m, 0).hand.sentinel, { by: 0, alert: false, cheer: true, screams: 0, cheers: 1 }, 'mão ganha: comemora');
 
   // há um caminho para ganhar: quieta. Depois de uma jogada errada, o caminho some e ela grita.
   m = forcedHand({ cards: [['3p', '5c', '6o'], ['2p', '2c', '4o']], vira: '7o', mao: 0 });
@@ -160,12 +161,13 @@ test('Sentinela: dura até o fim da mão, recarrega em 2 mãos e some com a Leni
 });
 
 test('IA: o bot parceiro confia no grito, e ninguém blefa contra uma sentinela', () => {
-  // parceiro (assento 2) com mão boa recebe um truco; sem alerta costuma aceitar, com alerta corre
+  // parceiro (assento 2) com mão boa recebe um truco; sem sentinela costuma aceitar, com o grito corre
   const mk = (alert) => {
     const m = forcedHand({ mode: '2v2', cards: [['4p', '5c', '6o'], ['3p', '2c', 'Ao'], ['3e', '2o', 'Ae'], ['Qp', 'Qc', '3c']], vira: '7o', mao: 1 });
     AB.useAbility(m, 1, 'pancada', {}, () => 0); // só para gastar a vez de habilidade sem mexer no teste
     m.hand.cards = [['4p', '5c', '6o'], ['3p', '2c', 'Ao'], ['3e', '2o', 'Ae'], ['Qp', 'Qc', '3c']];
-    m.hand.sentinel = { 0: { alert, screams: alert ? 1 : 0, lossRate: alert ? 1 : 0 } };
+    // (a sentinela também mostra as cartas: o "calmo" é sem sentinela nenhuma)
+    m.hand.sentinel = alert ? { 0: { alert: true, cheer: false, screams: 1, cheers: 0, lossRate: 1 } } : {};
     assert.ok(E.askBet(m, 1).ok);
     return E.getView(m, 2);
   };
@@ -381,7 +383,7 @@ test('Comer Vira: a mão fica sem manilha e sem Zap, na hora, até para a vaza e
     const v = E.getView(m, seat).hand;
     assert.equal(v.vira, null);
     assert.equal(v.manilhaRank, null);
-    assert.deepEqual(v.eaten, { card: '7o', by: 1 });
+    assert.deepEqual(v.eaten, { card: '7o', by: 1, how: 'comida' });
   }
   const res = play(m, 1, '3e');
   assert.equal(res.events.find((e) => e.type === 'trick').winnerSeat, 1, 'sem manilha, o 3 ganha da Dama');
@@ -447,7 +449,7 @@ test('Comer Vira: as outras habilidades continuam funcionando sem manilha', () =
 
 // ------------------------------------------------------------------ partidas inteiras
 test('estresse: partidas inteiras com as habilidades novas misturadas às antigas não quebram nada', () => {
-  const ids = ['sentinela', 'maos_fantasmas', 'comer_vira', 'pancada', 'manga', 'troca_rapida', 'gota_fogo', 'clarividencia', 'pancada_rapida', 'cerveja', 'substituicao'];
+  const ids = ['sentinela', 'maos_fantasmas', 'comer_vira', 'pancada', 'manga', 'troca_rapida', 'gota_fogo', 'marca', 'espelho', 'molhar_vira', 'martelada', 'relampago', 'pancada_rapida', 'cerveja', 'substituicao', 'persuasao', 'reflexao'];
   for (let game = 0; game < 30; game++) {
     const r = C.seededRng(1000 + game * 7);
     const mode = game % 2 ? '2v2' : '1v1';
@@ -471,7 +473,8 @@ test('estresse: partidas inteiras com as habilidades novas misturadas às antiga
         const opp = Array.from({ length: m.n }, (_, i) => i).filter((i) => E.teamOf(i) !== E.teamOf(seat));
         AB.useAbility(m, seat, id, { target: opp[r(opp.length)], index: 0 }, r);
         SENT.refresh(m, (s) => [{ seat: (s + 1) % m.n, ability: 'gota_fogo', uses: 1 }], { samples: 6 });
-        if (m.phase !== 'playing') continue;
+        // (um espelho pode devolver o ataque e deixar quem lançou sem cartas: ele passa a vez)
+        if (m.phase !== 'playing' || m.hand.turn !== seat) continue;
       }
       if (r(9) === 0 && E.canBet(m, seat)) { E.askBet(m, seat); continue; }
       if (!m.hand.cards[seat].length) { assert.fail('vez de quem não tem cartas'); }

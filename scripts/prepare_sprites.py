@@ -13,12 +13,12 @@ from scipy import ndimage
 ORDER = ["brena", "tovin", "oren", "elfo", "guerreiro", "lupina", "cartomante",
          "leni", "dalia", "dara", "andarilho", "maga", "berserk"]
 # fração da altura (após recorte) onde fica a linha da cintura / corte do meio-corpo
-SEATED_CUT = {"brena": 0.47, "tovin": 0.50, "oren": 0.48, "elfo": 0.44,
+SEATED_CUT = {"brena": 0.47, "tovin": 0.47, "oren": 0.48, "elfo": 0.44,
               "guerreiro": 0.47, "lupina": 0.43, "cartomante": 0.44,
               "leni": 0.80, "dalia": 0.88, "dara": 0.45, "andarilho": 0.55,
               "maga": 0.40, "berserk": 0.415}
 # caixa do retrato (x0,y0,x1,y1) em frações do sprite recortado
-PORTRAIT = {"brena": (0.30, 0.0, 0.80, 0.27), "tovin": (0.33, 0.0, 0.70, 0.22),
+PORTRAIT = {"brena": (0.30, 0.0, 0.80, 0.27), "tovin": (0.30, 0.0, 0.83, 0.19),
             "oren": (0.22, 0.0, 0.78, 0.22), "elfo": (0.38, 0.0, 0.82, 0.21),
             "guerreiro": (0.30, 0.0, 0.75, 0.23), "lupina": (0.30, 0.0, 0.72, 0.21),
             "cartomante": (0.33, 0.0, 0.72, 0.21),

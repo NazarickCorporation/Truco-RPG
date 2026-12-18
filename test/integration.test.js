@@ -337,7 +337,7 @@ test('habilidades pela rede: validadas no servidor e sem vazar cartas', async ()
     const vk = await k.waitView((v) => v.game && v.game.phase === 'playing');
     assert.deepEqual(vk.you.abilities.map((a) => a.id), ['manga', 'maos_fantasmas']);
     assert.equal(vk.you.abilities[0].uses, 4, 'a Carta na Manga do Kennay tem 4 usos');
-    assert.deepEqual(vk.seats[1].abilities.map((a) => a.id), ['reflexao']);
+    assert.deepEqual(vk.seats[1].abilities.map((a) => a.id), ['reflexao', 'ordem']);
     const turn = vk.game.hand.turn;
     const [first, second] = turn === 0 ? [k, s] : [s, k];
 
@@ -406,7 +406,7 @@ test('Sentinela Espectral pela rede: fala no chat, espírito público e grito s�
     for (const [c, seat] of [[a, 0], [b, 1], [p, 2], [d, 3]]) assert.ok((await c.req({ t: 'join', tableId, seat })).ok);
     assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
     const va = await a.waitView((v) => v.game && v.game.phase === 'playing');
-    assert.deepEqual(va.you.abilities.map((x) => x.id), ['clarividencia', 'sentinela']);
+    assert.deepEqual(va.you.abilities.map((x) => x.id), ['sentinela', 'marca', 'espelho']);
     // usos por personagem: a Pancada da Luci tem 6 e a Carta na Manga do Kennay tem 4
     const vp = await p.waitView((v) => v.game && v.game.phase === 'playing');
     assert.deepEqual(vp.you.abilities.map((x) => [x.id, x.uses]), [['pancada', 6], ['comer_vira', null]]);
@@ -439,7 +439,7 @@ test('Sentinela Espectral pela rede: fala no chat, espírito público e grito s�
     // quem invocou e o parceiro recebem o grito
     for (const c of [a, p]) {
       const v = await c.waitView((x) => x.game.hand.sentinel && x.game.hand.sentinel.alert);
-      assert.deepEqual(v.game.hand.sentinel, { by: 0, alert: true, screams: 1 });
+      assert.deepEqual(v.game.hand.sentinel, { by: 0, alert: true, cheer: false, screams: 1, cheers: 0 });
     }
     // os adversários veem o espírito, mas nunca o alerta
     for (const c of [b, d]) {
@@ -448,8 +448,18 @@ test('Sentinela Espectral pela rede: fala no chat, espírito público e grito s�
       assert.ok(!JSON.stringify(c.inbox).includes('"alert"'), 'adversário recebeu o alerta');
       assert.ok(!JSON.stringify(c.inbox).includes('lossRate'));
     }
-    // a sentinela não mostra carta nenhuma a quem invocou
-    assert.ok(!['3p', '2c', 'Ao', '3c', '2e', 'Ae'].some((c) => JSON.stringify(a.inbox).includes(`"${c}"`)));
+    // a sentinela mostra as mãos dos dois adversários a quem invocou e ao parceiro
+    for (const c of [a, p]) {
+      const v = await c.waitView((x) => x.game.hand.visions && x.game.hand.visions.length === 2);
+      assert.deepEqual(v.game.hand.visions.map((x) => [x.seat, x.kind, x.cards.join(' ')]), [[1, 'sentinela', '3p 2c Ao'], [3, 'sentinela', '3c 2e Ae']]);
+    }
+    // e os adversários não recebem as cartas da dupla do Meia Noite
+    for (const c of [b, d]) {
+      const v = await c.waitView((x) => x.game.hand.sentinels.includes(0));
+      assert.equal(v.game.hand.visions, null);
+      assert.equal(v.game.hand.vision, null);
+      assert.ok(!['4p', '5c', '6o', '4e', '5e', '6e'].some((k) => JSON.stringify(v).includes(`"${k}"`)));
+    }
     // só uma por mão
     assert.equal((await a.req({ t: 'ability', ability: 'sentinela' })).ok, false);
     // quem só assiste (sem ver as cartas) também não recebe o alerta
@@ -459,6 +469,7 @@ test('Sentinela Espectral pela rede: fala no chat, espírito público e grito s�
     const vw = await w.waitView((x) => x.game && x.game.hand);
     assert.equal(vw.game.hand.sentinel, null);
     assert.deepEqual(vw.game.hand.sentinels, [0]);
+    assert.equal(vw.game.hand.visions, null);
     assert.ok(!JSON.stringify(w.inbox).includes('"alert"'));
     for (const x of [m, a, b, p, d, w]) x.close();
   } finally { await srv.stop(); }
@@ -509,7 +520,7 @@ test('Mãos Fantasmas e Comer Vira pela rede: carta extra que passa de mão e m�
       const v = await c.waitView((x) => x.game.hand.eaten);
       assert.equal(v.game.hand.vira, null);
       assert.equal(v.game.hand.manilhaRank, null);
-      assert.deepEqual(v.game.hand.eaten, { card: '7o', by: 1 });
+      assert.deepEqual(v.game.hand.eaten, { card: '7o', by: 1, how: 'comida' });
     }
     assert.equal((await l.req({ t: 'ability', ability: 'comer_vira' })).ok, false, 'a vira já foi comida');
     // a Luci joga o que tiver; Kennay ganha a mão sem usar a carta roubada
@@ -534,6 +545,64 @@ test('Mãos Fantasmas e Comer Vira pela rede: carta extra que passa de mão e m�
     // reinício do servidor não perde a carta guardada
     assert.deepEqual(t.toJSON().match.ghost[0], [stolen]);
     for (const x of [m, k, l]) x.close();
+  } finally { await srv.stop(); }
+});
+
+test('Mestre sentado: passa o lugar para a IA, assume um bot, troca para outro e volta ao próprio lugar', async () => {
+  const srv = await startServer({ botDelayMs: 30 });
+  try {
+    const m = await master(srv);
+    assert.ok((await m.req({ t: 'profile', name: 'Mestre Jogador', avatar: 'elfo' })).ok);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Sentado', mode: '2v2', autoStart: false, turnTime: 0,
+      bots: [{ botId: 'brena', seat: 1 }, { botId: 'oren', seat: 2 }, { botId: 'tovin', seat: 3 }] });
+    const t = srv.game.tables.get(tableId);
+    assert.ok((await m.req({ t: 'join', tableId, seat: 0 })).ok);
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    let v = await m.waitView((x) => x.game && x.game.phase === 'playing');
+    assert.equal(v.you.role, 'player');
+    assert.equal(v.you.viewSeat, 0);
+
+    // 1) "Bot substitui" no próprio lugar e depois assume o Oren (assento 2)
+    assert.ok((await m.req({ t: 'admin', op: 'autopilot', tableId, seat: 0, on: true })).ok);
+    let r = await m.req({ t: 'admin', op: 'takeControl', tableId, seat: 2 });
+    assert.ok(r.ok, r.error);
+    v = await m.waitView((x) => x.you.controlledSeat === 2);
+    assert.equal(v.you.viewSeat, 2, 'a mesa passa a ser vista pelo bot assumido');
+    assert.equal(v.you.role, 'master-bot');
+    assert.deepEqual(v.game.hand.myCards, t.match.hand.cards[2]);
+    assert.equal(t.seats[0].autopilot, true, 'o lugar dele segue com a IA');
+    // joga pelo Oren quando chegar a vez dele
+    v = await m.waitView((x) => x.you.viewSeat === 2 && x.game.hand && x.game.legal && ((x.game.legal.play && x.game.hand.turn === 2) || x.game.legal.respond || x.game.legal.eleven), 8000, 'vez do Oren');
+    r = v.game.legal.respond ? await m.req({ t: 'respond', answer: 'accept' }) : v.game.legal.eleven ? await m.req({ t: 'eleven', choice: 'play' }) : await m.req({ t: 'play', cardId: v.game.hand.myCards[0] });
+    assert.ok(r.ok, r.error);
+
+    // 2) troca direto para o Tovin (assento 3): o Oren volta para a IA
+    r = await m.req({ t: 'admin', op: 'takeControl', tableId, seat: 3 });
+    assert.ok(r.ok, r.error);
+    v = await m.waitView((x) => x.you.controlledSeat === 3);
+    assert.equal(v.you.viewSeat, 3);
+    assert.equal(t.seats[2].controller, 'ai');
+    assert.equal(t.seats[0].autopilot, true);
+
+    // 3) devolve o Tovin: volta a ver pelo próprio lugar; o "Bot substitui" que ele ligou continua
+    assert.ok((await m.req({ t: 'admin', op: 'releaseControl', tableId, seat: 3 })).ok);
+    v = await m.waitView((x) => x.you.controlledSeat === null && x.you.viewSeat === 0);
+    assert.equal(v.you.role, 'player');
+    assert.equal(t.seats[0].autopilot, true);
+    assert.equal(v.you.autopilot, true);
+    assert.ok((await m.req({ t: 'admin', op: 'autopilot', tableId, seat: 0, on: false })).ok);
+    await m.waitView((x) => x.you.autopilot === false);
+
+    // 4) assume um bot direto do lugar (sem ligar o "Bot substitui"): a IA segura o lugar só enquanto
+    //    ele controla, e ao devolver o bot ele volta a jogar no próprio lugar
+    assert.ok((await m.req({ t: 'admin', op: 'takeControl', tableId, seat: 1 })).ok);
+    v = await m.waitView((x) => x.you.controlledSeat === 1);
+    assert.equal(t.seats[0].autopilot, true);
+    assert.equal(t.seats[0].autopilotReason, 'master-control');
+    assert.ok((await m.req({ t: 'admin', op: 'releaseControl', tableId, seat: 1 })).ok);
+    v = await m.waitView((x) => x.you.controlledSeat === null && x.you.viewSeat === 0 && x.you.autopilot === false);
+    assert.equal(t.seats[0].autopilot, false);
+    m.close();
   } finally { await srv.stop(); }
 });
 
@@ -701,9 +770,117 @@ test('mesa só de bots com habilidades: a partida vai até o fim e as habilidade
     assert.equal(t.match.phase, 'matchOver', 'a partida terminou');
     const kinds = new Set(seen.map((e) => e.ability));
     assert.ok(kinds.size >= 3, `várias habilidades usadas: ${[...kinds]}`);
-    const allowed = { 0: ['cerveja'], 1: ['substituicao', 'telepatia', 'substituicao_total'], 2: ['persuasao', 'falsificacao'], 3: ['pancada'] };
+    const allowed = { 0: ['cerveja', 'molhar_vira'], 1: ['substituicao', 'telepatia', 'substituicao_total'], 2: ['persuasao', 'falsificacao'], 3: ['martelada'] };
     for (const e of seen) assert.ok(allowed[e.seat].includes(e.ability), `${e.ability} no assento ${e.seat}`);
     m.close();
+  } finally { await srv.stop(); }
+});
+
+test('personagens jogáveis como bots: aparecem no catálogo e jogam a partida inteira com as próprias habilidades', async () => {
+  const srv = await startServer({ botDelayMs: 5, handPauseMs: 10 });
+  try {
+    const m = await master(srv);
+    const cat = srv.game.catalog();
+    for (const id of ['elfo', 'guerreiro', 'lupina', 'cartomante', 'andarilho', 'maga', 'berserk']) {
+      const b = cat.bots.find((x) => x.id === id);
+      assert.ok(b && b.character, `${id} disponível como bot`);
+    }
+    assert.equal(cat.bots.find((x) => x.id === 'brena').character, false);
+    assert.equal(cat.bots.find((x) => x.id === 'elfo').name, 'Meia Noite');
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Heróis', mode: '2v2', autoStart: false, turnTime: 0,
+      bots: [{ botId: 'elfo', seat: 0, difficulty: 'hard' }, { botId: 'maga', seat: 1, difficulty: 'hard' },
+        { botId: 'cartomante', seat: 2, difficulty: 'pro' }, { botId: 'andarilho', seat: 3, difficulty: 'hard' }] });
+    const t = srv.game.tables.get(tableId);
+    const seen = [];
+    const orig = t.hooks.onEvents;
+    t.hooks = { ...t.hooks, onEvents: (tt, evs) => { for (const e of evs) if (e.type === 'ability') seen.push(e); return orig(tt, evs); } };
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 40000 && !(t.match && t.match.phase === 'matchOver')) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(t.match.phase, 'matchOver', 'a partida terminou');
+    const allowed = { 0: ['sentinela', 'marca', 'espelho'], 1: ['gota_fogo', 'relampago', 'fluxo_gelo'], 2: ['manga', 'maos_fantasmas'], 3: ['moldar', 'extracao'] };
+    // (um ataque devolvido pelo espelho continua sendo de quem lançou)
+    for (const e of seen) assert.ok(allowed[e.seat].includes(e.ability), `${e.ability} no assento ${e.seat}`);
+    assert.ok(new Set(seen.map((e) => e.ability)).size >= 3, `várias habilidades usadas: ${[...new Set(seen.map((e) => e.ability))]}`);
+    // a Carta na Manga do Kennay bot tem 4 usos, como a do jogador
+    assert.equal(AB.status(t.match, 2, 'manga').uses, 4);
+    m.close();
+  } finally { await srv.stop(); }
+});
+
+test('Makoto, Seirios e Meia Noite pela rede: falas no chat, ordem escolhida, truco cumprido por ordem e espelho na mesa', async () => {
+  const srv = await startServer();
+  try {
+    const m = await master(srv);
+    const { data: { tableId } } = await m.req({ t: 'admin', op: 'createTable', name: 'Quartel', mode: '2v2', autoStart: false, turnTime: 0 });
+    const s = await player(srv, 'Seirios', 'guerreiro');
+    const k = await player(srv, 'Misumi Makoto', 'andarilho');
+    const e = await player(srv, 'Meia Noite', 'elfo');
+    const l = await player(srv, 'Luci', 'lupina');
+    for (const [c, seat] of [[s, 0], [k, 1], [e, 2], [l, 3]]) assert.ok((await c.req({ t: 'join', tableId, seat })).ok);
+    assert.ok((await m.req({ t: 'admin', op: 'start', tableId })).ok);
+    await s.waitView((v) => v.game && v.game.phase === 'playing');
+    const t = srv.game.tables.get(tableId);
+    const h = t.match.hand;
+    h.cards = [['4p', '5c', '6o'], ['3p', '2c', 'Ao'], ['4e', '5e', '6e'], ['3c', '2e', 'Ae']];
+    h.origin = h.cards.map((cs, i) => Object.fromEntries(cs.map((c) => [c, i])));
+    h.vira = '7o'; h.manilhaRank = 'Q';
+    h.mao = 0; h.turn = 0; h.tricks = [{ leader: 0, plays: [], winnerTeam: null, winnerSeat: null }];
+    t.changed();
+    const vs = await s.waitView((v) => v.game.hand.turn === 0 && v.you.abilities.some((a) => a.id === 'ordem' && a.usable));
+    const st = vs.you.abilities.find((a) => a.id === 'ordem');
+    assert.deepEqual(Object.keys(st.orders).map(Number).sort(), [1, 3]);
+    // a ordem precisa ser escolhida e precisa ser possível
+    assert.equal((await s.req({ t: 'ability', ability: 'ordem', target: 1 })).ok, false);
+    const r = await s.req({ t: 'ability', ability: 'ordem', target: 1, order: 'correr' });
+    assert.ok(r.ok, r.error);
+    for (const c of [s, k, e, l]) {
+      const chat = await c.waitFor((x) => x.t === 'chat' && x.message.text === 'Ordem do General: Misumi Makoto, corra do próximo truco!');
+      assert.equal(chat.message.seat, 0);
+    }
+    // todos veem a ordem pendente
+    const vk = await k.waitView((v) => (v.game.hand.orders || []).length === 1);
+    assert.deepEqual(vk.game.hand.orders, [{ target: 1, by: 0, kind: 'correr', left: 1 }]);
+    // Seirios pede truco: o Makoto corre sozinho, por ordem
+    assert.ok((await s.req({ t: 'bet' })).ok);
+    const ev = await l.waitFor((x) => x.t === 'events' && x.events.some((y) => y.type === 'respond' && y.ordered));
+    const resp = ev.events.find((y) => y.type === 'respond');
+    assert.deepEqual([resp.seat, resp.answer, resp.ordered.by], [1, 'run', 0]);
+    assert.deepEqual(t.match.score, [1, 0]);
+    assert.ok(t.log.some((x) => /Por ordem de Seirios, Misumi Makoto correu/.test(x.text || x)));
+
+    // nova mão: o Meia Noite protege a mesa; a Pancada da Luci volta contra ela
+    t.nextHand();
+    const h2 = t.match.hand;
+    h2.cards = [['4p', '5c', '6o'], ['3p', '2c', 'Ao'], ['4e', '5e', '6e'], ['3c', '2e', 'Ae']];
+    h2.origin = h2.cards.map((cs, i) => Object.fromEntries(cs.map((c) => [c, i])));
+    h2.vira = '7o'; h2.manilhaRank = 'Q';
+    h2.turn = 2; h2.mao = 2; h2.tricks = [{ leader: 2, plays: [], winnerTeam: null, winnerSeat: null }]; h2.pending = null;
+    t.changed();
+    const ve = await e.waitView((v) => v.game.hand.turn === 2 && v.you.abilities.some((a) => a.id === 'espelho' && a.usable));
+    assert.deepEqual(ve.you.abilities.find((a) => a.id === 'espelho').wards, [2, 0, 'table']);
+    assert.ok((await e.req({ t: 'ability', ability: 'espelho', ward: 'table' })).ok);
+    await l.waitView((v) => (v.game.hand.mirrors || []).some((x) => x.ward === 'table'));
+    assert.ok((await e.req({ t: 'play', cardId: '4e' })).ok);
+    await l.waitView((v) => v.game.hand.turn === 3);
+    const rp = await l.req({ t: 'ability', ability: 'pancada' });
+    assert.ok(rp.ok, rp.error);
+    assert.equal(rp.data.reflected, true);
+    assert.equal(rp.data.rebound.oldCard, '3c', 'a melhor carta da Luci piorou');
+    assert.deepEqual(t.match.hand.cards[0], ['4p', '5c', '6o'], 'ninguém mais foi embaralhado');
+
+    // Makoto: a fala da Extração Sombria no chat (há carta jogada na mesa)
+    t.match.hand.turn = 1;
+    t.match.mirrors = {};
+    t.changed();
+    await k.waitView((v) => v.game.hand.turn === 1);
+    const rx = await k.req({ t: 'ability', ability: 'extracao' });
+    assert.ok(rx.ok, rx.error);
+    for (const c of [s, k, e, l]) {
+      const chat = await c.waitFor((x) => x.t === 'chat' && x.message.text === 'A morte não encerra teu propósito. Erga-se.');
+      assert.equal(chat.message.name, 'Misumi Makoto');
+    }
+    for (const c of [m, s, k, e, l]) c.close();
   } finally { await srv.stop(); }
 });
 
@@ -730,13 +907,14 @@ test('Honestidade pela rede: com a Leni na mesa ninguém usa habilidade, e troca
     assert.ok(v, 'chegou a vez do Meia Noite');
     assert.equal(v.seats[1].passive, 'honestidade');
     assert.deepEqual(v.seats[1].abilities, []);
-    const st = v.you.abilities.find((a) => a.id === 'clarividencia');
+    const st = v.you.abilities.find((a) => a.id === 'sentinela');
     assert.equal(st.usable, false);
     assert.match(st.reason, /Honestidade: com Leni na mesa, nenhuma habilidade funciona/);
-    const r = await u.req({ t: 'ability', ability: 'clarividencia', target: 1 });
+    const r = await u.req({ t: 'ability', ability: 'sentinela' });
     assert.equal(r.ok, false);
     assert.match(r.error, /Honestidade/);
     assert.equal(t.match.hand.vision[0], undefined, 'nenhuma visão foi criada');
+    assert.equal(t.match.hand.sentinel[0], undefined, 'nenhuma sentinela foi invocada');
     assert.equal(cat.bots.find((b) => b.id === 'leni').passive, 'honestidade');
     u.close();
 

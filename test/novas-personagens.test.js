@@ -210,29 +210,37 @@ test('IA: bots levam em conta as magias da Elsa e a Troca Rápida da Reina', () 
   // o bot (0) tem o Zap e um 3; sem ameaça, confia; com a maga cheia de usos, muito menos
   const m = forcedHand({ cards: [['5p', '3c', '2o'], ['Ke', 'Jc', 'Ao']], vira: '4o', mao: 0 });
   const view = E.getView(m, 0);
+  // rate: Infinity = pior caso (ela gasta até dois usos nesta mão); sem rate, a média realista
   const est = (threats) => { const c = AI.buildContext(view, threats); c.aware = 1; return AI.winProbability(c, 1200, {}); };
   const base = est([]);
-  const mage = est(SPELLS.map((ability) => ({ seat: 1, ability, uses: 2 })));
+  const mage = est(SPELLS.map((ability) => ({ seat: 1, ability, uses: 2, rate: Infinity })));
   assert.ok(base > 0.9, `sem ameaça: ${base.toFixed(2)}`);
-  assert.ok(mage < base - 0.4, `com as seis magias prontas: ${mage.toFixed(2)}`);
-  const one = est([{ seat: 1, ability: 'gota_fogo', uses: 1 }]);
+  assert.ok(mage < base - 0.4, `com as seis magias prontas, no pior caso: ${mage.toFixed(2)}`);
+  const one = est([{ seat: 1, ability: 'gota_fogo', uses: 1, rate: Infinity }]);
   assert.ok(one < base && one > mage, `uma magia só pesa menos: ${one.toFixed(2)}`);
+  // ninguém gasta as seis magias numa mão: na média realista o medo é bem menor
+  const usual = est(SPELLS.map((ability) => ({ seat: 1, ability, uses: 2 })));
+  assert.ok(usual > mage + 0.1 && usual < base, `seis magias, uso realista: ${usual.toFixed(2)}`);
+  // e quem nunca gasta as magias (média baixa) quase não assusta
+  const lazy = est(SPELLS.map((ability) => ({ seat: 1, ability, uses: 2, rate: 0.1 })));
+  assert.ok(lazy > usual, `quem nunca usa: ${lazy.toFixed(2)}`);
   // mão que depende das manilhas: a Troca Rápida pode tirar o valor delas
   const m2 = forcedHand({ cards: [['5p', '5c', '4e'], ['3e', '3c', '2o']], vira: '4o', mao: 0 });
   const v2 = E.getView(m2, 0);
   const est2 = (threats) => { const c = AI.buildContext(v2, threats); c.aware = 1; return AI.winProbability(c, 1200, {}); };
   const b2 = est2([]);
-  const swap = est2([{ seat: 1, ability: 'troca_rapida', uses: 4 }]);
+  const swap = est2([{ seat: 1, ability: 'troca_rapida', uses: 4, rate: Infinity }]);
   assert.ok(b2 > 0.9, `duas manilhas: ${b2.toFixed(2)}`);
   assert.ok(swap < b2 - 0.3, `com a Troca Rápida pronta: ${swap.toFixed(2)}`);
   // a Pancada Rápida pesa como a Pancada
-  const fast = est2([{ seat: 1, ability: 'pancada_rapida', uses: 6 }]);
+  const fast = est2([{ seat: 1, ability: 'pancada_rapida', uses: 6, rate: Infinity }]);
   assert.ok(fast < b2 - 0.1, `com a Pancada Rápida pronta: ${fast.toFixed(2)}`);
 });
 
 test('estresse: partidas inteiras com as habilidades novas usadas ao acaso', () => {
   const NEW = [...SPELLS, 'pancada_rapida', 'troca_rapida'];
-  const old = Object.keys(AB.ABILITIES).filter((id) => !NEW.includes(id));
+  // (as que mudam a vira ou dão cartas extras têm testes próprios; aqui ficam de fora)
+  const old = Object.keys(AB.ABILITIES).filter((id) => !NEW.includes(id) && !['comer_vira', 'molhar_vira', 'maos_fantasmas', 'extracao'].includes(id));
   for (const mode of ['1v1', '2v2']) {
     for (let g = 0; g < 8; g++) {
       const r = C.seededRng(2000 + g);

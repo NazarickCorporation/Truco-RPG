@@ -52,6 +52,7 @@ class GameServer {
     return {
       onChange: (t) => this.tableChanged(t),
       onEvents: (t, evs) => this.tableEvents(t, evs),
+      onChatLine: (t, seat, text) => this.sayInChat(t, seat, text),
       isOnline: (pid) => this.isOnline(pid),
     };
   }
@@ -255,7 +256,8 @@ class GameServer {
   catalog() {
     return {
       avatars: AVATARS,
-      bots: BOT_IDS.map((id) => ({ id, name: BOTS[id].name, title: BOTS[id].title, abilities: AB.abilitiesForBot(id).map((a) => a.id), passive: (AB.passiveForBot(id) || {}).id || null })),
+      // NPCs da taverna e, depois, os personagens jogáveis (que também podem sentar como bots)
+      bots: BOT_IDS.map((id) => ({ id, name: BOTS[id].name, title: BOTS[id].title, character: !!BOTS[id].character, abilities: AB.abilitiesForBot(id).map((a) => a.id), passive: (AB.passiveForBot(id) || {}).id || null })),
       difficulties: Object.values(DIFFICULTIES).map((d) => ({ id: d.id, label: d.label })),
       variants: listVariants(),
       quick: QUICK_MESSAGES,
@@ -348,8 +350,7 @@ class GameServer {
     const p = conn.player;
     const t = p.tableId && this.tables.get(p.tableId);
     if (!t) return { ok: false, error: 'Você não está em uma mesa.' };
-    let seat = t.seatOf(p.id);
-    if (seat < 0 && conn.isMaster) seat = t.controlledSeatOf(p.id);
+    const seat = t.actingSeatOf(p.id, conn.isMaster);
     if (seat < 0) return { ok: false, error: 'Espectadores não podem jogar.' };
     if (Number.isInteger(msg.seat) && msg.seat !== seat) return { ok: false, error: 'Você não controla esse assento.' };
     if (!t.canActFor(seat, p, conn.isMaster)) return { ok: false, error: 'Você não controla esse assento agora.' };
@@ -361,8 +362,7 @@ class GameServer {
     const p = conn.player;
     const t = p.tableId && this.tables.get(p.tableId);
     if (!t) return { ok: false, error: 'Você não está em uma mesa.' };
-    let seat = t.seatOf(p.id);
-    if (seat < 0 && conn.isMaster) seat = t.controlledSeatOf(p.id);
+    const seat = t.actingSeatOf(p.id, conn.isMaster);
     if (seat < 0) return { ok: false, error: 'Só jogadores sentados usam habilidades.' };
     if (!t.canActFor(seat, p, conn.isMaster)) return { ok: false, error: 'Você não controla esse assento agora.' };
     const r = t.useAbility(seat, {
@@ -371,9 +371,11 @@ class GameServer {
       cardId: typeof msg.cardId === 'string' ? msg.cardId.slice(0, 4) : null,
       index: Number.isInteger(msg.index) ? msg.index : null,
       toCard: typeof msg.toCard === 'string' ? msg.toCard.slice(0, 4) : null,
+      // Espelho: quem proteger (o assento ou a mesa); Ordem do General: a ordem e a favor de quem
+      ward: msg.ward === 'table' ? 'table' : Number.isInteger(msg.ward) ? msg.ward : null,
+      order: typeof msg.order === 'string' ? msg.order.slice(0, 16) : null,
+      favor: Number.isInteger(msg.favor) ? msg.favor : null,
     });
-    // Sentinela Espectral: quem invoca dá a ordem em voz alta, no chat da mesa
-    if (r.ok && r.data && r.data.ability === 'sentinela') this.sayInChat(t, seat, 'Sentinela Espectral, vigie!');
     return r;
   }
 

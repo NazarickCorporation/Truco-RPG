@@ -100,6 +100,15 @@ class Table {
     return this.seats.findIndex((s) => s.kind === 'bot' && s.controller === 'master' && s.controllerId === playerId);
   }
 
+  /**
+   * Por qual assento o jogador age agora. O Mestre que controla um bot age por ele,
+   * mesmo que tenha um lugar próprio na mesa (a IA cuida desse lugar enquanto isso).
+   */
+  actingSeatOf(playerId, isMaster) {
+    const ctrl = isMaster ? this.controlledSeatOf(playerId) : -1;
+    return ctrl >= 0 ? ctrl : this.seatOf(playerId);
+  }
+
   displayName(i) {
     const s = this.seats[i];
     if (!s || s.kind === 'empty') return 'Vazio';
@@ -139,7 +148,8 @@ class Table {
       const s = this.seats[existing];
       s.left = false;
       s.name = player.name;
-      if (s.autopilot && s.autopilotReason !== 'master') s.autopilot = false; // voltou: retoma o controle
+      // voltou: retoma o controle (a não ser que o Mestre o tenha substituído, ou que ele mesmo esteja controlando outro bot)
+      if (s.autopilot && s.autopilotReason !== 'master' && !(s.autopilotReason === 'master-control' && this.controlledSeatOf(player.id) >= 0)) s.autopilot = false;
       this.spectators.delete(player.id);
       this.changed();
       this.schedule();
@@ -294,7 +304,16 @@ class Table {
     const s = this.seats[idx];
     if (!s || s.kind !== 'bot') return fail('Somente bots podem ser controlados pelo Mestre.');
     const prev = this.controlledSeatOf(masterPlayerId);
-    if (prev >= 0 && prev !== idx) this.releaseControl(prev, true);
+    if (prev >= 0 && prev !== idx) this.releaseControl(prev, true, true);
+    // o Mestre sentado num lugar próprio: a IA joga por esse lugar enquanto ele controla o bot
+    const own = this.seatOf(masterPlayerId);
+    if (own >= 0 && !this.seats[own].autopilot) {
+      const o = this.seats[own];
+      o.autopilot = true;
+      o.autopilotReason = 'master-control';
+      o.autopilotDifficulty = o.autopilotDifficulty || 'normal';
+      this.addLog(`A IA joga por ${o.name} enquanto ele controla ${s.displayName}.`);
+    }
     s.controller = 'master';
     s.controllerId = masterPlayerId;
     this.addLog(`O Mestre assumiu ${s.displayName}.`);
@@ -305,11 +324,20 @@ class Table {
     return ok({ seat: idx });
   }
 
-  releaseControl(idx, silent = false) {
+  releaseControl(idx, silent = false, switching = false) {
     const s = this.seats[idx];
     if (!s || s.kind !== 'bot') return fail('Assento sem bot.');
+    const who = s.controllerId;
     s.controller = 'ai';
     s.controllerId = null;
+    // se o lugar próprio do Mestre ficou com a IA só por causa do controle, ele volta para lá
+    // (a não ser que esteja só trocando de um bot para outro)
+    const own = who ? this.seatOf(who) : -1;
+    if (!switching && own >= 0 && this.seats[own].autopilot && this.seats[own].autopilotReason === 'master-control') {
+      this.seats[own].autopilot = false;
+      this.seats[own].autopilotReason = null;
+      if (!silent) this.addLog(`${this.seats[own].name} voltou ao próprio lugar.`);
+    }
     if (!silent) {
       this.addLog(`${s.displayName} voltou a jogar sozinho.`);
       this.emit([{ type: 'control', seat: idx, controller: 'ai' }]);
@@ -467,6 +495,8 @@ class Table {
     this.handAskers = [];
     const r = E.startHand(this.match);
     if (!r.ok) return;
+    this.logOrders(r.events);
+    this.afterEvents(r.events.filter((e) => e.ordered), null, { type: 'deal' });
     this.emit(r.events);
     const h = this.match.hand;
     if (h.special === 'eleven') this.speakTeam(h.elevenTeam, null, 0.4);
@@ -504,9 +534,10 @@ class Table {
     }
     if (!r.ok) return r;
     for (const ev of r.events) {
-      if (ev.type === 'bet') this.handAskers.push(ev.seat);
+      if (ev.type === 'bet' && !ev.ordered) this.handAskers.push(ev.seat); // pedido por ordem não é blefe dele
       if (ev.type === 'play' && byAI) ev.byAI = true;
     }
+    this.logOrders(r.events);
     this.afterEvents(r.events, seat, action);
     this.refreshSentinels();
     this.emit(r.events);
@@ -595,16 +626,33 @@ class Table {
       cardId: typeof params.cardId === 'string' ? params.cardId : null,
       index: Number.isInteger(params.index) ? params.index : null,
       toCard: typeof params.toCard === 'string' ? params.toCard : null,
+      ward: params.ward === 'table' ? 'table' : Number.isInteger(params.ward) ? params.ward : null,
+      order: typeof params.order === 'string' ? params.order : null,
+      favor: Number.isInteger(params.favor) ? params.favor : null,
     });
     if (!r.ok) return r;
     const ev = r.events[0];
     const who = this.displayName(seat);
+    // falas de invocação, ditas no chat da mesa por quem usou (humano ou bot)
+    const spoken = {
+      sentinela: 'Sentinela Espectral, vigie!', marca: 'Alma, reverbere!', espelho: 'Espelhos do véu, neguem e devolvam!',
+      extracao: 'A morte não encerra teu propósito. Erga-se.',
+    }[a.id] || (a.id === 'ordem' ? this.orderLine(ev) : null);
+    if (spoken && this.hooks.onChatLine) this.hooks.onChatLine(this, seat, spoken);
     const target = ev.target != null ? ` em ${this.displayName(ev.target)}` : '';
-    const note = ev.swapped === false ? ' (nada melhor para trocar)'
+    const ward = ev.ability === 'espelho' ? (ev.ward === 'table' ? ' (protegendo a mesa)' : ev.ward !== seat ? ` (protegendo ${this.displayName(ev.ward)})` : ' (protegendo a si mesmo)') : '';
+    const note = ev.reflected && ev.reflected.table ? (ev.negated ? ` (os espelhos de ${this.displayName(ev.reflected.by)} protegeram a mesa)` : ` (os espelhos de ${this.displayName(ev.reflected.by)} protegeram a mesa e o golpe voltou: uma carta de ${who} ficou mais fraca)`)
+      : ev.reflected ? (ev.negated ? ` (o espelho de ${this.displayName(ev.reflected.by)} negou)` : ` (o espelho de ${this.displayName(ev.reflected.by)} devolveu em ${who})`)
+      : ev.ability === 'ordem' ? ` (${AB.ORDER_NAMES[ev.order] || ev.order}${ev.order === 'ajudar' ? ` de ${this.displayName(ev.favor ?? seat)}` : ''})`
+      : ev.swapped === false ? ' (nada melhor para trocar)'
       : (ev.ability === 'cerveja' || AB.DESTROY[ev.ability] || ev.ability === 'maos_fantasmas') && ev.left === 0 ? ' (ficou sem cartas)'
-        : ev.ability === 'comer_vira' ? ' (a mão segue sem manilha)'
+        : ev.ability === 'comer_vira' || ev.ability === 'molhar_vira' ? ' (a mão segue sem manilha)'
+        : ev.ability === 'martelada' ? ` (a mesa já tem ${ev.damage} rachadura${ev.damage > 1 ? 's' : ''})`
         : ev.ability === 'troca_rapida' ? ` (a manilha ${ev.changed ? 'agora é' : 'continua sendo'} ${CARDS.RANK_NAMES[ev.manilhaRank] || ev.manilhaRank})` : '';
-    this.addLog(`${who} usou ${a.name}${target}${note}.`);
+    this.addLog(`${who} usou ${a.name}${target}${ward}${note}.`);
+    const echo = r.events.find((e) => e.echo);
+    if (echo) this.addLog(`A Marca da Reverberação de ${this.displayName(echo.echo.by)} reagiu: ${a.name} atingiu ${this.displayName(echo.victim)} duas vezes.`);
+    this.logOrders(r.events);
     this.afterEvents(r.events, seat, { type: 'ability' });
     this.refreshSentinels();
     // dá tempo de a animação terminar antes da próxima ação dos bots (inclusive outra habilidade)
@@ -613,6 +661,36 @@ class Table {
     this.changed();
     this.schedule();
     return ok({ data: r.data });
+  }
+
+  /** O que Seirios grita no chat ao dar a ordem. */
+  orderLine(ev) {
+    const t = this.displayName(ev.target);
+    const line = {
+      virar: `${t}, jogue virada a sua carta mais forte!`,
+      aceitar: `${t}, aceite o próximo truco!`,
+      correr: `${t}, corra do próximo truco!`,
+      pedir: `${t}, peça truco!`,
+      atacar: `${t}, ataque o seu parceiro!`,
+      ajudar: ev.favor != null && ev.favor !== ev.seat ? `${t}, use a sua habilidade a favor de ${this.displayName(ev.favor)}!` : `${t}, use a sua habilidade a meu favor!`,
+      calar: `${t}, guarde as suas habilidades!`,
+    }[ev.order];
+    return line ? `Ordem do General: ${line}` : 'Ordem do General!';
+  }
+
+  /** Registra no histórico o que foi feito por ordem (truco pedido, aceito ou corrido; habilidade forçada). */
+  logOrders(events) {
+    for (const e of events || []) {
+      if (!e.ordered) continue;
+      const boss = this.displayName(e.ordered.by);
+      const who = this.displayName(e.seat);
+      if (e.type === 'bet') this.addLog(`Por ordem de ${boss}, ${who} pediu ${e.name || 'truco'}.`);
+      else if (e.type === 'respond') this.addLog(`Por ordem de ${boss}, ${who} ${e.answer === 'run' ? 'correu' : 'aceitou'}.`);
+      else if (e.type === 'ability') {
+        const name = (AB.ABILITIES[e.ability] || {}).name || e.ability;
+        this.addLog(e.favor ? `Por ordem de ${boss}, ${who} usou ${name} a favor de ${this.displayName(e.target)}.` : `Por ordem de ${boss}, ${who} usou ${name} no próprio parceiro, ${this.displayName(e.target)}.`);
+      }
+    }
   }
 
   afterEvents(events, actorSeat, action) {
@@ -661,12 +739,27 @@ class Table {
     const m = this.match;
     if (!m || !m.hand) return [];
     const out = [];
+    const team = this.teamOf(i);
+    // espelhos da nossa equipe: os que protegem este assento (ou a equipe toda, nos antigos) devolvem os
+    // ataques com alvo; os que protegem a mesa devolvem as habilidades de mesa
+    let mirrors = 0;
+    let tableMirrors = 0;
+    for (const k of Object.keys(m.mirrors || {})) {
+      const mi = m.mirrors[k];
+      if (!mi || this.teamOf(Number(k)) !== team) continue;
+      if (mi.ward === 'table') tableMirrors += mi.left || 0;
+      else if (mi.ward === i || !(Number.isInteger(mi.ward))) mirrors += mi.left || 0;
+    }
+    // alguém da nossa equipe marcado por eles: os ataques deles nele acontecem duas vezes
+    const marked = Object.keys(m.marks || {}).some((k) => this.teamOf(Number(k)) === team && m.marks[k] && this.teamOf(m.marks[k].by) !== team);
     for (let o = 0; o < this.n; o++) {
-      if (this.teamOf(o) === this.teamOf(i)) continue;
+      if (this.teamOf(o) === team) continue;
       for (const a of this.abilitiesOf(o)) {
         if (!AB.couldUseThisHand(m, o, a.id)) continue;
+        if (AB.TARGETED[a.id] && mirrors > 0) continue;
+        if (AB.TABLE[a.id] && tableMirrors > 0) continue;
         // as de usos por partida podem ser repetidas na mesma mão (até acabarem)
-        out.push({ seat: o, ability: a.id, uses: a.uses ? AB.usesLeft(m, o, a.id) : 1 });
+        out.push({ seat: o, ability: a.id, uses: a.uses ? AB.usesLeft(m, o, a.id) : 1, rate: a.uses ? AB.limitedUseRate(m, o) : undefined, ...(marked && AB.TARGETED[a.id] ? { double: true } : {}) });
       }
     }
     return out;
@@ -842,11 +935,23 @@ class Table {
   abilityReaction(ev) {
     const bots = (pred) => this.seats.map((s, i) => i).filter((i) => this.seats[i].kind === 'bot' && pred(i));
     const key = {
-      clarividencia: 'abVision', reflexao: 'abBlind', pancada: 'abPancada', manga: 'abManga', substituicao: 'abSubst', moldar: 'abSombra',
+      reflexao: 'abBlind', pancada: 'abPancada', manga: 'abManga', substituicao: 'abSubst', moldar: 'abSombra',
       telepatia: 'abTelepatia', substituicao_total: 'abSubstTotal', persuasao: 'abPersuasao', falsificacao: 'abFalsif', cerveja: 'abCerveja',
       gota_fogo: 'abDestroy', relampago: 'abDestroy', fluxo_gelo: 'abDestroy', pancada_rapida: 'abPancada', troca_rapida: 'abVira',
       sentinela: 'abSentinel', maos_fantasmas: 'abSteal', comer_vira: 'abEat', extracao: 'abSombra',
+      marca: 'abMark', espelho: 'abMirror', molhar_vira: 'abWetVira', martelada: 'abHammer', ordem: 'abOrder',
     }[ev.ability];
+    // obrigado pela Ordem do General: quem usou pede desculpas (ou resmunga) e o parceiro atingido reclama
+    if (ev.ordered) {
+      if (this.seats[ev.seat] && this.seats[ev.seat].kind === 'bot') setTimeout(() => this.say(ev.seat, 'abOrdered', 'sad', 1.4), 1900).unref?.();
+      if (!ev.favor && key && this.seats[ev.target] && this.seats[ev.target].kind === 'bot') setTimeout(() => this.say(ev.target, key, 'angry', 1.2), 3200).unref?.();
+      return;
+    }
+    // ataque devolvido por um espelho: quem lançou reclama
+    if (ev.reflected) {
+      if (this.seats[ev.seat] && this.seats[ev.seat].kind === 'bot') setTimeout(() => this.say(ev.seat, 'abReflected', 'angry', 1.4), 1500).unref?.();
+      return;
+    }
     if (!key) return;
     const caster = this.seats[ev.seat];
     if (caster && caster.kind === 'bot' && caster.controller === 'ai') {
@@ -879,7 +984,7 @@ class Table {
       if (forMaster) Object.assign(base, { playerId: s.playerId, autopilotDifficulty: s.autopilotDifficulty || 'normal' });
     } else if (s.kind === 'bot') {
       Object.assign(base, {
-        name: s.displayName, botId: s.botId, title: BOTS[s.botId].title, controller: s.controller,
+        name: s.displayName, botId: s.botId, title: BOTS[s.botId].title, character: !!BOTS[s.botId].character, controller: s.controller,
         difficulty: s.difficulty, online: true,
       });
       base.abilities = this.abilityChips(i);
@@ -920,7 +1025,8 @@ class Table {
       if (Number.isInteger(want) && want >= 0 && want < this.n && this.seats[want].kind !== 'empty') pov = want;
       spectate = { open: !!isMaster || this.openCards, pov };
     }
-    const viewSeat = mySeat >= 0 ? mySeat : ctrl >= 0 ? ctrl : pov;
+    // o bot controlado pelo Mestre tem prioridade sobre o lugar próprio dele (que a IA segura)
+    const viewSeat = ctrl >= 0 ? ctrl : mySeat >= 0 ? mySeat : pov;
     const canAct = seated && this.canActFor(viewSeat, player, isMaster);
     const game = this.match ? E.getView(this.match, seated || spectate.open ? viewSeat : null) : null;
     if (game && !canAct) game.legal = null;
@@ -953,10 +1059,10 @@ class Table {
         controlledSeat: ctrl >= 0 ? ctrl : null,
         viewSeat,
         canAct,
-        role: mySeat >= 0 ? 'player' : ctrl >= 0 ? 'master-bot' : isMaster ? 'master' : 'spectator',
+        role: ctrl >= 0 ? 'master-bot' : mySeat >= 0 ? 'player' : isMaster ? 'master' : 'spectator',
         spectating: !seated,
         muted: this.muted.has(player.id),
-        autopilot: mySeat >= 0 ? !!this.seats[mySeat].autopilot : false,
+        autopilot: mySeat >= 0 && ctrl < 0 ? !!this.seats[mySeat].autopilot : false,
         abilities: canAct ? this.abilityStatusesFor(viewSeat) : [],
       },
       game,

@@ -22,6 +22,7 @@
  */
 const C = require('../truco/cards');
 const E = require('../truco/engine');
+const AB = require('../truco/abilities');
 const { BOTS, DIFFICULTIES } = require('./personalities');
 
 const rand = Math.random;
@@ -57,7 +58,7 @@ function buildContext(view, threats = []) {
     hands[(me + 2) % 4] = h.partnerCards.slice();
     for (const c of h.partnerCards) known.add(c);
   }
-  // cartas vistas legitimamente: pela Telepatia do próprio bot ou pela Clarividência do parceiro,
+  // cartas vistas legitimamente: pela Telepatia do próprio bot ou pela Sentinela (dele ou do parceiro),
   // que em dupla mostra a mão do alvo aos dois
   for (const seen of h.visions || (h.vision ? [h.vision] : [])) {
     if (!seen || !Array.isArray(seen.cards) || hands[seen.seat] !== null) continue;
@@ -134,10 +135,35 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
     for (let s = 0; s < n; s++) if (teamOf(s) === team && hands[s]) t += handScore(hands[s], pw);
     return t;
   };
+  // Habilidades de uso limitado (magias, Mãos Fantasmas, Carta na Manga...) são da partida inteira:
+  // ninguém gasta todas numa mão só. Cada adversário recebe, por simulação, um orçamento de usos
+  // para esta mão (quase sempre 0, 1 ou 2), dividido entre as habilidades limitadas dele. Sem isso
+  // o bot supunha a Elsa queimando seis cartas na mesma mão e corria de todo truco.
+  // A média de usos por mão (t.rate) vem do que cada um já fez nesta partida: quem nunca gasta
+  // as magias passa a ser temido cada vez menos; quem gasta muito continua sendo levado a sério.
+  const budget = {};
+  const spend = (t) => {
+    if (!t.uses) return 1; // de recarga: uma vez por mão, se estiver pronta
+    if (budget[t.seat] === undefined && t.rate === Infinity) budget[t.seat] = 2; // pior caso (Sentinela)
+    if (budget[t.seat] === undefined) {
+      const mean = clamp(t.rate ?? 0.75, 0.05, 1.6);
+      const p0 = Math.exp(-mean);
+      const p1 = mean * p0;
+      const r = rand();
+      budget[t.seat] = r < p0 ? 0 : r < p0 + p1 ? 1 : 2;
+    }
+    const k = Math.min(budget[t.seat], t.uses);
+    budget[t.seat] -= k;
+    return k;
+  };
   for (const t of threats) {
     if (rand() >= aware) continue;
     const oh = hands[t.seat];
     if (!oh || !oh.length) continue;
+    // marca e espelhos são defensivos/de apoio: não mudam a mão sorteada
+    if (t.ability === 'marca' || t.ability === 'espelho' || t.ability === 'sentinela') continue;
+    const times = spend(t);
+    if (times <= 0) continue;
     switch (t.ability) {
       case 'moldar':
       case 'falsificacao': {
@@ -148,6 +174,7 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
         break;
       }
       case 'manga': {
+        if (times <= 0) break;
         const wi = worstOf(oh, pw);
         const used = new Set();
         for (const hh of hands) if (hh) for (const c of hh) used.add(c);
@@ -161,6 +188,7 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
         break;
       }
       case 'pancada':
+      case 'martelada':
       case 'pancada_rapida': {
         // só compensa para ele se a mão da equipe dele for pior que a nossa
         if (teamScore(teamOf(t.seat)) >= teamScore(myTeam)) break;
@@ -200,15 +228,17 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
         break;
       }
       case 'cerveja': {
-        const b = ourBest();
-        if (b) hands[b.seat].splice(b.i, 1);
+        for (let k = 0; k < (t.double ? 2 : 1); k++) {
+          const b = ourBest();
+          if (b) hands[b.seat].splice(b.i, 1);
+        }
         break;
       }
       case 'gota_fogo':
       case 'relampago':
       case 'fluxo_gelo': {
         // magias da Elsa: cada uso destrói uma carta sorteada de alguém da nossa equipe
-        for (let k = 0; k < Math.max(1, Math.min(2, t.uses || 1)); k++) {
+        for (let k = 0; k < times * (t.double ? 2 : 1); k++) {
           const cands = ours.filter((s) => hands[s] && hands[s].some((c) => !(s === me && c === reserved)));
           if (!cands.length) break;
           const s = cands[Math.floor(rand() * cands.length)];
@@ -221,7 +251,7 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
         // Extração Sombria: ele ganha cópias de cartas já jogadas (sorteadas); conta-se até duas por mão
         const played = [];
         for (const tr of ctx.h.tricks || []) for (const p of tr.plays || []) if (p.card && !p.covered && !played.includes(p.card)) played.push(p.card);
-        for (let k = 0; k < Math.max(1, Math.min(2, t.uses || 1)); k++) {
+        for (let k = 0; k < times; k++) {
           const pool = played.filter((c) => !oh.includes(c));
           if (!pool.length) break;
           oh.push(pool[Math.floor(rand() * pool.length)]);
@@ -230,7 +260,7 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
       }
       case 'maos_fantasmas': {
         // Mãos Fantasmas: cada uso tira uma carta sorteada de alguém da nossa equipe e a põe na mão dele
-        for (let k = 0; k < Math.max(1, Math.min(2, t.uses || 1)); k++) {
+        for (let k = 0; k < times * (t.double ? 2 : 1); k++) {
           const cands = ours.filter((s) => hands[s] && hands[s].some((c) => !(s === me && c === reserved)));
           if (!cands.length) break;
           const s = cands[Math.floor(rand() * cands.length)];
@@ -240,8 +270,9 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
         }
         break;
       }
-      case 'comer_vira': {
-        // Comer Vira: a mão fica sem manilha. Ela só come se isso melhorar a equipe dela em relação à nossa.
+      case 'comer_vira':
+      case 'molhar_vira': {
+        // Comer Vira / Molhar Vira: a mão fica sem manilha. Ela só come se isso melhorar a equipe dela em relação à nossa.
         if (!ctx.mr) break;
         const cur = forced.__pw || pw;
         const flat = (c) => C.cardPower(c, null);
@@ -257,7 +288,7 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
         // Troca Rápida: a vira (e a manilha) muda. Ela troca às cegas e, se não gostar,
         // troca de novo: fica com a manilha que for melhor para a mão dela.
         let cur = forced.__pw || pw;
-        for (let k = 0; k < Math.max(1, Math.min(2, t.uses || 1)); k++) {
+        for (let k = 0; k < times; k++) {
           const ranks = C.RANKS.filter((r) => r !== ctx.mr);
           const nr = ranks[Math.floor(rand() * ranks.length)];
           const npw = (c) => C.cardPower(c, nr);
@@ -569,9 +600,14 @@ function decideBet(ctx, cfg) {
   const proposed = view.legal.bet;
   if (!proposed) return null;
   const { my, opp, target } = scoreContext(view);
+  // Ordem do General: o adversário foi obrigado a correr do próximo truco (pontos certos) ou a aceitar
+  const ordered = (h.orders || []).filter((o) => teamOf(o.target) !== teamOf(ctx.me));
+  if (ordered.some((o) => o.kind === 'correr')) return { type: 'bet', bluff: false, p: 1 };
   // a Sentinela Espectral do parceiro gritou: a mão está perdida, não é hora de pedir nada
   if (h.sentinel && h.sentinel.alert) return null;
   const p = clamp(winProbability(ctx, d.samples, {}) + noise(d.noise + per.variance * 0.5), 0, 1);
+  // ele vai ter que aceitar: vale pedir sempre que a chance de ganhar passa da metade
+  if (ordered.some((o) => o.kind === 'aceitar') && p >= 0.55) return { type: 'bet', bluff: false, p };
   let threshold = 0.74 - per.aggression + (d.askShift || 0);
   if (opp + proposed >= target && my + h.value < target) threshold += 0.06 + per.caution;
   if (my + proposed >= target) threshold -= 0.04;
@@ -604,7 +640,9 @@ function decideResponse(ctx, cfg) {
   const pend = h.pending;
   const { my, opp, target } = scoreContext(view);
   const modelOpp = d.modelOpponents || per.readsOpponents;
-  const br = modelOpp ? opponentBluffRate(cfg.memory, view) : 0.2;
+  // taxa de blefe: o que já se viu na mesa e o que a frequência de pedidos obriga a supor
+  const seen = modelOpp ? opponentBluffRate(cfg.memory, view) : 0.2;
+  const br = modelOpp ? Math.max(seen, impliedBluffRate(cfg.memory, view, pend.bySeat)) : seen;
   let p = winProbability(ctx, d.samples, { oppAsked: true, oppBluffRate: br, qCenter: d.qCenter, qScale: d.qScale });
   p = clamp(p + noise(d.noise + per.variance * 0.5) - d.gullible, 0, 1);
   // a sentinela do parceiro viu todas as cartas e gritou: o bot quase não acredita mais na mão
@@ -685,6 +723,38 @@ function forgeChoices(mine, mr) {
  * @param statuses lista de situações (AB.status) das habilidades prontas
  * @returns {{ability:string, target?:number, cardId?:string, toCard?:string}|null}
  */
+/**
+ * Ordem do General: as opções vêm do servidor (st.orders: alvo → [{ id, ok, favor }]). Prioridade:
+ * fazer o adversário atacar o próprio parceiro; obrigá-lo a ajudar com a pior carta; com mão forte,
+ * mandar aceitar o próximo truco (e pedir em seguida); com mão fraca e o truco na mão, mandar correr
+ * (e pedir: pontos certos); proibir habilidades de quem tem ataque pronto; ou a carta forte virada.
+ */
+function decideOrder(view, cfg, st, k) {
+  const h = view.hand;
+  const targets = Object.keys(st.orders).map(Number).filter((t) => (st.targets || []).includes(t));
+  if (!targets.length) return null;
+  if (k.diff === 'easy' && !k.chance(0.45)) return null;
+  // quem ainda vai jogar nesta vaza primeiro
+  targets.sort((a, b) => Number(k.played.has(a)) - Number(k.played.has(b)) || (h.counts[b] - h.counts[a]));
+  const ok = (t, id, favor) => (st.orders[t] || []).find((o) => o.id === id && o.ok && (favor === undefined || o.favor === favor));
+  const pick = (id, favor) => { for (const t of targets) { const o = ok(t, id, favor); if (o) return { ability: 'ordem', target: t, order: id, ...(id === 'ajudar' ? { favor: o.favor } : {}) }; } return null; };
+  if (k.diff === 'easy') {
+    const all = [];
+    for (const t of targets) for (const o of st.orders[t]) if (o.ok) all.push({ ability: 'ordem', target: t, order: o.id, ...(o.id === 'ajudar' ? { favor: o.favor } : {}) });
+    return all.length ? all[Math.floor(Math.random() * all.length)] : null;
+  }
+  const canBetNow = !!(view.legal && view.legal.bet);
+  const threats = cfg.threats || [];
+  const strong = k.bestP >= 9 && k.avg >= 5.5;
+  const weak = k.avg <= 3.5 && k.bestP <= 7;
+  return pick('atacar')
+    || (k.worstP <= 5 ? pick('ajudar', view.seat) || pick('ajudar') : null)
+    || (strong && (canBetNow || h.value < 3) ? pick('aceitar') : null)
+    || (weak && canBetNow && h.value <= 3 ? pick('correr') : null)
+    || (targets.some((t) => threats.some((x) => x.seat === t && (AB.TARGETED[x.ability] || AB.TABLE[x.ability]))) ? pick('calar') : null)
+    || (k.sharp || k.chance(0.6) ? pick('virar') : null);
+}
+
 function decideAbility(view, cfg = {}, statuses = []) {
   const list = (Array.isArray(statuses) ? statuses : [statuses]).filter((st) => st && st.usable);
   if (!list.length || !view || !view.hand || !view.legal || !view.legal.play) return null;
@@ -704,6 +774,24 @@ function decideAbility(view, cfg = {}, statuses = []) {
   const played = new Set(h.tricks[trickNo].plays.map((p) => p.seat));
   const stakes = h.value >= 3;
   const by = Object.fromEntries(list.map((st) => [st.id, st]));
+  const myTeam = teamOf(view.seat);
+  // espelhos do outro lado devolvem o que for contra quem eles protegem (ou, protegendo a mesa, as
+  // habilidades de mesa): os bots espertos não atacam ali (o Fácil às vezes esquece)
+  const enemyMirrors = (h.mirrors || []).filter((mi) => teamOf(mi.seat) !== myTeam);
+  if (enemyMirrors.length && !(diff === 'easy' && chance(0.3))) {
+    const guarded = (t) => enemyMirrors.some((mi) => mi.ward === t || (mi.ward === 'team' && teamOf(mi.seat) === teamOf(t)));
+    const tableGuarded = enemyMirrors.some((mi) => mi.ward === 'table');
+    for (const id of Object.keys(by)) {
+      if (AB.TABLE[id] && tableGuarded) { delete by[id]; continue; }
+      if (!AB.TARGETED[id]) continue;
+      const free = (by[id].targets || []).filter((t) => !guarded(t));
+      if (free.length) by[id] = { ...by[id], targets: free };
+      else delete by[id];
+    }
+  }
+  if (!Object.keys(by).length) return null;
+  // adversário marcado pela nossa equipe (Marca da Reverberação): o próximo golpe nele vale dobrado
+  const markedByUs = new Set((h.marks || []).filter((mk) => teamOf(mk.by) === myTeam).map((mk) => mk.target));
   // habilidades com usos limitados por partida (Pancada, Carta na Manga): os
   // bots espertos guardam para quando a mão vale mais ou a partida aperta
   const sc = view.score || [0, 0];
@@ -722,10 +810,78 @@ function decideAbility(view, cfg = {}, statuses = []) {
   };
   // alvo: quem ainda vai jogar nesta vaza; depois, quem tem mais cartas
   const target = (st, pool = st.targets) => pool.slice().sort((a, b) =>
+    (Number(markedByUs.has(b)) - Number(markedByUs.has(a))) ||
     (Number(played.has(a)) - Number(played.has(b))) || (h.counts[b] - h.counts[a]) || (Math.random() - 0.5))[0];
+  const flat = (c) => C.cardPower(c, null);
+
+  // ---- habilidades dos personagens jogáveis (quando sentam como bots) e as novas das NPCs
+  // Sentinela Espectral: no começo da mão revela as mãos adversárias para ele e o parceiro
+  if (by.sentinela && (diff === 'easy' ? chance(0.4) : trickNo === 0 || chance(0.6))) return { ability: 'sentinela' };
+  // Espelho das Preces Negadas: quando os adversários têm habilidades prontas contra nós ou contra a mesa.
+  // Protege a mesa se o perigo maior vem das habilidades de mesa; senão, ele mesmo (ou o parceiro).
+  if (by.espelho) {
+    const threats = cfg.threats || [];
+    const aimed = threats.filter((t) => AB.TARGETED[t.ability] && t.ability !== 'ordem').length;
+    const onTable = threats.filter((t) => AB.TABLE[t.ability]).length;
+    const danger = aimed + onTable > 0;
+    if (danger ? (diff !== 'easy' || chance(0.5)) : chance(diff === 'easy' ? 0.12 : 0.05)) {
+      const wards = by.espelho.wards || [view.seat];
+      let ward = onTable > aimed && wards.includes('table') ? 'table' : view.seat;
+      // em dupla, às vezes protege o parceiro (quando ele tem mais cartas para perder)
+      const ally = view.n === 4 ? (view.seat + 2) % 4 : null;
+      if (ward !== 'table' && ally !== null && wards.includes(ally) && (h.counts[ally] > h.counts[view.seat] || chance(diff === 'easy' ? 0.5 : 0.3))) ward = ally;
+      return { ability: 'espelho', ward };
+    }
+  }
+  // Ordem do General (Seirios): escolhe o alvo e a ordem que mais rende agora
+  if (by.ordem && by.ordem.orders) {
+    const want = decideOrder(view, cfg, by.ordem, { diff, sharp, chance, played, bestP, avg, worstP, stakes });
+    if (want) return want;
+  }
+  // Marca da Reverberação: num adversário que ainda vai jogar (o eco vem do parceiro ou dos espelhos)
+  if (by.marca && (diff === 'easy' ? chance(0.3) : sharp ? trickNo <= 1 || chance(0.5) : chance(0.45))) {
+    const pool = by.marca.targets.filter((t) => !played.has(t));
+    return { ability: 'marca', target: target(by.marca, pool.length ? pool : by.marca.targets) };
+  }
+  // Reflexão: ofusca quem ainda vai jogar nesta vaza (recarrega a cada mão)
+  if (by.reflexao) {
+    const pool = by.reflexao.targets.filter((t) => !played.has(t));
+    if (pool.length && (sharp ? true : chance(diff === 'easy' ? 0.3 : 0.6))) return { ability: 'reflexao', target: target(by.reflexao, pool) };
+  }
+  // Magias da Elsa: destroem uma carta sorteada; gastas quando a mão vale mais ou cedo na mão
+  for (const id of ['gota_fogo', 'relampago', 'fluxo_gelo']) {
+    if (by[id] && spare(by[id]) && (diff === 'easy' ? chance(0.3) : stakes || (trickNo <= 1 && chance(0.45)) || chance(0.15))) return { ability: id, target: target(by[id]) };
+  }
+  // Mãos Fantasmas: rouba de quem ainda vai jogar
+  if (by.maos_fantasmas && spare(by.maos_fantasmas) && (diff === 'easy' ? chance(0.35) : stakes || avg <= 5 || chance(0.3))) {
+    return { ability: 'maos_fantasmas', target: target(by.maos_fantasmas) };
+  }
+  // Extração Sombria: há uma carta forte na mesa para copiar
+  if (by.extracao && spare(by.extracao)) {
+    const pool = [];
+    for (const tr of h.tricks) for (const p of tr.plays) if (p.card && !p.covered && !mine.includes(p.card) && !pool.includes(p.card)) pool.push(p.card);
+    if (pool.some((c) => pw(c) > worstP) && (diff === 'easy' ? chance(0.4) : pool.some((c) => pw(c) >= 8) || chance(0.3))) return { ability: 'extracao' };
+  }
+  // Comer Vira / Molhar Vira: sem manilha na mão e com cartas comuns fortes, a mão sem manilha favorece
+  for (const id of ['comer_vira', 'molhar_vira']) {
+    if (!by[id] || !h.vira) continue;
+    const hasManilha = mine.some((c) => pw(c) >= 10);
+    const bestFlat = Math.max(...mine.map(flat));
+    if (!hasManilha && (bestFlat >= 8 ? (diff !== 'easy' || chance(0.5)) : diff === 'easy' && chance(0.2))) return { ability: id };
+  }
+  // Troca Rápida: sem manilha e com mão fraca, vale tentar outra vira
+  if (by.troca_rapida && h.vira && spare(by.troca_rapida) && !mine.some((c) => pw(c) >= 10) && avg <= 5 && chance(diff === 'easy' ? 0.3 : 0.6)) {
+    return { ability: 'troca_rapida' };
+  }
+  // Moldar Sombras: como a Falsificação, a pior carta vira a melhor que ele ainda não tem
+  if (by.moldar && (diff === 'easy' ? chance(0.4) : worstP <= (sharp ? 5 : 4) && (stakes || trickNo <= 1 || chance(0.5)))) {
+    const opts = forgeChoices(mine, h.manilhaRank);
+    const k = sharp ? 0 : Math.floor(Math.random() * Math.min(opts.length, diff === 'easy' ? 6 : 2));
+    if (opts[k]) return { ability: 'moldar', cardId: worstCard, toCard: opts[k] };
+  }
 
   // Telepatia: no começo da mão, para saber o que o adversário tem
-  // (se o parceiro já mostra a mão de um adversário pela Clarividência, ela lê a mente do outro)
+  // (se o parceiro já mostra a mão de um adversário pela Sentinela, ela lê a mente do outro)
   const seenNow = h.visions || (h.vision ? [h.vision] : []);
   const unread = by.telepatia ? by.telepatia.targets.filter((t) => !seenNow.some((x) => x.seat === t)) : [];
   if (by.telepatia && unread.length && !seenNow.some((x) => !x.shared) && (diff === 'easy' ? chance(0.4) : trickNo === 0 || chance(0.5))) {
@@ -760,9 +916,9 @@ function decideAbility(view, cfg = {}, statuses = []) {
   if (by.manga && spare(by.manga) && (diff === 'easy' ? chance(0.4) : worstP <= (sharp ? 6 : 5) + (stakes ? 1 : 0))) {
     return { ability: 'manga', cardId: worstCard };
   }
-  // Pancada: mão fraca, melhor embaralhar tudo
-  if (by.pancada && spare(by.pancada) && mine.length >= 2 && (diff === 'easy' ? chance(0.35) : avg <= (sharp ? 3.5 : 3))) {
-    return { ability: 'pancada' };
+  // Pancada / Martelada / Pancada Rápida: mão fraca, melhor embaralhar tudo
+  for (const id of ['pancada', 'martelada', 'pancada_rapida']) {
+    if (by[id] && spare(by[id]) && mine.length >= 2 && (diff === 'easy' ? chance(0.35) : avg <= (sharp ? 3.5 : 3))) return { ability: id };
   }
   // Substituição: com a mente do alvo lida (Telepatia na mesma vez), ela sabe se a troca compensa
   if (by.substituicao && h.vision && by.substituicao.targets.includes(h.vision.seat) && h.vision.cards.length) {
@@ -777,6 +933,29 @@ function decideAbility(view, cfg = {}, statuses = []) {
     if (use) return { ability: 'substituicao', target: target(by.substituicao) };
   }
   return null;
+}
+
+/**
+ * Com que frequência os adversários pedem truco (memória pública da mesa). Quem pede em quase
+ * toda mão não pode estar sempre com a mão boa: pelo menos parte desses pedidos é blefe, mesmo
+ * que o bot nunca chegue a ver as cartas (correndo, ele não vê). Devolve a taxa de blefe que essa
+ * frequência obriga a supor.
+ */
+function impliedBluffRate(memory, view, seat = null) {
+  if (!memory || !memory.opp) return 0;
+  let hands = 0;
+  let asked = 0;
+  for (let s = 0; s < view.n; s++) {
+    if (teamOf(s) === teamOf(view.seat)) continue;
+    if (seat !== null && view.n === 2 && s !== seat) continue;
+    const st = memory.opp[s];
+    if (st) { hands += st.hands || 0; asked += st.askedHands || 0; }
+  }
+  if (view.n === 4) hands = Math.max(1, hands / 2); // a dupla conta como um só pedidor por mão
+  if (hands < 3) return 0;
+  // uma mão realmente boa aparece em cerca de 30% das mãos; o resto dos pedidos é blefe
+  const rate = (asked + 0.6) / (hands + 2);
+  return clamp((rate - 0.32) / Math.max(rate, 0.01), 0, 0.82);
 }
 
 /** Registra (memória pública) que um jogador aceitou, aumentou ou correu de um pedido. */
@@ -799,6 +978,12 @@ function observeHand(memory, view, askerSeats = []) {
   const h = view.hand;
   const mr = h.manilhaRank;
   const askers = new Set(askerSeats);
+  // quantas mãos cada um jogou e em quantas pediu (vale mesmo quando ninguém viu as cartas)
+  for (let s = 0; s < (view.n || 0); s++) {
+    const st = (memory.opp[s] = memory.opp[s] || { asks: 0, bluffs: 0 });
+    st.hands = (st.hands || 0) + 1;
+    if (askers.has(s)) st.askedHands = (st.askedHands || 0) + 1;
+  }
   for (const s of askers) {
     const shown = [];
     for (const t of h.tricks) for (const p of t.plays) if (p.seat === s && p.card && !p.covered) shown.push(p.card);
@@ -811,4 +996,5 @@ function observeHand(memory, view, askerSeats = []) {
   return memory;
 }
 
-module.exports = { decide, decideAbility, observeHand, observeResponse, winProbability, buildContext, heuristicPlay, applyThreats, knownEffects };
+module.exports = {
+  decideOrder, decide, decideAbility, observeHand, observeResponse, winProbability, buildContext, heuristicPlay, applyThreats, knownEffects, impliedBluffRate };
