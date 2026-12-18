@@ -845,7 +845,7 @@ class Table {
       clarividencia: 'abVision', reflexao: 'abBlind', pancada: 'abPancada', manga: 'abManga', substituicao: 'abSubst', moldar: 'abSombra',
       telepatia: 'abTelepatia', substituicao_total: 'abSubstTotal', persuasao: 'abPersuasao', falsificacao: 'abFalsif', cerveja: 'abCerveja',
       gota_fogo: 'abDestroy', relampago: 'abDestroy', fluxo_gelo: 'abDestroy', pancada_rapida: 'abPancada', troca_rapida: 'abVira',
-      sentinela: 'abSentinel', maos_fantasmas: 'abSteal', comer_vira: 'abEat',
+      sentinela: 'abSentinel', maos_fantasmas: 'abSteal', comer_vira: 'abEat', extracao: 'abSombra',
     }[ev.ability];
     if (!key) return;
     const caster = this.seats[ev.seat];

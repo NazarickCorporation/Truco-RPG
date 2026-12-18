@@ -349,7 +349,9 @@ test('Moldar Sombras: a carta forjada segue a Substituição e não vaza quando 
   const s = AB.useAbility(m, 1, 'substituicao', {}, rng);
   assert.ok(s.ok && s.data.swapped);
   assert.equal(s.data.got, '3p');
-  assert.deepEqual(m.hand.forged, [{ seat: 1, card: '3p', kind: 'sombra' }]);
+  // a marca muda de assento junto com a carta e continua registrando quem a criou
+  assert.deepEqual(m.hand.forged, [{ seat: 1, card: '3p', kind: 'sombra', by: 0 }]);
+  assert.equal(E.getView(m, 1).hand.myForged, null, 'quem recebeu a carta não vê a marca de sombra');
   // jogada coberta não revela que era de sombra
   m.hand.tricks[0].plays = [{ seat: 0, card: 'Kc', covered: false }];
   m.hand.cards[0] = m.hand.cards[0].filter((c) => c !== 'Kc');

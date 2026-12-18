@@ -47,6 +47,10 @@
  *    jogar, ela continua com ele nas mãos seguintes (m.ghost), até 4 ao mesmo tempo.
  *  - Comer Vira (Luci): ela come a vira. Até o fim da mão não existe manilha
  *    (nem Zap): as cartas valem só pela ordem comum.
+ *  - Extração Sombria (Makoto): extrai a sombra de uma carta que já foi jogada
+ *    na mesa nesta mão (por ele ou por qualquer outro). Sorteia-se primeiro a
+ *    força (fraca, média ou forte), depois a carta. A sombra é uma carta EXTRA
+ *    na mão dele, cópia da original, e se desfaz no fim da mão se não for jogada.
  *
  * Passiva:
  *  - Honestidade (Leni): com ela na mesa, NENHUMA habilidade funciona, para
@@ -95,6 +99,10 @@ const ABILITIES = {
   moldar: {
     id: 'moldar', name: 'Moldar Sombras', avatars: ['andarilho'], bots: [], cooldown: 6, target: 'forge',
     short: 'Transforma uma carta sua em qualquer carta que você quiser.',
+  },
+  extracao: {
+    id: 'extracao', name: 'Extração Sombria', avatars: ['andarilho'], bots: [], cooldown: null, uses: 6, target: null,
+    short: 'Extrai a sombra de uma carta já jogada na mesa: uma carta extra, sorteada.',
   },
   substituicao: {
     id: 'substituicao', name: 'Substituição', avatars: [], bots: ['dalia'], cooldown: 4, target: 'opponent',
@@ -337,6 +345,9 @@ function blockReason(m, seat, abilityId) {
   if (VISION[abilityId] && h.vision && h.vision[seat] != null) return 'Você já está vendo as cartas de alguém.';
   if (abilityId === 'sentinela' && h.sentinel && h.sentinel[seat]) return 'A Sentinela Espectral já está vigiando esta mão.';
   if (abilityId === 'comer_vira' && !h.vira) return 'A vira já foi comida nesta mão.';
+  if (abilityId === 'extracao' && !shadowPool(m, seat).length) {
+    return playedCards(h).length ? 'Você já tem a sombra de todas as cartas jogadas nesta mão.' : 'Ainda não há carta jogada na mesa para extrair a sombra.';
+  }
   if (abilityId === 'troca_rapida' && !h.vira) return 'Não há vira para trocar: ela foi comida.';
   if (a.target === 'opponent' && targetsFor(m, seat, abilityId).length === 0) {
     if (abilityId === 'reflexao') return 'Os adversários já estão ofuscados.';
@@ -386,6 +397,25 @@ function relocateForged(h, rng) {
 
 function drawRandom(arr, rng) {
   return arr[rng(arr.length)];
+}
+
+/** Cartas que já foram jogadas abertas nesta mão (as viradas não têm rosto: não deixam sombra). */
+function playedCards(h) {
+  const out = [];
+  for (const t of h.tricks) for (const p of t.plays) if (p.card && !p.covered && !out.includes(p.card)) out.push(p.card);
+  return out;
+}
+
+/** De quais cartas jogadas o assento ainda pode extrair a sombra (as que ele não tem na mão). */
+function shadowPool(m, seat) {
+  const h = m.hand;
+  return playedCards(h).filter((c) => !h.cards[seat].includes(c));
+}
+
+/** Força de uma carta para o sorteio da Extração Sombria: fraca (4 a 7), média (Q, J, K) ou forte (A, 2, 3 e manilhas). */
+function tierOf(card, mr) {
+  const p = C.cardPower(card, mr);
+  return p <= 3 ? 'fraca' : p <= 6 ? 'media' : 'forte';
 }
 
 function resolveTarget(m, seat, abilityId, params) {
@@ -566,6 +596,23 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
       data.target = r.target;
       break;
     }
+    case 'extracao': {
+      // sorteia primeiro a força (entre as que existem na mesa), depois a carta: nem ele escolhe
+      const pool = shadowPool(m, seat);
+      const tiers = ['fraca', 'media', 'forte'].filter((t) => pool.some((c) => tierOf(c, h.manilhaRank) === t));
+      const tier = drawRandom(tiers, rng);
+      const card = drawRandom(pool.filter((c) => tierOf(c, h.manilhaRank) === tier), rng);
+      const hand = h.cards[seat];
+      hand.push(card);
+      // é uma carta nova, feita de sombra: tem o verso dele e a marca de cópia (aparece quando for jogada)
+      setOrigin(h, seat, card, seat);
+      if (!h.forged) h.forged = [];
+      h.forged.push({ seat, card, kind: 'sombra', by: seat });
+      // público: só que ele ganhou uma carta. De qual carta veio a sombra, só ele sabe.
+      ev({ count: hand.length });
+      Object.assign(data, { card, tier, index: hand.length - 1 });
+      break;
+    }
     case 'sentinela': {
       // o espírito fica visível para todos; o que ele conclui (h.sentinel[seat].alert) é calculado
       // por server/ai/sentinel.js e só chega a quem invocou e ao parceiro
@@ -647,7 +694,7 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
       setOrigin(h, seat, to, keep);
       if (!h.forged) h.forged = [];
       h.forged = h.forged.filter((f) => !(f.seat === seat && f.card === old));
-      h.forged.push({ seat, card: to, kind: FORGE_KIND[abilityId] });
+      h.forged.push({ seat, card: to, kind: FORGE_KIND[abilityId], by: seat });
       ev({ index: idx });
       Object.assign(data, { index: idx, oldCard: old, newCard: to });
       break;
@@ -731,7 +778,7 @@ module.exports = {
   isImmune,
   honestyAtTable,
   applyImmunity,
-  usesLeft, totalUses, applyOwners, ghostCards,
+  usesLeft, totalUses, applyOwners, ghostCards, playedCards, shadowPool, tierOf,
   couldUseThisHand,
   ABILITIES, abilitiesForAvatar, abilitiesForBot, abilityForAvatar, abilityForBot, list,
   status, useAbility, readyIn, blockReason, remainingDeck, targetsFor,

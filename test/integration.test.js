@@ -611,7 +611,7 @@ test('Misumi Makoto pela rede: escolhe o personagem novo e molda uma carta sem v
     const t = srv.game.tables.get(tableId);
     // garante a vez do Makoto
     let v = await u.waitView((x) => x.game && x.game.phase === 'playing');
-    assert.deepEqual(v.you.abilities.map((a) => a.id), ['moldar']);
+    assert.deepEqual(v.you.abilities.map((a) => [a.id, a.uses]), [['moldar', null], ['extracao', 6]]);
     if (v.game.hand.turn !== 0) {
       const ov = await o.waitView((x) => x.game && x.game.legal && x.game.legal.play);
       await o.req({ t: 'play', cardId: ov.game.hand.myCards[0] });
@@ -629,6 +629,35 @@ test('Misumi Makoto pela rede: escolhe o personagem novo e molda uma carta sem v
     assert.equal(leak, false, 'o adversário não soube da carta nova');
     // Luci tentando usar a habilidade do Makoto: recusado (a dela é outra e não é a vez dela)
     assert.equal((await o.req({ t: 'ability' })).ok, false);
+
+    // Extração Sombria: sem carta na mesa não há sombra; depois que a Luci joga, ele extrai a sombra dela
+    const h = t.match.hand;
+    h.cards = [['4p', '5c', '6o'], ['3p', '2c', 'Ao']];
+    h.origin = h.cards.map((cs, seat) => Object.fromEntries(cs.map((c) => [c, seat])));
+    h.forged = []; h.vira = '7o'; h.manilhaRank = 'Q';
+    h.mao = 1; h.turn = 1; h.tricks = [{ leader: 1, plays: [], winnerTeam: null, winnerSeat: null }]; h.results = [];
+    t.changed();
+    assert.ok((await o.req({ t: 'play', cardId: '3p' })).ok);
+    v = await u.waitView((x) => x.game.hand.turn === 0 && x.game.hand.myCards.length === 3 && x.game.hand.tricks[0].plays.length === 1);
+    assert.equal(v.you.abilities.find((a) => a.id === 'extracao').usable, true);
+    o.clear();
+    const ex = await u.req({ t: 'ability', ability: 'extracao' });
+    assert.ok(ex.ok, ex.error);
+    assert.deepEqual({ card: ex.data.card, tier: ex.data.tier }, { card: '3p', tier: 'forte' });
+    v = await u.waitView((x) => x.game.hand.myCards.length === 4);
+    assert.deepEqual(v.game.hand.myForged, [{ card: '3p', kind: 'sombra' }]);
+    assert.equal(v.you.abilities.find((a) => a.id === 'extracao').usesLeft, 5);
+    // o adversário só fica sabendo que ele ganhou uma carta
+    const pub = (await o.waitFor((x) => x.t === 'events' && x.events.some((e) => e.ability === 'extracao'))).events.find((e) => e.ability === 'extracao');
+    assert.deepEqual(Object.keys(pub).sort(), ['ability', 'count', 'handNo', 'seat', 'type']);
+    const vo = await o.waitView((x) => x.game.hand.counts[0] === 4);
+    assert.equal(vo.game.hand.myForged, null);
+    assert.ok(!['4p', '5c', '6o'].some((c) => JSON.stringify(o.inbox).includes(`"${c}"`)), 'as cartas dele continuam escondidas');
+    // a sombra jogada aparece como sombra para todos e empata com a original
+    assert.ok((await u.req({ t: 'play', cardId: '3p' })).ok);
+    const seen = await o.waitFor((x) => x.t === 'events' && x.events.some((e) => e.type === 'play' && e.seat === 0));
+    assert.equal(seen.events.find((e) => e.type === 'play' && e.seat === 0).forged, 'sombra');
+    assert.equal(seen.events.find((e) => e.type === 'trick').winnerTeam, 'tie');
     for (const x of [m, u, o]) x.close();
   } finally { await srv.stop(); }
 });

@@ -217,6 +217,17 @@ function applyThreats(ctx, hands, aware, reserved, forced) {
         }
         break;
       }
+      case 'extracao': {
+        // Extração Sombria: ele ganha cópias de cartas já jogadas (sorteadas); conta-se até duas por mão
+        const played = [];
+        for (const tr of ctx.h.tricks || []) for (const p of tr.plays || []) if (p.card && !p.covered && !played.includes(p.card)) played.push(p.card);
+        for (let k = 0; k < Math.max(1, Math.min(2, t.uses || 1)); k++) {
+          const pool = played.filter((c) => !oh.includes(c));
+          if (!pool.length) break;
+          oh.push(pool[Math.floor(rand() * pool.length)]);
+        }
+        break;
+      }
       case 'maos_fantasmas': {
         // Mãos Fantasmas: cada uso tira uma carta sorteada de alguém da nossa equipe e a põe na mão dele
         for (let k = 0; k < Math.max(1, Math.min(2, t.uses || 1)); k++) {

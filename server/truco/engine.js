@@ -467,6 +467,7 @@ function getView(m, seat = null) {
     sentinels: Object.keys(h.sentinel || {}).map(Number),
     sentinel: null,
     myGhosts: null,
+    myForged: null,
     blind: false,
     vision: null,
     visions: null,
@@ -510,6 +511,11 @@ function getView(m, seat = null) {
     if (v.hand.myCards && m.ghost && m.ghost[seat] && m.ghost[seat].length) {
       const mine = m.ghost[seat].filter((c) => v.hand.myCards.includes(c));
       if (mine.length) v.hand.myGhosts = mine;
+    }
+    // Cartas de sombra (ou falsificadas) que o próprio jogador criou e ainda tem na mão: só ele vê a marca
+    if (v.hand.myCards && h.forged && h.forged.length) {
+      const own = h.forged.filter((f) => f.seat === seat && f.by === seat && v.hand.myCards.includes(f.card)).map((f) => ({ card: f.card, kind: f.kind || 'sombra' }));
+      if (own.length) v.hand.myForged = own;
     }
     // Persuasão: o próprio jogador sabe qual carta vai sair virada
     if (isPersuaded(m, seat) && v.hand.myCards && v.hand.myCards.length) {
