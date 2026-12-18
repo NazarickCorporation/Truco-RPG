@@ -396,7 +396,9 @@ export class FX {
       const t = now - b.start;
       const total = 0.25 + b.hold + 0.35;
       if (t > total) { this.banners.splice(i, 1); continue; }
-      const base = Math.max(2, Math.floor((Math.min(W * (portrait ? 1.5 : 1), H * 1.8) * (b.small ? 0.05 : 0.11)) / 7)) * b.scale;
+      // (nomes compridos, como EXTRAÇÃO SOMBRIA, encolhem para caber na largura da tela do celular)
+      const fit = Math.max(1, Math.floor((W * 0.95) / b.spr.width));
+      const base = Math.min(fit, Math.max(2, Math.floor((Math.min(W * (portrait ? 1.5 : 1), H * 1.8) * (b.small ? 0.05 : 0.11)) / 7)) * b.scale);
       let s = base;
       let alpha = 1;
       if (t < 0.25) s = base * (2.2 - 1.2 * (t / 0.25));

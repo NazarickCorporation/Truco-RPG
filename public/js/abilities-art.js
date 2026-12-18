@@ -44,6 +44,11 @@ export const ABILITY_INFO = {
     short: 'Transforma uma carta sua em qualquer carta que você quiser.',
     long: 'Makoto escolhe uma das suas cartas de sombra e a molda na carta que quiser, até mesmo o Zap. A sombra é uma cópia: se a carta verdadeira estiver com outro jogador e as duas caírem na mesma vaza, elas empatam. Ao ser jogada aberta, a carta moldada aparece na mesa envolta em sombra.',
   },
+  extracao: {
+    id: 'extracao', avatar: 'andarilho', name: 'Extração Sombria', cooldown: null, uses: 6, color: '#9a8cf0',
+    short: 'Extrai a sombra de uma carta já jogada na mesa: uma carta extra, sorteada.',
+    long: 'Makoto puxa a sombra de uma carta que já foi jogada aberta na mesa nesta mão, por ele ou por qualquer outro jogador, e ela vira uma carta de sombras extra na mão dele: uma cópia da original, que joga com a mesma força. Ele não escolhe: sorteia-se primeiro a força (fraca, média ou forte) e depois a carta. Só ele sabe de qual carta veio a sombra; os outros veem apenas que ele ficou com uma carta a mais, e a cópia aparece como sombra quando é jogada. Cartas viradas não deixam sombra, e ele não pode ter duas cópias da mesma carta. A sombra que não for jogada se desfaz no fim da mão. Sem recarga: são 6 usos por partida, quantos quiser na mesma vez.',
+  },
   substituicao: {
     id: 'substituicao', bots: ['dalia'], name: 'Substituição', cooldown: 4, color: '#c77dff',
     short: 'Troca a pior carta dela pela melhor carta de um adversário.',
@@ -343,6 +348,29 @@ ICONS.honestidade = {
     '.....kggggk.....',
     '......kkkk......',
     '................',
+  ],
+};
+
+// Makoto: a sombra se soltando de uma carta da mesa
+ICONS.extracao = {
+  pal: { k: '#0a0612', s: '#3a2a78', p: '#b4a8ff', v: '#8a78e8', w: '#f7f0dc', r: '#c0392b' },
+  rows: [
+    '................',
+    '......kkkkkkk...',
+    '......ksssssk...',
+    '......kspsssk...',
+    '......ksssssk...',
+    '..v...ksspssk...',
+    '...v..ksssssk...',
+    '..v...kkkkkkk...',
+    '...v....v.......',
+    '.kkkkkkk..v.....',
+    '.kwwwwwk.v......',
+    '.kwrwwwk........',
+    '.kwwwwwk........',
+    '.kwwrwwk........',
+    '.kwwwwwk........',
+    '.kkkkkkk........',
   ],
 };
 

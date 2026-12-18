@@ -525,8 +525,8 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 /* Mãos Fantasmas: com cartas extras a mão passa de três. As cartas se sobrepõem para caber na
    largura disponível (--avail) e abrem em leque (o ângulo de cada uma vem do script). */
 .hand { --cw: 132px; --avail: 470px; }
-.hand[data-n="4"] { --gaps: 3; } .hand[data-n="5"] { --gaps: 4; } .hand[data-n="6"] { --gaps: 5; } .hand[data-n="7"] { --gaps: 6; }
-.hand[data-n="4"] .hand-card, .hand[data-n="5"] .hand-card, .hand[data-n="6"] .hand-card, .hand[data-n="7"] .hand-card {
+.hand[data-n="4"] { --gaps: 3; } .hand[data-n="5"] { --gaps: 4; } .hand[data-n="6"] { --gaps: 5; } .hand[data-n="7"] { --gaps: 6; } .hand[data-n="8"] { --gaps: 7; } .hand[data-n="9"] { --gaps: 8; }
+.hand[data-n="4"] .hand-card, .hand[data-n="5"] .hand-card, .hand[data-n="6"] .hand-card, .hand[data-n="7"] .hand-card, .hand[data-n="8"] .hand-card, .hand[data-n="9"] .hand-card {
   margin: 0 min(-2px, calc((var(--cw) - (var(--avail) - var(--cw)) / var(--gaps)) / -2));
   transform: rotate(var(--rot, 0deg)) translateY(var(--dy, 0px));
 }
@@ -534,9 +534,19 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .ghost-tag {
   position: absolute; left: 50%; bottom: 30%; transform: translateX(-50%);
   font-size: 20px; line-height: 1; color: #062a26; background: #8ff0dc; padding: 1px 6px 3px;
-  box-shadow: 0 0 0 2px var(--ink), 0 0 10px rgba(143, 240, 220, 0.8); white-space: nowrap; pointer-events: auto;
+  box-shadow: 0 0 0 2px var(--ink), 0 0 10px rgba(143, 240, 220, 0.8); white-space: nowrap;
 }
+/* as etiquetas nunca recebem o toque: com as cartas sobrepostas, o toque tem de chegar à carta de baixo */
+.ghost-tag, .forge-tag, .manilha-tag { pointer-events: none; }
 .hand-card.ghost-in { animation: ghost-in 1.5s ease-out both; }
+/* Extração Sombria: a carta nova se forma de sombra, subindo da mesa */
+.hand-card.shadow-in { animation: shadow-in 1.4s ease-out both; }
+@keyframes shadow-in {
+  0% { transform: translate(0, -40vh) scale(0.3); opacity: 0; filter: brightness(0) blur(3px) drop-shadow(0 0 18px #7a68c8); }
+  35% { opacity: 0.8; filter: brightness(0) blur(1px) drop-shadow(0 0 20px #7a68c8); }
+  70% { transform: translate(0, -14px) scale(1.06); opacity: 1; filter: brightness(0.35) drop-shadow(0 0 16px #a898ff); }
+  100% { transform: rotate(var(--rot, 0deg)) translateY(var(--dy, 0px)); opacity: 1; filter: drop-shadow(0 6px 0 rgba(0,0,0,0.45)); }
+}
 @keyframes ghost-in {
   0% { transform: translate(0, -62vh) scale(0.45) rotate(-18deg); opacity: 0; filter: brightness(2.2) drop-shadow(0 0 18px #8ff0dc); }
   25% { opacity: 0.75; }
@@ -921,6 +931,7 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .btn.ability.ab-persuasao { background: #4a3210; --ab: #ffd27a; }
 .btn.ability.ab-falsificacao { background: #3a1a0e; --ab: #f0cf6a; }
 .btn.ability.ab-cerveja { background: #4a3008; --ab: #ffc850; }
+.btn.ability.ab-extracao { background: #150f26; --ab: #9a8cf0; }
 .btn.ability.ab-sentinela { background: #10284e; --ab: #8ad8ff; }
 .btn.ability.ab-maos_fantasmas { background: #0e3a38; --ab: #8ff0dc; }
 .btn.ability.ab-comer_vira { background: #4a2a0e; --ab: #ffc27a; }
@@ -1253,5 +1264,5 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 @media (prefers-reduced-motion: reduce) {
   .hand.playable .hand-card, .btn.truco, .logo-main, .status-banner.mine { animation: none; }
   .btn.ability.ready, .bg-flare, .bg-label, .plate-vision img, #hud.vision-on::before, #hud.mind-on::before, .hand-card.forced, .hand.forge-pick .hand-card, .hand-card.deck-sombra img, .hand-card.deck-sombra::before, .hand-card.deck-violeta img, .hand-card.deck-violeta::after, .hand-card.deck-luxo::after, .hand-card.deck-elemental img, .hand-card.deck-alcateia::after, .sentinel-chip img, .sentinel-chip.alert { animation: none !important; }
-  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in, .hand-card.shadow-morph, .hand-card.forge-morph, .soaked-ghost, .destroy-ghost, .destroy-ghost::after, .vira-box.swapped, .vira-box.swapped .vira-card, .hand-card.ghost-in, .steal-ghost, .steal-ghost .sg-hand, .vira-box.chomped, #hud.sentinel-scream::after { animation-duration: 0.01s !important; }
+  .hand.shuffling .hand-card, .hand-card.manga-in, .hand-card.subst-in, .hand-card.shadow-morph, .hand-card.forge-morph, .soaked-ghost, .destroy-ghost, .destroy-ghost::after, .vira-box.swapped, .vira-box.swapped .vira-card, .hand-card.ghost-in, .hand-card.shadow-in, .steal-ghost, .steal-ghost .sg-hand, .vira-box.chomped, #hud.sentinel-scream::after { animation-duration: 0.01s !important; }
 }

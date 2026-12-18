@@ -334,7 +334,9 @@ export class GameUI {
       if (sp && sp.hands[vs]) { cards = sp.hands[vs]; specHidden = true; }
       else cards = Array.from({ length: h1.counts[vs] }, () => null); // mesa de cartas fechadas: só os versos
     }
-    const specForged = (id) => (sp && sp.forged ? sp.forged.find((f) => f.seat === vs && f.card === id) : null);
+    // cartas de sombra ou falsificadas: quem assiste com as cartas abertas vê todas; o jogador vê as que ele mesmo criou
+    const myForged = (h1 && h1.myForged) || [];
+    const specForged = (id) => (sp && sp.forged ? sp.forged.find((f) => f.seat === vs && f.card === id) : null) || myForged.find((f) => f.card === id) || null;
     const playable = !!(view.you.canAct && legal.play);
     const deck = vs !== null && vs !== undefined ? deckForSeat(view.seats[vs]) : 'normal';
     // cada carta com o verso de quem a recebeu na distribuição (muda depois de Pancada e Substituições)
@@ -354,14 +356,16 @@ export class GameUI {
     // Mãos Fantasmas: cartas roubadas que continuam com o jogador até serem jogadas
     const ghosts = (h1 && h1.myGhosts) || [];
     const ghostIn = this.ghostIn && now < this.ghostIn.until ? this.ghostIn.card : null;
-    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${ghosts.join('')}${ghostIn || ''}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${origins ? origins.join('') : ''}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}|${this.abilityMode}|${this.activeAbility}|${morph ? morph.newCard : ''}|${forced || ''}|${view.you.spectating ? `S${specHidden ? 1 : 0}${sp && sp.forged ? sp.forged.map((f) => f.seat + f.card).join('') : ''}` : ''}`;
+    // Extração Sombria: a carta de sombra que acabou de chegar
+    const shadowIn = this.shadowIn && now < this.shadowIn.until ? this.shadowIn.card : null;
+    const key = `${h1 ? h1.no : 0}|${cards.join(',')}|${ghosts.join('')}${ghostIn || ''}|${myForged.map((f) => f.card).join('')}${shadowIn || ''}|${blind}|${playable}|${this.covered}|${h1 && h1.manilhaRank}|${this.selected}|${deck}|${origins ? origins.join('') : ''}|${picking}|${swap ? swap.newCard : ''}|${shuffling}|${watched}|${!!(h1 && h1.blind)}|${subst}|${this.abilityMode}|${this.activeAbility}|${morph ? morph.newCard : ''}|${forced || ''}|${view.you.spectating ? `S${specHidden ? 1 : 0}${sp && sp.forged ? sp.forged.map((f) => f.seat + f.card).join('') : ''}` : ''}`;
     this.handAreaEl.classList.toggle('spectating', !!view.you.spectating);
     if (key === this.handKey) return;
-    const isNewHand = !this.handKey.startsWith(`${h1 ? h1.no : 0}|`) && cards.length === 3 + ghosts.length && !ghostIn;
+    const isNewHand = !this.handKey.startsWith(`${h1 ? h1.no : 0}|`) && cards.length === 3 + ghosts.length && !ghostIn && !shadowIn;
     this.handKey = key;
     clear(this.handEl);
     // com cartas extras a mão passa de três: as cartas se sobrepõem para caber
-    this.handEl.dataset.n = String(Math.min(7, cards.length));
+    this.handEl.dataset.n = String(Math.min(9, cards.length));
     this.handEl.classList.toggle('playable', playable);
     this.handEl.classList.toggle('covered-mode', this.covered && legal.cover);
     this.handEl.classList.toggle('manga-pick', picking && this.abilityMode === 'manga');
@@ -385,16 +389,16 @@ export class GameUI {
       const cdeck = deckAt(i);
       if (cards.length >= 4) {
         const off = i - (cards.length - 1) / 2;
-        style['--rot'] = `${(off * (cards.length >= 6 ? 3.5 : 5)).toFixed(1)}deg`;
-        style['--dy'] = `${Math.round(off * off * (cards.length >= 6 ? 2.2 : 3.5))}px`;
+        style['--rot'] = `${(off * (cards.length >= 8 ? 2.6 : cards.length >= 6 ? 3.5 : 5)).toFixed(1)}deg`;
+        style['--dy'] = `${Math.round(off * off * (cards.length >= 8 ? 1.5 : cards.length >= 6 ? 2.2 : 3.5))}px`;
       }
       if (cdeck === 'madeira') style['--glow'] = id ? SUIT_GLOW[id[1]].css : SUIT_GLOW.p.css;
       if (cdeck === 'elemental') style['--glow'] = id ? ELEMENT_CSS[id[1]] : ELEMENT_CSS.p;
-      const el = h('button.hand-card.deck-' + cdeck + (cdeck !== deck ? '.foreign' : '') + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand && !shuffling ? '.deal-in' : '') + (swapped ? '.manga-in' : '') + (substIn ? '.subst-in' : '') + (morphed ? (morph.kind === 'falsificacao' ? '.forge-morph' : '.shadow-morph') : '') + (forced && id === forced ? '.forced' : '') + (id && ghosts.includes(id) ? '.ghost-card' : '') + (id && id === ghostIn ? '.ghost-in' : ''),
+      const el = h('button.hand-card.deck-' + cdeck + (cdeck !== deck ? '.foreign' : '') + (manilha ? '.manilha' : '') + (this.selected === i ? '.selected' : '') + (isNewHand && !shuffling ? '.deal-in' : '') + (swapped ? '.manga-in' : '') + (substIn ? '.subst-in' : '') + (morphed ? (morph.kind === 'falsificacao' ? '.forge-morph' : '.shadow-morph') : '') + (forced && id === forced ? '.forced' : '') + (id && ghosts.includes(id) ? '.ghost-card' : '') + (id && id === ghostIn ? '.ghost-in' : '') + (id && id === shadowIn ? '.shadow-in' : ''),
         { 'aria-label': label, title: label, disabled: !playable, onclick: () => this.onCardClick(i, id) },
         h('img', { src: cardDataURL(id, { size: 'lg', manilha, deck: cdeck }), alt: label, draggable: false }),
         manilha ? h('span.manilha-tag', id[1] === 'p' ? 'ZAP' : 'MANILHA') : null,
-        id && ghosts.includes(id) ? h('span.ghost-tag', { title: 'Carta roubada pelas Mãos Fantasmas: se você não jogar, ela continua com você na próxima mão' }, 'EXTRA') : null,
+        id && ghosts.includes(id) ? h('span.ghost-tag', 'EXTRA') : null,
         id && specForged(id) ? h('span.forge-tag.' + specForged(id).kind, specForged(id).kind === 'sombra' ? 'SOMBRA' : 'FALSA') : null,
         blind ? h('span.blind-tag', '?') : null);
       for (const [k, v] of Object.entries(style)) el.style.setProperty(k.startsWith('--') ? k : k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), v);
@@ -885,6 +889,15 @@ export class GameUI {
       if (id === 'moldar') this.burstOnHandCard(d.index, 'shadow', '#a898ff');
       else this.burstOnHandCard(d.index, 'spark', '#ffd24a');
     }
+    if (id === 'extracao' && d.card) {
+      const tier = { fraca: 'fraca', media: 'média', forte: 'forte' }[d.tier] || d.tier;
+      this.shadowIn = { card: d.card, until: Date.now() + 1500 };
+      toast(`Extração Sombria: a sombra do ${cardName(d.card, mr)} (carta ${tier}) agora é uma carta extra na sua mão.`, 'success', 5200);
+      this.handKey = '';
+      if (this.view) this.renderHand(this.view);
+      setTimeout(() => this.burstOnHandCard(d.index, 'shadow', '#a898ff'), 650);
+      setTimeout(() => { this.handKey = ''; if (this.view) this.renderHand(this.view); }, 1550);
+    }
     if (id === 'maos_fantasmas') {
       if (d.card) {
         this.ghostIn = { card: d.card, until: Date.now() + 1900 };
@@ -1027,6 +1040,9 @@ export class GameUI {
         break;
       case 'moldar':
         if (!mine) toast(`${who} moldou uma de suas cartas nas sombras!`, 'warn', 4000);
+        break;
+      case 'extracao':
+        if (!mine) toast(`${who} extraiu a sombra de uma carta da mesa e ficou com uma carta a mais.`, 'warn', 4400);
         break;
       case 'falsificacao':
         if (!mine) toast(`${who} falsificou uma das cartas dele!`, 'warn', 4000);

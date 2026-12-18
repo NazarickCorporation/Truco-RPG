@@ -4,7 +4,7 @@ import { h, clear, modal, toast, button } from './dom.js';
 import { portraitURL } from '../characters.js';
 import { difficultyLabel } from './game.js';
 
-const ABILITY_NAMES = { sentinela: 'Sentinela Espectral', maos_fantasmas: 'Mãos Fantasmas', comer_vira: 'Comer Vira', gota_fogo: 'Gota de Fogo', relampago: 'Relâmpago', fluxo_gelo: 'Fluxo de Gelo', pancada_rapida: 'Pancada Rápida', troca_rapida: 'Troca Rápida', clarividencia: 'Clarividência', reflexao: 'Reflexão', pancada: 'Pancada', manga: 'Carta na Manga', substituicao: 'Substituição', moldar: 'Moldar Sombras', telepatia: 'Telepatia', substituicao_total: 'Substituição Total', persuasao: 'Persuasão', falsificacao: 'Falsificação', cerveja: 'Jogar Cerveja', honestidade: 'Honestidade' };
+const ABILITY_NAMES = { extracao: 'Extração Sombria', sentinela: 'Sentinela Espectral', maos_fantasmas: 'Mãos Fantasmas', comer_vira: 'Comer Vira', gota_fogo: 'Gota de Fogo', relampago: 'Relâmpago', fluxo_gelo: 'Fluxo de Gelo', pancada_rapida: 'Pancada Rápida', troca_rapida: 'Troca Rápida', clarividencia: 'Clarividência', reflexao: 'Reflexão', pancada: 'Pancada', manga: 'Carta na Manga', substituicao: 'Substituição', moldar: 'Moldar Sombras', telepatia: 'Telepatia', substituicao_total: 'Substituição Total', persuasao: 'Persuasão', falsificacao: 'Falsificação', cerveja: 'Jogar Cerveja', honestidade: 'Honestidade' };
 
 const STATUS = { waiting: 'Aguardando', playing: 'Em jogo', paused: 'Pausada', finished: 'Finalizada' };
 const TURN_OPTIONS = [[0, 'Sem limite'], [15, '15 s'], [20, '20 s'], [30, '30 s'], [45, '45 s'], [60, '60 s'], [90, '90 s'], [120, '2 min']];

@@ -155,6 +155,7 @@ function eventSounds(events) {
         else if (ev.ability === 'reflexao') app.sfx('ab_reflexao');
         else if (ev.ability === 'manga') app.sfx('ab_manga');
         else if (ev.ability === 'moldar') app.sfx('ab_moldar');
+        else if (ev.ability === 'extracao') app.sfx('ab_extracao');
         else if (ev.ability === 'substituicao') app.sfx(ev.swapped ? 'ab_substituicao' : 'ab_subst_fail');
         else if (ev.ability === 'telepatia') app.sfx('ab_telepatia');
         else if (ev.ability === 'substituicao_total') app.sfx('ab_subst_total');

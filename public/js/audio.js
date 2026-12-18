@@ -405,6 +405,7 @@ export class AudioEngine {
       case 'ab_persuasao': this.abPersuade(t, out); break;
       case 'ab_falsificacao': this.abForge(t, out); break;
       case 'ab_cerveja': this.abBeer(t, out); break;
+      case 'ab_extracao': this.abExtract(t, out); break;
       case 'ab_sentinela': this.abSentinel(t, out); break;
       case 'ab_grito': this.abScream(t, out); break;
       case 'ab_fantasmas': this.abGhostHands(t, out); break;
@@ -526,6 +527,25 @@ export class AudioEngine {
       s.connect(b); b.connect(gs); gs.connect(out); s.start(t0, Math.random()); s.stop(t0 + 0.06);
     }
     this.whoosh(t + 0.3, 0.9, 700, 2400, 0.08, out, 1);
+  }
+
+  // Extração Sombria: um sopro ao contrário puxa a sombra da mesa, com um grave curto e duas notas escuras.
+  abExtract(t, out) {
+    const c = this.ctx;
+    const n = this.noiseSrc(); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3;
+    bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(2400, t + 0.7);
+    const gn = c.createGain(); gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.16, t + 0.66); gn.gain.linearRampToValueAtTime(0.0001, t + 0.74);
+    n.connect(bp); bp.connect(gn); gn.connect(out); n.start(t, Math.random()); n.stop(t + 0.8);
+    for (const [f, det] of [[61.7, 0], [92.5, 7]]) {
+      const o = c.createOscillator(); o.type = 'sawtooth'; o.detune.value = det; o.frequency.setValueAtTime(f * 1.4, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.5);
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.07, t + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+      o.connect(lp); lp.connect(g); g.connect(out); o.start(t); o.stop(t + 1.15);
+    }
+    [58, 65].forEach((m, i) => this.bell(midi(m), t + 0.78 + i * 0.13, 0.06, 0.8, out, i ? 0.4 : -0.4));
+    const s = this.noiseSrc(); const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = 3400; b.Q.value = 2;
+    const gs = c.createGain(); this.env(gs, t + 0.76, 0.001, 0.2, 0.04);
+    s.connect(b); b.connect(gs); gs.connect(out); s.start(t + 0.76, Math.random()); s.stop(t + 0.84);
   }
 
   // Sentinela Espectral: um sopro frio sobe, três notas de vidro e um sussurro que fica no ar.

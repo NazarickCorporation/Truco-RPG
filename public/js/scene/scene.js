@@ -454,6 +454,25 @@ export class Scene {
         } else this.pancadaImpact(me ? bottom : this.sourceOf(ev.seat), ev);
         break;
       }
+      case 'extracao': {
+        // as sombras das cartas jogadas se soltam da mesa, juntam-se numa carta e vão para a mão dele.
+        // Saem de todas as cartas ao mesmo tempo: só ele sabe de qual veio a cópia.
+        const now = performance.now() / 1000;
+        const fan = me ? { x: W / 2, y: H * 0.86, w: W * 0.08 } : this.sourceOf(ev.seat);
+        const mid = this.screenOf(0, WORLD.tableY + 0.05, 1.05);
+        this.fx.banner('EXTRAÇÃO SOMBRIA', { color: '#b4a8ff', outline: '#07040e', inner: '#f0ecff', scale: 0.52, hold: 1.1, y: 0.28 });
+        this.fx.doFlash('rgba(6,2,14,0.5)', 0.8);
+        if (caster) { caster.play('think'); caster.hideExtraUntil = now + 0.95; }
+        for (let i = 0; i < 5; i++) later(i * 90, () => this.fx.burst(mid.x + (Math.random() - 0.5) * 90 * u, mid.y + (Math.random() - 0.5) * 22 * u, 12, 'shadow', u));
+        this.fx.ring(mid.x, mid.y, { color: '#7a68c8', radius: 46 * u, dur: 0.7, u, squash: 0.45 });
+        this.fx.beam(mid, fan, { kind: 'motes', colors: ['#3a2a78', '#7a68c8', '#b4a8ff'], dur: 0.7, delay: 0.25, width: 3, u, curve: me ? 0.1 : -0.2, count: 30 });
+        this.flights.push({ quiet: true, from: { x: mid.x, y: mid.y, w: 14 * u }, to: { ...fan, w: fan.w || 22 * u }, start: now + 0.3, dur: 0.65, deck: this.deckOf(ev.seat), spin: 3, glow: '#7a68c8' });
+        later(950, () => {
+          this.fx.burst(fan.x, fan.y, 34, 'shadow', u);
+          this.fx.flare(fan.x, fan.y, { color: '168,152,255', radius: 24 * u, dur: 0.6, rays: 6 });
+        });
+        break;
+      }
       case 'sentinela': {
         // o espírito surge de um redemoinho frio ao lado de quem invocou e passa a flutuar ao redor dele
         const now = performance.now() / 1000;
