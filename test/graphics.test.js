@@ -75,6 +75,9 @@ test('cartas em alta resolução: todo baralho tem tema, e os índices usam os c
   const [lw, lh] = hd.HD_SIZES.lg, [sw, sh] = hd.HD_SIZES.sm;
   assert.ok(lw >= 264 && Math.abs(lw / lh - 44 / 62) < 0.01, 'carta grande');
   assert.ok(sw >= 120 && Math.abs(sw / sh - 22 / 30) < 0.01, 'carta pequena');
+  // cartas da mesa: o mesmo desenho da pequena, com o dobro de pixels
+  const [mw, mh] = hd.HD_SIZES.md;
+  assert.ok(mw >= 2 * sw && Math.abs(mw / mh - sw / sh) < 0.005, 'carta da mesa');
   assert.equal(art.isSmoothDeck('normal'), true);
 });
 
@@ -104,4 +107,53 @@ test('sprites dos personagens: WebP HD com transparência e as proporções de s
   // o jogo carrega os WebP
   const chars = fs.readFileSync(path.join(PUB, 'js/characters.js'), 'utf8');
   assert.ok(!/_(seated|full|portrait)\.png/.test(chars), 'characters.js sem os PNG antigos');
+});
+
+test('cartas jogadas na mesa: nítidas e legíveis (quase de frente, sem a redução anisotrópica que borrava)', () => {
+  const src = fs.readFileSync(path.join(PUB, 'js/scene/scene.js'), 'utf8');
+  const m = src.match(/export const PLAY_SQUASH = ([\d.]+), PLAY_PERSP = ([\d.]+);/);
+  assert.ok(m, 'constantes da carta jogada');
+  assert.ok(+m[1] >= 0.65 && +m[1] <= 1, 'altura suficiente para ler o índice');
+  assert.ok(+m[2] <= 0.5, 'só um pouco da inclinação do tampo (não fica torta)');
+  const body = src.slice(src.indexOf('  drawTableCards(now) {'), src.indexOf('  drawEatenVira('));
+  assert.ok(/cardCanvas\(p\.covered \? null : p\.card, \{ size: 'md'/.test(body), 'carta jogada desenhada do tamanho md');
+  assert.ok(/readable: true/.test(body), 'carta jogada no modo legível');
+  const rot = body.match(/rot: \(hashRot\(key\) - 0\.5\) \* ([\d.]+)/);
+  assert.ok(rot && +rot[1] <= 0.06, 'giro aleatório pequeno');
+  assert.ok(/img = scaledCard\(img, /.test(src), 'imagem reduzida para o tamanho da tela antes de desenhar');
+});
+
+// maior y dos pontos de um caminho SVG absoluto (os pontos de controle limitam a curva)
+function pathMaxY(d) {
+  const tok = d.match(/[MLHVQCZ]|-?\d*\.?\d+/g);
+  let cmd = 'M', x = 0, y = 0, maxY = -Infinity, minX = Infinity, maxX = -Infinity;
+  const pt = (px, py) => { x = px; y = py; maxY = Math.max(maxY, py); minX = Math.min(minX, px); maxX = Math.max(maxX, px); };
+  for (let i = 0; i < tok.length;) {
+    if (/[A-Z]/.test(tok[i])) { cmd = tok[i++]; if (cmd === 'Z') continue; }
+    const n = () => Number(tok[i++]);
+    if (cmd === 'M' || cmd === 'L') pt(n(), n());
+    else if (cmd === 'H') pt(n(), y);
+    else if (cmd === 'V') pt(x, n());
+    else if (cmd === 'Q') { pt(n(), n()); pt(n(), n()); }
+    else if (cmd === 'C') { pt(n(), n()); pt(n(), n()); pt(n(), n()); }
+    else i++;
+  }
+  return { maxY, minX, maxX };
+}
+
+test('cartas da mesa: o naipe do Valete não gruda no gancho do J e as figuras mostram o naipe grande', async () => {
+  const { CARD_GLYPHS } = await mod('js/card-glyphs.js');
+  const src = fs.readFileSync(path.join(PUB, 'js/cards-hd.js'), 'utf8');
+  const cap = Number(src.match(/const CAP = (\d+);/)[1]);
+  const block = src.slice(src.indexOf("  if (size !== 'lg') {"), src.indexOf('  // índices nos dois cantos'));
+  // índice: letra com base em 44 e altura 34; naipe pequeno de 22 (unidades de uma carta de 120 de largura)
+  assert.match(block, /rankText\(ctx, r, 22 \* ks, 44 \* ks, 34 \* ks\)/);
+  assert.match(block, /suit\(ctx, s, 22 \* ks, \(SM_SUIT_Y\[r\] \|\| 64\) \* ks, 22 \* ks\)/);
+  const jY = Number(src.match(/const SM_SUIT_Y = \{ J: (\d+)/)[1]);
+  const j = pathMaxY(CARD_GLYPHS.bold.glyphs.J.d);
+  const hookBottom = 44 + (j.maxY * 34) / cap;
+  assert.ok(hookBottom > 50, 'o J desce abaixo da linha (é por isso que o naipe precisa descer)');
+  assert.ok(jY - 11 >= hookBottom + 2, `naipe do J (topo ${jY - 11}) abaixo do gancho (${hookBottom.toFixed(1)})`);
+  // naipe grande embaixo em todas as cartas da mesa, figuras incluídas (é o naipe que decide a manilha)
+  assert.match(block, /\n    \}\n    suit\(ctx, s, 74 \* ks, 112 \* ks, 60 \* ks\);\n    return;/);
 });

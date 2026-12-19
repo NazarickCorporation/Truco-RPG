@@ -53,14 +53,14 @@ A partir da versão 1.5.0, o navegador sempre confere se há arquivos novos, e a
 npm test        # requer Node 22+ (os testes de integração usam o WebSocket nativo do Node)
 ```
 
-São 202 testes. Eles cobrem:
+São 204 testes. Eles cobrem:
 
 | Área | Arquivo |
 |---|---|
 | Força das cartas, manilhas, vira, sequência circular, embaralhamento | `test/cards.test.js` |
 | Distribuição sem duplicatas, vitória das mãos, todos os empates, pontuação, TRUCO/SEIS/NOVE/DOZE, correr, aumentos ilegais, Mão de Onze, Mão de Ferro, cartas cobertas, 1v1 e 2v2, sigilo das cartas, centenas de partidas aleatórias | `test/engine.test.js` |
 | IA: só ações legais, sem acesso a cartas ocultas, decisões coerentes, Difícil vence Fácil | `test/ai.test.js` |
-| Gráficos: o salão renderizado cobre a janela da câmera, imagens e fontes servidas com o tipo certo, todo baralho tem desenho em alta resolução, sprites dos personagens em WebP HD com transparência e as proporções de sempre | `test/graphics.test.js` |
+| Gráficos: o salão renderizado cobre a janela da câmera, imagens e fontes servidas com o tipo certo, todo baralho tem desenho em alta resolução, sprites dos personagens em WebP HD com transparência e as proporções de sempre, cartas jogadas nítidas e legíveis | `test/graphics.test.js` |
 | Habilidades: recarga, uso só na própria vez, alvo em dupla, sigilo da Telepatia, jogada às cegas da Reflexão (inclusive na mão seguinte), Pancada preservando quantidades, Carta na Manga sempre mais forte e vinda do monte, bot ofuscado, Substituição (troca certa, sem troca quando não há carta melhor, alvo em dupla, IA da Dália decidindo só com a própria visão), Moldar Sombras (qualquer carta, validações, cópia que empata com a verdadeira, aura só em jogada aberta, carta forjada acompanhando a Substituição) | `test/abilities.test.js` |
 | Habilidades dos bots: quais habilidades cada bot tem, recargas independentes, várias habilidades diferentes na mesma vez (as de recarga uma vez; Pancada e Carta na Manga repetidas na mesma vaza até acabarem os usos), a IA da Dália encadeando Telepatia e Substituição só quando compensa, Persuasão (carta mais forte sai coberta, inclusive na mão seguinte), Jogar Cerveja (carta some sem ser revelada e não volta pelo monte), passe automático de quem fica sem cartas, Telepatia (visão marcada e usada pela IA), Substituição Total (troca completa e bloqueio com quantidades diferentes), Falsificação (cópia dourada), escolhas válidas da IA para cada habilidade e 12 partidas completas com todas as habilidades | `test/bot-abilities.test.js` |
 | Honestidade da Leni: com ela na mesa nenhuma habilidade funciona para ninguém (adversários, parceiro e habilidades que só mexem nas próprias cartas), com o motivo certo, efeitos em andamento apagados quando ela chega no meio da mão, habilidades de volta quando ela sai, e partidas inteiras sem nenhuma habilidade | `test/honestidade.test.js` |
@@ -441,6 +441,12 @@ Acabamento HD dos personagens (versão 1.21). As artes são "pixel art" feita po
 - **Olhos preservados:** em volta de cada olho (as posições de `eyes` em `public/js/characters.js`) vale uma passada leve, para a pupila e o brilho não se perderem.
 - **Tamanhos:** sentado com 800 px de altura (antes 400), corpo inteiro com 960 (antes 640), retrato com 256 de largura (antes 160), em WebP com transparência. São 3,5 MB no total, contra 8,9 MB dos PNG antigos. As proporções e a caixa de recorte são as mesmas, então cabeça, olhos, mãos e cartas continuam no lugar.
 - **No jogo** (`litSprite` em `public/js/scene/actors.js`): o sprite é desenhado liso (nunca ampliado com pixels duros). Ele também recebe a luz da taverna: tom quente, o lado longe da vela na penumbra, o contorno do lado da vela aceso e a parte de baixo esfumada nas laterais. Isso é feito uma vez por personagem e lugar, sem custo por quadro. A piscada desenha uma pálpebra oval da cor da pele do rosto, já iluminada.
+
+Cartas jogadas na mesa (versão 1.21.1, `drawCardFlat` com `readable` em `public/js/scene/scene.js`). Da cadeira, o tampo achatava a carta a menos da metade da altura e entortava as das laterais; o índice ficava ilegível, ainda mais em tela HiDPI.
+- **De frente:** a carta jogada fica quase de frente para a câmera. A largura vem da perspectiva, a altura é `PLAY_SQUASH` (0,74) da proporção real e ela segue só 30% da inclinação do tampo (`PLAY_PERSP`). O giro aleatório caiu de ±7° para ±1,4°. As do fundo ficam um pouco maiores (`PLAY_SCALE`).
+- **Nítida:** a carta da mesa usa o tamanho `md` (256×350, o mesmo desenho simplificado da `sm`, com o dobro de pixels). Antes de desenhar, ela é reduzida para o tamanho exato da tela em cada eixo (`scaledCard`). Reduzir direto no `drawImage` com a carta achatada e girada fazia o navegador borrar a imagem. A vira e o monte também passam por isso.
+- **Voo:** a carta em voo termina com o mesmo tamanho e a mesma altura da carta pousada.
+- **Figuras (1.21.2):** na carta da mesa, Valete, Dama e Rei mostram o naipe grande embaixo, como as cartas de número (é o naipe que decide a manilha), e o emblema da figura (coroa, tiara, boina com pena) fica pequeno no canto de cima. O gancho do J desce abaixo da linha e cobria o naipe pequeno; agora o naipe do J e o da Q ficam mais abaixo (`SM_SUIT_Y`).
 
 ---
 
