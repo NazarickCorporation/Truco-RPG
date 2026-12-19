@@ -77,3 +77,31 @@ test('cartas em alta resolução: todo baralho tem tema, e os índices usam os c
   assert.ok(sw >= 120 && Math.abs(sw / sh - 22 / 30) < 0.01, 'carta pequena');
   assert.equal(art.isSmoothDeck('normal'), true);
 });
+
+test('sprites dos personagens: WebP HD com transparência e as proporções de sempre (as posições no jogo dependem disso)', () => {
+  const dir = path.join(PUB, 'assets/characters');
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+  // largura do sprite sentado quando ele tinha 400 px de altura (cabeça, olhos e mãos são frações dele)
+  const OLD_SEATED_W = { brena: 436, tovin: 334, oren: 328, elfo: 421, guerreiro: 479, lupina: 569, cartomante: 519, leni: 462, dalia: 419, dara: 472, andarilho: 343, maga: 382, berserk: 454 };
+  for (const id of Object.keys(OLD_SEATED_W)) {
+    assert.ok(meta[id], `meta de ${id}`);
+    for (const kind of ['full', 'seated', 'portrait']) {
+      assert.ok(!fs.existsSync(path.join(dir, `${id}_${kind}.png`)), `${id}_${kind}.png antigo removido`);
+      const buf = fs.readFileSync(path.join(dir, `${id}_${kind}.webp`));
+      assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
+      assert.equal(buf.toString('ascii', 8, 12), 'WEBP');
+      assert.equal(buf.toString('ascii', 12, 16), 'VP8X', `${id}_${kind}: formato estendido`);
+      assert.ok(buf[20] & 0x10, `${id}_${kind}: tem canal alfa`);
+      const w = 1 + buf.readUIntLE(24, 3), h = 1 + buf.readUIntLE(27, 3);
+      assert.deepEqual([w, h], meta[id][kind], `${id}_${kind}: tamanho`);
+    }
+    assert.equal(meta[id].full[1], 960);
+    assert.equal(meta[id].seated[1], 800);
+    assert.equal(meta[id].portrait[0], 256);
+    const [sw, sh] = meta[id].seated;
+    assert.ok(Math.abs(sw / sh - OLD_SEATED_W[id] / 400) < 0.004, `${id}: proporção do sprite sentado`);
+  }
+  // o jogo carrega os WebP
+  const chars = fs.readFileSync(path.join(PUB, 'js/characters.js'), 'utf8');
+  assert.ok(!/_(seated|full|portrait)\.png/.test(chars), 'characters.js sem os PNG antigos');
+});

@@ -8,7 +8,7 @@ Os outros jogadores e os seis bots da casa (Brena, Tovin, Oren, Leni, Dália e D
 - WebSocket próprio (RFC 6455) para o tempo real; os navegadores usam o WebSocket nativo.
 - Todas as regras, cartas, pontos, turnos, bots e permissões são decididos **no servidor**.
 - Cada aventureiro tem **habilidades especiais** com animação e som próprios (Sentinela Espectral, Marca da Reverberação e Espelho das Preces Negadas; Reflexão e Ordem do General; Pancada e Comer Vira; Carta na Manga e Mãos Fantasmas; Moldar Sombras e Extração Sombria; as três magias da Elsa Sylwood e as duas habilidades da Reina). Os bots também têm habilidades: Dara (Martelada), Tovin (Carta na Manga), Oren (Persuasão e Falsificação), Brena (Jogar Cerveja e Molhar Vira) e Dália (Substituição, Telepatia e Substituição Total). A Leni, a única honesta, não usa truques, mas tem a passiva **Honestidade**: com ela na mesa, nenhuma habilidade funciona. Pancada, Martelada e Carta na Manga, que dependem da sorte, têm **usos por partida** em vez de recarga.
-- Arte: os personagens enviados (recortados automaticamente) e, desde a versão 1.19, todo o resto em alta resolução: a taverna renderizada com luz e sombras de verdade, a mesa de madeira com textura e brilho, as cartas vetoriais dos dez baralhos, efeitos suaves e a interface com as fontes Cinzel e Alegreya.
+- Arte: os personagens enviados (recortados automaticamente e, desde a versão 1.21, com acabamento HD e a luz da taverna) e, desde a versão 1.19, todo o resto em alta resolução: a taverna renderizada com luz e sombras de verdade, a mesa de madeira com textura e brilho, as cartas vetoriais dos dez baralhos, efeitos suaves e a interface com as fontes Cinzel e Alegreya.
 - Som: música medieval, burburinho, lareira, madeira rangendo e canecas **sintetizados no navegador** (Web Audio), com volumes separados e botão de silenciar.
 
 ---
@@ -53,14 +53,14 @@ A partir da versão 1.5.0, o navegador sempre confere se há arquivos novos, e a
 npm test        # requer Node 22+ (os testes de integração usam o WebSocket nativo do Node)
 ```
 
-São 201 testes. Eles cobrem:
+São 202 testes. Eles cobrem:
 
 | Área | Arquivo |
 |---|---|
 | Força das cartas, manilhas, vira, sequência circular, embaralhamento | `test/cards.test.js` |
 | Distribuição sem duplicatas, vitória das mãos, todos os empates, pontuação, TRUCO/SEIS/NOVE/DOZE, correr, aumentos ilegais, Mão de Onze, Mão de Ferro, cartas cobertas, 1v1 e 2v2, sigilo das cartas, centenas de partidas aleatórias | `test/engine.test.js` |
 | IA: só ações legais, sem acesso a cartas ocultas, decisões coerentes, Difícil vence Fácil | `test/ai.test.js` |
-| Gráficos: o salão renderizado cobre a janela da câmera, imagens e fontes servidas com o tipo certo, todo baralho tem desenho em alta resolução | `test/graphics.test.js` |
+| Gráficos: o salão renderizado cobre a janela da câmera, imagens e fontes servidas com o tipo certo, todo baralho tem desenho em alta resolução, sprites dos personagens em WebP HD com transparência e as proporções de sempre | `test/graphics.test.js` |
 | Habilidades: recarga, uso só na própria vez, alvo em dupla, sigilo da Telepatia, jogada às cegas da Reflexão (inclusive na mão seguinte), Pancada preservando quantidades, Carta na Manga sempre mais forte e vinda do monte, bot ofuscado, Substituição (troca certa, sem troca quando não há carta melhor, alvo em dupla, IA da Dália decidindo só com a própria visão), Moldar Sombras (qualquer carta, validações, cópia que empata com a verdadeira, aura só em jogada aberta, carta forjada acompanhando a Substituição) | `test/abilities.test.js` |
 | Habilidades dos bots: quais habilidades cada bot tem, recargas independentes, várias habilidades diferentes na mesma vez (as de recarga uma vez; Pancada e Carta na Manga repetidas na mesma vaza até acabarem os usos), a IA da Dália encadeando Telepatia e Substituição só quando compensa, Persuasão (carta mais forte sai coberta, inclusive na mão seguinte), Jogar Cerveja (carta some sem ser revelada e não volta pelo monte), passe automático de quem fica sem cartas, Telepatia (visão marcada e usada pela IA), Substituição Total (troca completa e bloqueio com quantidades diferentes), Falsificação (cópia dourada), escolhas válidas da IA para cada habilidade e 12 partidas completas com todas as habilidades | `test/bot-abilities.test.js` |
 | Honestidade da Leni: com ela na mesa nenhuma habilidade funciona para ninguém (adversários, parceiro e habilidades que só mexem nas próprias cartas), com o motivo certo, efeitos em andamento apagados quando ela chega no meio da mão, habilidades de volta quando ela sai, e partidas inteiras sem nenhuma habilidade | `test/honestidade.test.js` |
@@ -398,9 +398,12 @@ public/
   js/abilities-art.js ícones e textos das habilidades
   assets/           sprites dos personagens, fontes, cenário (assets/scene), ícone
 scripts/
-  prepare_sprites.py  recorta as artes dos personagens (remove fundo, gera sentado/retrato)
+  prepare_sprites.py  recorta as artes dos personagens (remove fundo, acabamento HD, gera sentado/retrato)
   build_font.py       gera a fonte "Taverna Pixel"
   hash-password.js    gera o hash da senha do Mestre
+tools/chars/        filtros em C do acabamento HD dos personagens (prepare_sprites.py compila sozinho)
+  kuwahara.c          Kuwahara anisotrópico: junta o pontilhado da pixel art em pinceladas
+  flowsmooth.c        suaviza ao longo do contorno: tira os degraus do traço e da silhueta
 tools/hd/           cenário em alta resolução (só para quem quiser refazer as imagens)
   textures.py         placa, escudo, estandartes e janelas (Pillow, numpy, OpenCV)
   render_room.c       traçador de raios da taverna (mesma câmera e medidas do jogo)
@@ -422,7 +425,22 @@ python3 table_texture.py ../../public/assets/scene/table_wood.webp
 
 Fontes: Cinzel, Cinzel Decorative e Alegreya, todas na licença SIL Open Font License (os textos das licenças estão em `public/assets/fonts`).
 
-Para trocar as artes dos personagens, coloque as imagens novas como `1.png` a `13.png`, na ordem Brena (Taverneira), Tovin (Garçom), Oren (Taverneiro), Meia Noite, Seirios, Luci, Kennay, Leni (Escrivã), Dália (Ilusionista), Dara (Ferreira), Misumi Makoto (Andarilho), Elsa Sylwood (Maga) e Reina Kurasaki (Berserk). Dá para mandar só algumas (o script pula os números que faltam). Artes com fundo branco ou já transparente funcionam. Depois rode `python3 scripts/prepare_sprites.py <pasta>`, o que requer Pillow, numpy e scipy. As imagens que faltarem são puladas, então dá para refazer só um personagem.
+Para trocar as artes dos personagens, coloque as imagens novas como `1.png` a `13.png`, na ordem Brena (Taverneira), Tovin (Garçom), Oren (Taverneiro), Meia Noite, Seirios, Luci, Kennay, Leni (Escrivã), Dália (Ilusionista), Dara (Ferreira), Misumi Makoto (Andarilho), Elsa Sylwood (Maga) e Reina Kurasaki (Berserk). Dá para mandar só algumas (o script pula os números que faltam). Artes com fundo branco ou já transparente funcionam. Depois rode `python3 scripts/prepare_sprites.py <pasta>`, o que requer Pillow (com WebP), numpy, scipy e gcc. Leva uns 2 minutos para os 13 em 2 núcleos. As imagens que faltarem são puladas, então dá para refazer só um personagem.
+
+Como o recorte tira o fundo branco (versão 1.20):
+- **Fundo em volta:** o branco ligado à borda da imagem.
+- **Buracos de fundo dentro da figura:** entre mechas de cabelo, nas voltas do cipó do cajado, na capa rasgada do Seirios. Conta como buraco o branco neutro, quase todo puro, cercado pelo contorno escuro do desenho, sem nada desenhado dentro e com pelo menos 2 px de espessura. Assim o branco dos olhos, os dentes, as cartas do Kennay e os brilhos finos do metal e do cabelo continuam no lugar.
+- **Lascas finas revisadas à mão:** algumas lascas entre mechas não se distinguem de um brilho fino. Elas ficam listadas em `EXTRA_HOLES`, como pontos da arte original.
+- **Franja do contorno:** o antisserrilhado que mistura o contorno com o branco vira a cor do contorno, com a transparência certa, para não deixar halo claro sobre a taverna escura.
+- **Caixa de recorte:** continua a mesma de antes (no Makoto, a caixa antiga com todo alfa > 0, em `LOOSE_BOX`), para o rosto, as mãos e as cartas dos personagens não mudarem de lugar no jogo.
+- **Artes que já vêm sem fundo** (Tovin, Makoto, Elsa e Reina): usam o alfa delas; o branco que há nelas é desenho.
+
+Acabamento HD dos personagens (versão 1.21). As artes são "pixel art" feita por IA, com degraus e pontilhado, que destoavam do salão em alta resolução. A arte continua a mesma, sem redesenho:
+- **Pontilhado vira pincelada:** filtro de Kuwahara anisotrópico (`tools/chars/kuwahara.c`), com a força pelo tamanho do "pixel" de cada arte (`BLOCK`: 2 na maioria, 3 no Tovin e na Reina, 5 no Makoto).
+- **Degraus somem:** média ao longo da direção do contorno (`tools/chars/flowsmooth.c`), na cor e na transparência. Perto da silhueta, mais duas passadas, com a direção medida numa área maior (segue o contorno inteiro, não cada degrau). Assim o traço de fora fica liso sem amolecer o rosto.
+- **Olhos preservados:** em volta de cada olho (as posições de `eyes` em `public/js/characters.js`) vale uma passada leve, para a pupila e o brilho não se perderem.
+- **Tamanhos:** sentado com 800 px de altura (antes 400), corpo inteiro com 960 (antes 640), retrato com 256 de largura (antes 160), em WebP com transparência. São 3,5 MB no total, contra 8,9 MB dos PNG antigos. As proporções e a caixa de recorte são as mesmas, então cabeça, olhos, mãos e cartas continuam no lugar.
+- **No jogo** (`litSprite` em `public/js/scene/actors.js`): o sprite é desenhado liso (nunca ampliado com pixels duros). Ele também recebe a luz da taverna: tom quente, o lado longe da vela na penumbra, o contorno do lado da vela aceso e a parte de baixo esfumada nas laterais. Isso é feito uma vez por personagem e lugar, sem custo por quadro. A piscada desenha uma pálpebra oval da cor da pele do rosto, já iluminada.
 
 ---
 
