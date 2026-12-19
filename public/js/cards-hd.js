@@ -3,7 +3,8 @@
 // em pixel art: superfície, tinta, verso e detalhes próprios.
 import { CARD_GLYPHS } from './card-glyphs.js';
 
-export const HD_SIZES = { lg: [300, 422], sm: [128, 175] };
+// md: as cartas da mesa (mesmo desenho simplificado da sm, com o dobro de pixels, para ficar nítida em tela HiDPI)
+export const HD_SIZES = { lg: [300, 422], md: [256, 350], sm: [128, 175] };
 
 // ------------------------------------------------------------------ utilidades
 const TAU = Math.PI * 2;
@@ -275,13 +276,16 @@ function drawInk(ctx, fig, id, W, H, size, T, opts = {}) {
   const k = W / 240;
   const col = T.inkColor(s);
   ctx.fillStyle = col;
-  if (size === 'sm') {
+  if (size !== 'lg') {
+    // carta da mesa: índice grande e o naipe grande embaixo, em todas (nas figuras também, é o naipe
+    // que decide a manilha); a figura ganha só um emblema pequeno no canto de cima
     const ks = W / 120;
     rankText(ctx, r, 22 * ks, 44 * ks, 34 * ks);
-    suit(ctx, s, 22 * ks, 64 * ks, 22 * ks);
+    suit(ctx, s, 22 * ks, (SM_SUIT_Y[r] || 64) * ks, 22 * ks);
     if ('KQJ'.includes(r)) {
-      ctx.save(); ctx.translate(80 * ks, 104 * ks); ctx.scale(ks, ks); courtBadge(ctx, r, col); ctx.restore();
-    } else suit(ctx, s, 74 * ks, 112 * ks, 60 * ks);
+      ctx.save(); ctx.translate(88 * ks, 38 * ks); ctx.scale(ks * 0.68, ks * 0.68); courtBadge(ctx, r, col); ctx.restore();
+    }
+    suit(ctx, s, 74 * ks, 112 * ks, 60 * ks);
     return;
   }
   // índices nos dois cantos
@@ -302,6 +306,10 @@ function drawInk(ctx, fig, id, W, H, size, T, opts = {}) {
   }
 }
 
+// o J e a Q descem abaixo da linha (o gancho do J, a cauda da Q): o naipe pequeno vai mais para baixo
+// para não grudar na letra
+const SM_SUIT_Y = { J: 73, Q: 70 };
+
 /** Pequeno emblema da figura para as cartas pequenas (coroa, tiara, boina). */
 function courtBadge(ctx, r, col) {
   ctx.save();
@@ -309,7 +317,13 @@ function courtBadge(ctx, r, col) {
   ctx.beginPath();
   if (r === 'K') { ctx.moveTo(-26, 16); ctx.lineTo(-26, -12); ctx.lineTo(-13, 2); ctx.lineTo(0, -22); ctx.lineTo(13, 2); ctx.lineTo(26, -12); ctx.lineTo(26, 16); ctx.closePath(); ctx.fill(); ctx.fillRect(-28, 20, 56, 8); }
   else if (r === 'Q') { ctx.moveTo(-24, 14); ctx.quadraticCurveTo(0, 0, 24, 14); ctx.lineTo(18, -6); ctx.lineTo(9, 4); ctx.lineTo(0, -20); ctx.lineTo(-9, 4); ctx.lineTo(-18, -6); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.arc(0, -24, 5, 0, TAU); ctx.fill(); ctx.fillRect(-24, 18, 48, 7); }
-  else { ctx.ellipse(-2, 4, 26, 11, -0.15, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.moveTo(8, -2); ctx.bezierCurveTo(16, -22, 30, -28, 36, -24); ctx.bezierCurveTo(28, -20, 20, -12, 14, 2); ctx.closePath(); ctx.fill(); ctx.fillRect(-26, 14, 48, 6); }
+  else {
+    // boina com pena: copa arredondada, aba e a pena subindo para trás
+    ctx.ellipse(-2, 8, 24, 17, 0, Math.PI, TAU); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(-30, 7, 56, 8, 4); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(4, -6); ctx.bezierCurveTo(10, -26, 24, -34, 34, -30); ctx.bezierCurveTo(26, -25, 18, -16, 14, -3); ctx.closePath(); ctx.fill();
+    ctx.fillRect(-28, 20, 56, 8);
+  }
   ctx.restore();
 }
 

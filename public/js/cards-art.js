@@ -1365,7 +1365,7 @@ const cache = new Map();
 /**
  * Gera (e guarda em cache) a imagem de uma carta.
  * @param {string|null} id  carta ("4p") ou null para o verso
- * @param {object} o  { size: 'lg'|'sm', manilha: bool, deck: 'normal'|'madeira'|'rustico'|'sangue'|'metal' }
+ * @param {object} o  { size: 'lg'|'md'|'sm', manilha: bool, deck: 'normal'|'madeira'|'rustico'|'sangue'|'metal' }
  */
 export function cardCanvas(id, { size = 'lg', manilha = false, deck = 'normal' } = {}) {
   if (!DECKS[deck]) deck = 'normal';

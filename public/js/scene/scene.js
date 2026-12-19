@@ -11,6 +11,11 @@ import { drawAbilityIcon } from '../abilities-art.js';
 import { upscalePixelArt } from '../pixel-hd.js';
 
 const CARD_W = 0.1, CARD_H = 0.14;
+// cartas jogadas na mesa (drawCardFlat com readable): altura na tela = largura × proporção × PLAY_SQUASH,
+// e quanto da inclinação do tampo elas seguem (0 = de frente, 1 = perspectiva inteira)
+export const PLAY_SQUASH = 0.74, PLAY_PERSP = 0.3;
+// as do fundo ficam longe e pequenas: um pouco maiores
+const PLAY_SCALE = { far: 1.12, farL: 1.08, farR: 1.08 };
 
 // Sentinela Espectral: espírito encapuzado em pixel art (corpo claro, capuz azul-escuro, olhos azulados).
 // O quadro "gritando" abre a boca; a barra do corpo ondula em dois quadros.
@@ -1602,22 +1607,56 @@ export class Scene {
   }
 
 
-  /** Desenha uma carta deitada sobre o tampo, em perspectiva. */
-  drawCardFlat(img, X, Z, { rot = 0, alpha = 1, glow = false, scale = 1, lift = 0, shadow = false, flipX = 1 } = {}) {
+  /**
+   * Desenha uma carta sobre o tampo.
+   * - Normal: deitada, em perspectiva (monte e vira).
+   * - readable: carta jogada. Visto da cadeira, o tampo achata a carta a menos da metade da altura e as das
+   *   laterais saem bem inclinadas; aí o índice fica ilegível. Então ela fica quase de frente para a câmera:
+   *   largura da perspectiva, altura de PLAY_SQUASH da proporção real e só um pouco da inclinação do tampo.
+   * Nos dois casos a imagem é reduzida antes para o tamanho exato da tela em cada eixo (scaledCard): a
+   * redução anisotrópica direto no drawImage com transformação borrava a carta.
+   */
+  drawCardFlat(img, X, Z, { rot = 0, alpha = 1, glow = false, scale = 1, lift = 0, shadow = false, flipX = 1, readable = false, crisp = true } = {}) {
     const ctx = this.ctx, u = this.u;
-    const hw = (CARD_W / 2) * scale * flipX, hd = (CARD_H / 2) * scale;
-    const c = Math.cos(rot), s = Math.sin(rot);
-    const pt = (lx, lz) => this.screenOf(X + lx * c - lz * s, WORLD.tableY + 0.002 + lift, Z + lx * s + lz * c);
-    const p0 = pt(-hw, hd), p1 = pt(hw, hd), p2 = pt(-hw, -hd);
+    const Y = WORLD.tableY + 0.002 + lift;
+    let o, ex, ey; // canto de cima à esquerda e os dois lados da carta na tela
+    if (readable) {
+      const C = this.screenOf(X, Y, Z);
+      const L = this.screenOf(X - CARD_W / 2 * scale, Y, Z), R = this.screenOf(X + CARD_W / 2 * scale, Y, Z);
+      const F = this.screenOf(X, Y, Z + CARD_H / 2 * scale), N = this.screenOf(X, Y, Z - CARD_H / 2 * scale);
+      const W = Math.hypot(R.x - L.x, R.y - L.y);
+      let hx = N.x - F.x, hy = N.y - F.y;
+      const hl = Math.hypot(hx, hy) || 1;
+      hx /= hl; hy /= hl;
+      // altura quase vertical, com um terço da inclinação do tampo (dá a ideia de perspectiva sem entortar)
+      let dx = hx * PLAY_PERSP, dy = (1 - PLAY_PERSP) + hy * PLAY_PERSP;
+      const dl = Math.hypot(dx, dy) || 1;
+      dx /= dl; dy /= dl;
+      const Hs = Math.max(hl, W * (img.height / img.width) * PLAY_SQUASH); // mesma conta do fim do voo
+      const c = Math.cos(rot), s = Math.sin(rot);
+      ex = { x: W * c * flipX, y: W * s * flipX };
+      ey = { x: (dx * c - dy * s) * Hs, y: (dx * s + dy * c) * Hs };
+      o = { x: C.x - ex.x / 2 - ey.x / 2, y: C.y - ex.y / 2 - ey.y / 2 };
+    } else {
+      const hw = (CARD_W / 2) * scale * flipX, hd = (CARD_H / 2) * scale;
+      const c = Math.cos(rot), s = Math.sin(rot);
+      const pt = (lx, lz) => this.screenOf(X + lx * c - lz * s, Y, Z + lx * s + lz * c);
+      const p0 = pt(-hw, hd), p1 = pt(hw, hd), p2 = pt(-hw, -hd);
+      o = p0;
+      ex = { x: p1.x - p0.x, y: p1.y - p0.y };
+      ey = { x: p2.x - p0.x, y: p2.y - p0.y };
+    }
+    if (crisp) img = scaledCard(img, Math.hypot(ex.x, ex.y), Math.hypot(ey.x, ey.y));
     ctx.save();
     ctx.globalAlpha = alpha;
     const iw = img.width, ih = img.height, m = iw / 22; // margens proporcionais ao tamanho da imagem
     const rr = (pad) => { const r = iw * 0.07 + pad; ctx.beginPath(); ctx.roundRect(-pad, -pad, iw + 2 * pad, ih + 2 * pad, r); };
-    // sombra
-    ctx.setTransform((p1.x - p0.x) / iw, (p1.y - p0.y) / iw, (p2.x - p0.x) / ih, (p2.y - p0.y) / ih, p0.x + u * 0.8, p0.y + u * 0.8);
-    ctx.fillStyle = 'rgba(20,8,2,0.45)';
+    // sombra (a carta jogada, mais de pé, projeta um pouco mais)
+    const sh = readable ? 2.2 : 0.8;
+    ctx.setTransform(ex.x / iw, ex.y / iw, ey.x / ih, ey.y / ih, o.x + u * sh * 0.6, o.y + u * sh);
+    ctx.fillStyle = readable ? 'rgba(20,8,2,0.5)' : 'rgba(20,8,2,0.45)';
     rr(0); ctx.fill();
-    ctx.setTransform((p1.x - p0.x) / iw, (p1.y - p0.y) / iw, (p2.x - p0.x) / ih, (p2.y - p0.y) / ih, p0.x, p0.y);
+    ctx.setTransform(ex.x / iw, ex.y / iw, ey.x / ih, ey.y / ih, o.x, o.y);
     if (shadow) {
       // carta moldada nas sombras (aura escura) ou falsificada (selo dourado)
       const k = 0.55 + 0.25 * Math.sin(performance.now() / 260);
@@ -1649,8 +1688,8 @@ export class Scene {
     const jrot = (key) => (jk < 1 ? (hashRot(key + 'j') - 0.5) * 0.6 * (1 - jk) : 0);
     // monte e vira
     if (h && g.phase !== 'idle') {
-      const back = cardCanvas(null, { size: 'sm' });
-      for (let i = 0; i < 4; i++) this.drawCardFlat(back, -0.1 + i * 0.002, 1.285 - i * 0.002, { rot: 1.45 + jrot('m' + i), scale: 0.9, lift: jump });
+      const back = cardCanvas(null, { size: 'md' });
+      for (let i = 0; i < 4; i++) this.drawCardFlat(back, -0.1 + i * 0.002, 1.285 - i * 0.002, { rot: 1.45 + jrot('m' + i), scale: 0.9, lift: jump, crisp: !jump });
       // Troca Rápida: a vira antiga gira de lado e a nova aparece no lugar
       const vs = this.viraSwap;
       const vk = vs ? (now - vs.start) / vs.dur : 1;
@@ -1659,8 +1698,8 @@ export class Scene {
         const k = Math.max(0, vk);
         const flipX = Math.max(0.04, Math.abs(Math.cos(k * Math.PI * 3)));
         const hop = Math.sin(k * Math.PI) * 0.07;
-        this.drawCardFlat(cardCanvas(k < 0.5 ? vs.old : h.vira, { size: 'sm' }), 0.04, 1.285, { rot: 0.08, scale: 0.9 + 0.25 * Math.sin(k * Math.PI), lift: jump + hop, flipX, glow: 'rgba(122,232,255,0.9)' });
-      } else if (h.vira) this.drawCardFlat(cardCanvas(h.vira, { size: 'sm' }), 0.04, 1.285, { rot: 0.08 + jrot('v'), scale: 0.9, lift: jump });
+        this.drawCardFlat(cardCanvas(k < 0.5 ? vs.old : h.vira, { size: 'md' }), 0.04, 1.285, { rot: 0.08, scale: 0.9 + 0.25 * Math.sin(k * Math.PI), lift: jump + hop, flipX, glow: 'rgba(122,232,255,0.9)', crisp: false });
+      } else if (h.vira) this.drawCardFlat(cardCanvas(h.vira, { size: 'md' }), 0.04, 1.285, { rot: 0.08 + jrot('v'), scale: 0.9, lift: jump, crisp: !jump });
       else this.drawEatenVira(now, jump);
     }
     if (!h) return;
@@ -1673,12 +1712,12 @@ export class Scene {
         const rel = this.relOf(p.seat);
         const sp = this.spot(rel, k);
         // carta virada fica virada na mesa para todos, inclusive para quem jogou (que recebe a carta só para saber qual foi)
-        const img = cardCanvas(p.covered ? null : p.card, { size: 'sm', deck: this.deckOf(Number.isInteger(p.origin) ? p.origin : p.seat) });
+        const img = cardCanvas(p.covered ? null : p.card, { size: 'md', deck: this.deckOf(Number.isInteger(p.origin) ? p.origin : p.seat) });
         const old = k < curTrick || g.phase === 'handOver' || g.phase === 'matchOver';
         const win = t.winnerSeat === p.seat && t.winnerTeam !== 'tie' && t.winnerTeam !== null;
         const hl = this.highlights.find((x) => x.key === key);
         const pulse = hl && now - hl.start < 0.6;
-        this.drawCardFlat(img, sp.x, sp.z, { shadow: p.forged || false, lift: jump, rot: (hashRot(key) - 0.5) * 0.25 + jrot(key), alpha: old && !win ? 0.78 : 1, glow: win && (pulse || Math.sin(now * 3) > -0.2) && k <= curTrick });
+        this.drawCardFlat(img, sp.x, sp.z, { readable: true, crisp: !jump, scale: PLAY_SCALE[rel] || 1, shadow: p.forged || false, lift: jump, rot: (hashRot(key) - 0.5) * 0.05 + jrot(key), alpha: old && !win ? 0.78 : 1, glow: win && (pulse || Math.sin(now * 3) > -0.2) && k <= curTrick });
       }
     });
   }
@@ -1701,7 +1740,7 @@ export class Scene {
         for (const [dx, dy] of [[-12, 1], [9, 3], [14, -1], [-4, 4]]) ctx.fillRect(Math.round(at.x + dx * u * k), Math.round(at.y + dy * u), Math.max(2, Math.round(u)), Math.max(2, Math.round(u)));
         ctx.restore();
       }
-      this.drawCardFlat(cardCanvas(eaten.card, { size: 'sm' }), 0.04, 1.285, { rot: 0.22, scale: 0.9, lift: jump, alpha: 0.9 });
+      this.drawCardFlat(cardCanvas(eaten.card, { size: 'md' }), 0.04, 1.285, { rot: 0.22, scale: 0.9, lift: jump, alpha: 0.9 });
       if (k > 0) {
         // mancha âmbar por cima da carta
         ctx.save();
@@ -1719,8 +1758,8 @@ export class Scene {
     const k = ve ? (now - ve.start) / ve.dur : 1;
     if (ve && k >= 1) this.viraEat = null;
     if (ve && k < 1) {
-      if (k < 0) { this.drawCardFlat(cardCanvas(ve.card, { size: 'sm' }), 0.04, 1.285, { rot: 0.08, scale: 0.9, lift: jump }); return; }
-      const img = cardCanvas(ve.card, { size: 'sm' });
+      if (k < 0) { this.drawCardFlat(cardCanvas(ve.card, { size: 'md' }), 0.04, 1.285, { rot: 0.08, scale: 0.9, lift: jump }); return; }
+      const img = cardCanvas(ve.card, { size: 'md' });
       const e = k * k;
       const x = at.x + (ve.to.x - at.x) * e, y = at.y + (ve.to.y - at.y) * e - Math.sin(k * Math.PI) * 26 * u;
       const w = Math.max(10, 20 * u * (1 - 0.55 * k)), hgt = w * (img.height / img.width);
@@ -1752,17 +1791,18 @@ export class Scene {
         continue;
       }
       const e = 1 - Math.pow(1 - k, 3);
-      const img = cardCanvas(f.card || null, { size: 'sm', deck: f.deck || 'normal' });
+      const img = cardCanvas(f.card || null, { size: 'md', deck: f.deck || 'normal' });
       let to;
       if (f.to) to = f.to;
       else {
         const p = this.screenOf(f.target.x, WORLD.tableY, f.target.z);
-        to = { x: p.x, y: p.y, w: CARD_W * p.s * u };
+        // termina do tamanho da carta jogada (drawCardFlat com readable)
+        to = { x: p.x, y: p.y, w: CARD_W * p.s * u * (PLAY_SCALE[f.rel] || 1) };
       }
       const x = f.from.x + (to.x - f.from.x) * e;
       const y = f.from.y + (to.y - f.from.y) * e - Math.sin(k * Math.PI) * 30 * u * (f.deal ? 0.2 : f.quiet ? 0.5 : 1);
       const w = (f.from.w + (to.w - f.from.w) * e) || 20;
-      const hgt = w * (img.height / img.width) * (f.to ? 1 : 1 - 0.35 * e);
+      const hgt = w * (img.height / img.width) * (f.to ? 1 : 1 - (1 - PLAY_SQUASH) * e);
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(f.spin ? (1 - e) * f.spin : (1 - e) * (f.deal ? 3 : 0.6) * (f.rel === 'left' ? -1 : 1));
@@ -1789,6 +1829,37 @@ export class Scene {
     ctx.fillRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'source-over';
   }
+}
+
+/**
+ * A carta reduzida (ou ampliada) para w × h px, em passos de no máximo metade por eixo: o resultado é
+ * desenhado quase sem escala, então fica nítido mesmo com a carta achatada e girada.
+ * Guarda poucos tamanhos por carta (eles só mudam quando a janela muda).
+ */
+const scaledCache = new WeakMap();
+function scaledCard(img, w, h) {
+  w = Math.max(4, Math.round(w)); h = Math.max(4, Math.round(h));
+  if (w === img.width && h === img.height) return img;
+  let sizes = scaledCache.get(img);
+  if (!sizes) { sizes = new Map(); scaledCache.set(img, sizes); }
+  const key = w * 10000 + h;
+  const hit = sizes.get(key);
+  if (hit) return hit;
+  let cur = img, cw = img.width, ch = img.height;
+  const step = (nw, nh) => {
+    const c = document.createElement('canvas');
+    c.width = nw; c.height = nh;
+    const x = c.getContext('2d');
+    x.imageSmoothingEnabled = true;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(cur, 0, 0, nw, nh);
+    cur = c; cw = nw; ch = nh;
+  };
+  while (cw > w * 2 || ch > h * 2) step(cw > w * 2 ? Math.ceil(cw / 2) : cw, ch > h * 2 ? Math.ceil(ch / 2) : ch);
+  step(w, h);
+  sizes.set(key, cur);
+  if (sizes.size > 6) sizes.delete(sizes.keys().next().value);
+  return cur;
 }
 
 function hashRot(key) {
