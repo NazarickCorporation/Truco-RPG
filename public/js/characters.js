@@ -39,7 +39,7 @@ export const CHARACTERS = {
     id: 'dara', kind: 'bot', name: 'Dara', title: 'A Ferreira',
     desc: 'Ferreira de braço forte e voz alta. Pede truco como quem bate na bigorna.',
     head: [0.5, 0.17], body: 0.5, facing: 1, scale: 1.03,
-    eyes: [[0.47, 0.16, 0.04], [0.555, 0.17, 0.04]], color: '#d0521f',
+    eyes: [[0.47, 0.16, 0.04], [0.553, 0.195, 0.035]], color: '#d0521f',
   },
   elfo: {
     id: 'elfo', kind: 'avatar', name: 'Meia Noite', title: 'Mago Élfico',
@@ -63,7 +63,7 @@ export const CHARACTERS = {
     id: 'cartomante', kind: 'avatar', name: 'Kennay', title: 'Mago das Cartas',
     desc: 'Sorriso malicioso, capa verde e dourada e cartas mágicas flutuantes.',
     head: [0.53, 0.15], body: 0.53, facing: 0, scale: 1.0,
-    eyes: [[0.515, 0.208, 0.04], [0.578, 0.204, 0.032]], color: '#3f8a5a',
+    eyes: [[0.515, 0.208, 0.04]], color: '#3f8a5a',
     sleeve: [0.6, 0.5], hand: [0.53, 0.4],
   },
   andarilho: {
@@ -107,23 +107,10 @@ function load(src) {
 export async function loadCharacterImages() {
   await Promise.all(Object.keys(CHARACTERS).map(async (id) => {
     const [seated, full, portrait] = await Promise.all([
-      load(`${base}${id}_seated.png`), load(`${base}${id}_full.png`), load(`${base}${id}_portrait.png`),
+      load(`${base}${id}_seated.webp`), load(`${base}${id}_full.webp`), load(`${base}${id}_portrait.webp`),
     ]);
     images[id] = { seated, full, portrait };
-    // cor da pálpebra: amostra logo acima de cada olho (para piscar)
-    const ch = CHARACTERS[id];
-    if (seated && ch.eyes.length) {
-      try {
-        const c = document.createElement('canvas');
-        c.width = seated.width; c.height = seated.height;
-        const ctx = c.getContext('2d');
-        ctx.drawImage(seated, 0, 0);
-        ch.lids = ch.eyes.map(([x, y]) => {
-          const px = ctx.getImageData(Math.round(x * c.width), Math.round((y - 0.028) * c.height), 1, 1).data;
-          return `rgb(${px[0]},${px[1]},${px[2]})`;
-        });
-      } catch { ch.lids = null; }
-    }
+    // a cor das pálpebras (para piscar) sai do sprite já iluminado, em scene/actors.js
   }));
   return images;
 }
@@ -133,9 +120,9 @@ export function charImages(id) {
 }
 
 export function portraitURL(id) {
-  return `${base}${id}_portrait.png`;
+  return `${base}${id}_portrait.webp`;
 }
 
 export function fullURL(id) {
-  return `${base}${id}_full.png`;
+  return `${base}${id}_full.webp`;
 }

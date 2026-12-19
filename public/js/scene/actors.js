@@ -56,29 +56,128 @@ const EMOTES = {
   star: { text: '★', color: '#d9a441' },
 };
 
-// Versão do sprite com a parte de baixo esfumada (sombra sob a mesa) para os
-// jogadores das laterais, cujo corte na cintura ficaria visível.
-const fadedCache = new Map();
-function fadedSprite(id, img) {
-  if (fadedCache.has(id)) return fadedCache.get(id);
+// Sprite "iluminado" pela taverna, feito uma vez por personagem/lugar (custo zero por quadro):
+// tom quente do ambiente, o lado longe da vela um pouco mais escuro, contorno aceso pela vela
+// do centro da mesa e, nas laterais, a parte de baixo esfumada (sombra sob a mesa, para o
+// corte na cintura não aparecer). Também guarda a cor das pálpebras já com essa luz.
+const litCache = new Map();
+export function lightSide(rel) {
+  if (rel === 'left' || rel === 'farL') return 1; // a vela fica à direita de quem senta à esquerda
+  if (rel === 'right' || rel === 'farR') return -1;
+  return 0;
+}
+function makeCanvas(w, h) {
   const c = document.createElement('canvas');
-  c.width = img.width; c.height = img.height;
+  c.width = w; c.height = h;
+  return c;
+}
+export function litSprite(id, img, rel, flip) {
+  const key = `${id}|${rel}|${flip ? 1 : 0}|${img.width}`;
+  const hit = litCache.get(key);
+  if (hit) return hit;
+  const W = img.width, H = img.height;
+  const c = makeCanvas(W, H);
   const ctx = c.getContext('2d');
   ctx.drawImage(img, 0, 0);
+  // direção da vela no espaço do sprite (o sprite pode estar espelhado na tela)
+  const side = lightSide(rel) * (flip ? -1 : 1);
+  const far = isFar(rel);
+  // tudo em 'source-atop' (mistura dentro da figura): a borda semitransparente não ganha franja
   ctx.globalCompositeOperation = 'source-atop';
-  let g = ctx.createLinearGradient(0, img.height * 0.55, 0, img.height);
-  g.addColorStop(0, 'rgba(18,8,4,0)');
-  g.addColorStop(1, 'rgba(18,8,4,0.75)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, img.width, img.height);
-  ctx.globalCompositeOperation = 'destination-in';
-  g = ctx.createLinearGradient(0, img.height * 0.7, 0, img.height * 0.97);
-  g.addColorStop(0, 'rgba(0,0,0,1)');
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, img.width, img.height);
-  fadedCache.set(id, c);
-  return c;
+  // 1) luz quente e baixa da taverna
+  ctx.fillStyle = far ? 'rgba(70,36,12,0.13)' : 'rgba(70,36,12,0.1)';
+  ctx.fillRect(0, 0, W, H);
+  // 2) volume: o lado longe da vela fica na penumbra; o de perto recebe um calor suave
+  if (side !== 0) {
+    const g = ctx.createLinearGradient(side > 0 ? W : 0, 0, side > 0 ? 0 : W, 0);
+    g.addColorStop(0, 'rgba(20,10,6,0)');
+    g.addColorStop(0.45, 'rgba(20,10,6,0.05)');
+    g.addColorStop(1, 'rgba(20,10,6,0.3)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    const w2 = ctx.createLinearGradient(side > 0 ? W : 0, 0, W / 2, 0);
+    w2.addColorStop(0, 'rgba(255,150,60,0.12)');
+    w2.addColorStop(1, 'rgba(255,150,60,0)');
+    ctx.fillStyle = w2;
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    // de frente para a vela: brilho quente vindo de baixo, no peito e no rosto
+    const g = ctx.createRadialGradient(W / 2, H * 1.05, H * 0.05, W / 2, H * 1.05, H * 0.85);
+    g.addColorStop(0, 'rgba(255,160,70,0.16)');
+    g.addColorStop(1, 'rgba(255,160,70,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+  // 3) contorno aceso: borda da silhueta voltada para a vela, suavizada e presa dentro da figura
+  const dx = side !== 0 ? side : 0, dy = side !== 0 ? 0.35 : 1; // de frente: a luz vem de baixo
+  const d = Math.max(2, Math.round(W * 0.012));
+  const rim = makeCanvas(W, H);
+  const rc = rim.getContext('2d');
+  rc.drawImage(img, 0, 0);
+  rc.globalCompositeOperation = 'source-in';
+  rc.fillStyle = 'rgb(255,196,120)';
+  rc.fillRect(0, 0, W, H);
+  rc.globalCompositeOperation = 'destination-out';
+  rc.drawImage(img, -dx * d, -dy * d);
+  // desfoque barato (reduz e amplia de volta, funciona em qualquer navegador)
+  const sm = makeCanvas(Math.max(1, Math.round(W / 4)), Math.max(1, Math.round(H / 4)));
+  const sc = sm.getContext('2d');
+  sc.imageSmoothingEnabled = true;
+  sc.drawImage(rim, 0, 0, sm.width, sm.height);
+  rc.globalCompositeOperation = 'copy';
+  rc.imageSmoothingEnabled = true;
+  rc.drawImage(sm, 0, 0, W, H);
+  rc.globalCompositeOperation = 'destination-in';
+  rc.drawImage(img, 0, 0);
+  // mais forte da altura da vela para cima até o rosto; some embaixo da mesa
+  const vg = rc.createLinearGradient(0, 0, 0, H);
+  vg.addColorStop(0, 'rgba(0,0,0,0.45)');
+  vg.addColorStop(0.5, 'rgba(0,0,0,1)');
+  vg.addColorStop(0.85, 'rgba(0,0,0,0.7)');
+  vg.addColorStop(1, 'rgba(0,0,0,0)');
+  rc.fillStyle = vg;
+  rc.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.globalAlpha = side !== 0 ? 0.55 : 0.3;
+  ctx.drawImage(rim, 0, 0);
+  ctx.globalAlpha = 1;
+  // 4) laterais: parte de baixo esfumada (sombra sob a mesa)
+  if (!far) {
+    ctx.globalCompositeOperation = 'source-atop';
+    let g = ctx.createLinearGradient(0, H * 0.55, 0, H);
+    g.addColorStop(0, 'rgba(18,8,4,0)');
+    g.addColorStop(1, 'rgba(18,8,4,0.75)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'destination-in';
+    g = ctx.createLinearGradient(0, H * 0.7, 0, H * 0.97);
+    g.addColorStop(0, 'rgba(0,0,0,1)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  // pálpebras (para piscar) com a mesma luz do sprite
+  let lids = null;
+  const ch = CHARACTERS[id];
+  if (ch && ch.eyes && ch.eyes.length) {
+    try {
+      // pele logo abaixo do olho (a de cima costuma ser sobrancelha ou franja): mediana de um
+      // retalho, que ignora sardas, tatuagens e cílios
+      lids = ch.eyes.map(([x, y, ew]) => {
+        const w = Math.max(3, Math.round(ew * W)), h = Math.max(3, Math.round(0.022 * H));
+        const d = ctx.getImageData(Math.round(x * W - w / 2), Math.round((y + 0.026) * H), w, h).data;
+        const ch3 = [[], [], []];
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) for (let k = 0; k < 3; k++) ch3[k].push(d[i + k]);
+        if (!ch3[0].length) return 'rgb(120,80,60)';
+        const med = ch3.map((v) => v.sort((a, b) => a - b)[v.length >> 1]);
+        return `rgb(${med[0]},${med[1]},${med[2]})`;
+      });
+    } catch { lids = null; }
+  }
+  const out = { canvas: c, lids };
+  litCache.set(key, out);
+  return out;
 }
 
 export class Actor {
@@ -204,13 +303,12 @@ export class Actor {
     const imgs = charImages(this.charId);
     if (!imgs || !imgs.seated) return null;
     const raw = imgs.seated;
-    const img = isFar(this.rel) ? raw : fadedSprite(this.charId, raw);
     const sw = seatWorld(cam, this.rel);
     const top = cam.project(sw.x, BOTTOM_Y + sw.h * this.ch.scale, sw.z);
     const bot = cam.project(sw.x, BOTTOM_Y, sw.z);
     const hPx = (bot.y - top.y) * u;
-    const scale = hPx / img.height;
-    const wPx = img.width * scale;
+    const scale = hPx / raw.height;
+    const wPx = raw.width * scale;
     // sprites "largos" (bandeja, espada, mão estendida) viram para o lado de fora da mesa
     // (na dupla do fundo, a parte larga também fica para fora, para um não cobrir o outro)
     const onLeft = this.rel === 'left' || this.rel === 'farL';
@@ -219,6 +317,8 @@ export class Actor {
       : this.ch.wide === 'left' ? onRight
         : (this.rel === 'left' && this.ch.facing < 0) || (this.rel === 'right' && this.ch.facing > 0);
     const bodyFrac = flip ? 1 - this.ch.body : this.ch.body;
+    const lit = litSprite(this.charId, raw, this.rel, flip);
+    const img = lit.canvas;
     const p = this.pose(now);
     const baseX = bot.x * u + off.x;
     const baseY = bot.y * u + off.y;
@@ -236,7 +336,7 @@ export class Actor {
     ctx.translate(baseX + p.dx * u, baseY + p.dy * u);
     ctx.rotate(p.rot);
     ctx.scale(p.sx * (flip ? -1 : 1), p.sy);
-    ctx.imageSmoothingEnabled = scale < 0.98;
+    ctx.imageSmoothingEnabled = true; // sprites HD (pintura lisa): nunca ampliar com pixels duros
     ctx.imageSmoothingQuality = 'high';
     const x0 = flip ? -((1 - bodyFrac) * wPx) : -bodyFrac * wPx;
     if (now < (this.blurUntil || 0)) {
@@ -265,16 +365,23 @@ export class Actor {
       ctx.drawImage(img, x0, -hPx, wPx, hPx);
     }
     // piscada
-    if (now < this.blinkUntil && this.ch.lids && !p.tint) {
+    const lids = lit.lids;
+    if (now < this.blinkUntil && lids && !p.tint) {
+      // pálpebra fechada: oval da cor da pele (já com a luz da taverna) e a linha dos cílios
       this.ch.eyes.forEach(([ex, ey, ew], i) => {
-        const fx = flip ? 1 - ex : ex;
-        const lx = x0 + (flip ? 1 - fx : fx) * wPx;
+        const lx = x0 + ex * wPx;
         const ly = -hPx + ey * hPx;
         const w = ew * wPx, h = Math.max(2, 0.018 * hPx);
-        ctx.fillStyle = this.ch.lids[i];
-        ctx.fillRect(lx - w / 2, ly - h / 2, w, h);
-        ctx.fillStyle = 'rgba(40,20,15,0.8)';
-        ctx.fillRect(lx - w / 2, ly + h / 2 - Math.max(1, h * 0.3), w, Math.max(1, h * 0.3));
+        ctx.fillStyle = lids[i];
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, w * 0.56, h * 0.62, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(40,20,15,0.85)';
+        ctx.lineWidth = Math.max(1, h * 0.26);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.ellipse(lx, ly - h * 0.1, w * 0.5, h * 0.4, 0, Math.PI * 0.12, Math.PI * 0.88);
+        ctx.stroke();
       });
     }
     // olhos brilhando (Sentinela ou Telepatia)
