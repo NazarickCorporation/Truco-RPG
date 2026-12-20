@@ -637,13 +637,13 @@ class Table {
     const spoken = {
       sentinela: 'Sentinela Espectral, vigie!', marca: 'Alma, reverbere!', espelho: 'Espelhos do véu, neguem e devolvam!',
       extracao: 'A morte não encerra teu propósito. Erga-se.',
-    }[a.id] || (a.id === 'ordem' ? this.orderLine(ev) : null);
+    }[a.id] || (a.id === 'ordem' ? this.orderLine(ev) : a.id === 'persuasao' ? this.persuasionLine(ev) : null);
     if (spoken && this.hooks.onChatLine) this.hooks.onChatLine(this, seat, spoken);
     const target = ev.target != null ? ` em ${this.displayName(ev.target)}` : '';
     const ward = ev.ability === 'espelho' ? (ev.ward === 'table' ? ' (protegendo a mesa)' : ev.ward !== seat ? ` (protegendo ${this.displayName(ev.ward)})` : ' (protegendo a si mesmo)') : '';
     const note = ev.reflected && ev.reflected.table ? (ev.negated ? ` (os espelhos de ${this.displayName(ev.reflected.by)} protegeram a mesa)` : ` (os espelhos de ${this.displayName(ev.reflected.by)} protegeram a mesa e o golpe voltou: uma carta de ${who} ficou mais fraca)`)
       : ev.reflected ? (ev.negated ? ` (o espelho de ${this.displayName(ev.reflected.by)} negou)` : ` (o espelho de ${this.displayName(ev.reflected.by)} devolveu em ${who})`)
-      : ev.ability === 'ordem' ? ` (${AB.ORDER_NAMES[ev.order] || ev.order}${ev.order === 'ajudar' ? ` de ${this.displayName(ev.favor ?? seat)}` : ''})`
+      : AB.ORDER_ABILITIES[ev.ability] && ev.order ? ` (${AB.ORDER_NAMES[ev.order] || ev.order}${ev.order === 'ajudar' ? ` de ${this.displayName(ev.favor ?? seat)}` : ''})`
       : ev.swapped === false ? ' (nada melhor para trocar)'
       : (ev.ability === 'cerveja' || AB.DESTROY[ev.ability] || ev.ability === 'maos_fantasmas') && ev.left === 0 ? ' (ficou sem cartas)'
         : ev.ability === 'comer_vira' || ev.ability === 'molhar_vira' ? ' (a mão segue sem manilha)'
@@ -678,17 +678,37 @@ class Table {
     return line ? `Ordem do General: ${line}` : 'Ordem do General!';
   }
 
+  /** O que Oren diz, com a voz mansa, ao persuadir (as mesmas ordens da Ordem do General). */
+  persuasionLine(ev) {
+    const t = this.displayName(ev.target);
+    return {
+      virar: `${t}, escute com calma... essa sua carta mais forte fica melhor virada.`,
+      aceitar: `${t}, confie em mim: aceite o próximo truco.`,
+      correr: `${t}, para que arriscar? Corra do próximo truco.`,
+      pedir: `${t}, você está com cara de quem pede truco... peça!`,
+      atacar: `${t}, seu parceiro anda folgado demais, não acha?`,
+      ajudar: ev.favor != null && ev.favor !== ev.seat ? `${t}, seja gentil e use a sua habilidade a favor de ${this.displayName(ev.favor)}.` : `${t}, seja gentil e use a sua habilidade a meu favor.`,
+      calar: `${t}, guarde essas habilidades para outra hora, sim?`,
+    }[ev.order] || null;
+  }
+
+  /** "Por ordem de X" (Ordem do General) ou "Persuadido por X" (Persuasão). */
+  orderedPrefix(ordered) {
+    const boss = this.displayName(ordered.by);
+    return ordered.via === 'persuasao' ? `Persuadido por ${boss}` : `Por ordem de ${boss}`;
+  }
+
   /** Registra no histórico o que foi feito por ordem (truco pedido, aceito ou corrido; habilidade forçada). */
   logOrders(events) {
     for (const e of events || []) {
       if (!e.ordered) continue;
-      const boss = this.displayName(e.ordered.by);
+      const by = this.orderedPrefix(e.ordered);
       const who = this.displayName(e.seat);
-      if (e.type === 'bet') this.addLog(`Por ordem de ${boss}, ${who} pediu ${e.name || 'truco'}.`);
-      else if (e.type === 'respond') this.addLog(`Por ordem de ${boss}, ${who} ${e.answer === 'run' ? 'correu' : 'aceitou'}.`);
+      if (e.type === 'bet') this.addLog(`${by}, ${who} pediu ${e.name || 'truco'}.`);
+      else if (e.type === 'respond') this.addLog(`${by}, ${who} ${e.answer === 'run' ? 'correu' : 'aceitou'}.`);
       else if (e.type === 'ability') {
         const name = (AB.ABILITIES[e.ability] || {}).name || e.ability;
-        this.addLog(e.favor ? `Por ordem de ${boss}, ${who} usou ${name} a favor de ${this.displayName(e.target)}.` : `Por ordem de ${boss}, ${who} usou ${name} no próprio parceiro, ${this.displayName(e.target)}.`);
+        this.addLog(e.favor ? `${by}, ${who} usou ${name} a favor de ${this.displayName(e.target)}.` : `${by}, ${who} usou ${name} no próprio parceiro, ${this.displayName(e.target)}.`);
       }
     }
   }
@@ -941,9 +961,11 @@ class Table {
       sentinela: 'abSentinel', maos_fantasmas: 'abSteal', comer_vira: 'abEat', extracao: 'abSombra',
       marca: 'abMark', espelho: 'abMirror', molhar_vira: 'abWetVira', martelada: 'abHammer', ordem: 'abOrder',
     }[ev.ability];
-    // obrigado pela Ordem do General: quem usou pede desculpas (ou resmunga) e o parceiro atingido reclama
+    // obrigado pela Ordem do General (ou convencido pela Persuasão): quem usou pede desculpas (ou
+    // resmunga) e o parceiro atingido reclama
     if (ev.ordered) {
-      if (this.seats[ev.seat] && this.seats[ev.seat].kind === 'bot') setTimeout(() => this.say(ev.seat, 'abOrdered', 'sad', 1.4), 1900).unref?.();
+      const sorry = ev.ordered.via === 'persuasao' ? 'abPersuaded' : 'abOrdered';
+      if (this.seats[ev.seat] && this.seats[ev.seat].kind === 'bot') setTimeout(() => this.say(ev.seat, sorry, 'sad', 1.4), 1900).unref?.();
       if (!ev.favor && key && this.seats[ev.target] && this.seats[ev.target].kind === 'bot') setTimeout(() => this.say(ev.target, key, 'angry', 1.2), 3200).unref?.();
       return;
     }

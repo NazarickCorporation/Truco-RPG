@@ -35,8 +35,8 @@ function createMatch({ mode = '1v1', rulesId = 'paulista', firstDealer = null } 
     ghost: {},          // assento → cartas roubadas pelas Mãos Fantasmas que ele ainda guarda (passam de mão)
     blind: {},          // assento → true enquanto estiver ofuscado (Reflexão)
     persuaded: {},      // assento → quem persuadiu (Persuasão): a próxima carta forte sai virada
-    orders: {},         // Ordem do General: assento → { kind, by, left } (virar, aceitar, correr, pedir)
-    silenced: {},       // Ordem do General: assento → { by, until } proibido de usar habilidades
+    orders: {},         // Ordem do General / Persuasão: assento → { kind, by, left, via? } (virar, aceitar, correr, pedir)
+    silenced: {},       // Ordem do General / Persuasão: assento → { by, until, via? } proibido de usar habilidades
   };
 }
 
@@ -365,7 +365,7 @@ function passIfEmpty(m) {
 }
 
 /**
- * Ordem do General: o servidor cumpre sozinho as ordens de truco na hora certa. Quem recebeu
+ * Ordem do General (e Persuasão): o servidor cumpre sozinho as ordens de truco na hora certa. Quem recebeu
  * "aceite" ou "corra" responde assim que a equipe dele é desafiada; quem recebeu "peça truco"
  * pede assim que estiver na vez e puder pedir. Os eventos levam `ordered` (quem mandou).
  */
@@ -392,7 +392,7 @@ function enforceOrders(m, res) {
       step = askBetRaw(m, seat);
     }
     if (!step.ok) break;
-    for (const e of step.events) if ((e.type === 'respond' || e.type === 'bet') && e.seat === seat) e.ordered = { by: o.by, kind: o.kind };
+    for (const e of step.events) if ((e.type === 'respond' || e.type === 'bet') && e.seat === seat) e.ordered = { by: o.by, kind: o.kind, ...(o.via ? { via: o.via } : {}) };
     r = { ...r, events: [...r.events, ...step.events] };
   }
   return r;
@@ -576,8 +576,8 @@ function getView(m, seat = null) {
     // (ward: o assento protegido ou 'table'; espelhos antigos protegiam a equipe inteira)
     mirrors: Object.keys(m.mirrors || {}).filter((k) => m.mirrors[k] && m.mirrors[k].left > 0).map((k) => ({ seat: Number(k), left: m.mirrors[k].left, ward: m.mirrors[k].ward === 'table' || Number.isInteger(m.mirrors[k].ward) ? m.mirrors[k].ward : 'team' })),
     // Ordem do General: ordens à espera de serem cumpridas e quem está proibido de usar habilidades (público)
-    orders: Object.keys(m.orders || {}).filter((k) => m.orders[k]).map((k) => ({ target: Number(k), by: m.orders[k].by, kind: m.orders[k].kind, left: m.orders[k].left || 1 })),
-    silenced: Object.keys(m.silenced || {}).filter((k) => m.silenced[k] && m.silenced[k].until >= m.handNo).map((k) => ({ target: Number(k), by: m.silenced[k].by, until: m.silenced[k].until })),
+    orders: Object.keys(m.orders || {}).filter((k) => m.orders[k]).map((k) => ({ target: Number(k), by: m.orders[k].by, kind: m.orders[k].kind, left: m.orders[k].left || 1, ...(m.orders[k].via ? { via: m.orders[k].via } : {}) })),
+    silenced: Object.keys(m.silenced || {}).filter((k) => m.silenced[k] && m.silenced[k].until >= m.handNo).map((k) => ({ target: Number(k), by: m.silenced[k].by, until: m.silenced[k].until, ...(m.silenced[k].via ? { via: m.silenced[k].via } : {}) })),
     // Martelada: quanto a mesa já rachou nesta partida (0 a 15)
     tableDamage: tableDamage(m),
     persuaded: Object.keys(m.persuaded || {}).filter((k) => isPersuaded(m, Number(k))).map(Number),

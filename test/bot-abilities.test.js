@@ -101,7 +101,8 @@ test('Persuasão: a carta mais forte do alvo sai virada, mesmo que ele escolha o
   const m = forcedHand({ cards: [['4c', 'Kc', '6o'], ['3p', 'Qe', '7c']], vira: '4o', mao: 0 });
   const r = AB.useAbility(m, 0, 'persuasao', {}, rng);
   assert.ok(r.ok, r.error);
-  assert.deepEqual(r.events[0], { type: 'ability', ability: 'persuasao', seat: 0, handNo: m.handNo, target: 1 });
+  // sem escolher a opção, a de sempre (a carta forte virada); o evento diz qual foi
+  assert.deepEqual(r.events[0], { type: 'ability', ability: 'persuasao', seat: 0, handNo: m.handNo, target: 1, order: 'virar' });
   const v1 = E.getView(m, 1);
   assert.deepEqual(v1.hand.persuaded, [1]);
   assert.equal(v1.hand.forcedCard, '3p', 'o alvo sabe qual carta vai sair');

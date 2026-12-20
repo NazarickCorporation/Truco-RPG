@@ -371,7 +371,7 @@ class GameServer {
       cardId: typeof msg.cardId === 'string' ? msg.cardId.slice(0, 4) : null,
       index: Number.isInteger(msg.index) ? msg.index : null,
       toCard: typeof msg.toCard === 'string' ? msg.toCard.slice(0, 4) : null,
-      // Espelho: quem proteger (o assento ou a mesa); Ordem do General: a ordem e a favor de quem
+      // Espelho: quem proteger (o assento ou a mesa); Ordem do General e Persuasão: a ordem e a favor de quem
       ward: msg.ward === 'table' ? 'table' : Number.isInteger(msg.ward) ? msg.ward : null,
       order: typeof msg.order === 'string' ? msg.order.slice(0, 16) : null,
       favor: Number.isInteger(msg.favor) ? msg.favor : null,

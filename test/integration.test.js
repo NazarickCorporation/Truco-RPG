@@ -622,8 +622,8 @@ test('Dália: a IA usa a Substituição sozinha e o Mestre pode usá-la ao contr
     while (!byDalia().length && Date.now() - t0 < 15000 && t.status === 'playing') await new Promise((r) => setTimeout(r, 30));
     assert.ok(byDalia().length, 'a Dália (IA) usou uma habilidade');
     assert.ok(byDalia().every((e) => ['substituicao', 'telepatia', 'substituicao_total'].includes(e.ability)));
-    // a Dara só tem a Pancada
-    assert.ok(seen.filter((e) => e.seat === 1).every((e) => e.ability === 'pancada'));
+    // a Dara só tem a Martelada (o teste esperava o nome antigo, Pancada, e falhava quando ela usava antes da Dália)
+    assert.ok(seen.filter((e) => e.seat === 1).every((e) => e.ability === 'martelada'));
 
     // agora o Mestre assume a Dália (partida reiniciada: habilidade pronta)
     let r = await m.req({ t: 'admin', op: 'takeControl', tableId, seat: 0 });

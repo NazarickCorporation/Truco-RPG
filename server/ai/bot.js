@@ -724,12 +724,13 @@ function forgeChoices(mine, mr) {
  * @returns {{ability:string, target?:number, cardId?:string, toCard?:string}|null}
  */
 /**
- * Ordem do General: as opções vêm do servidor (st.orders: alvo → [{ id, ok, favor }]). Prioridade:
+ * Ordem do General e Persuasão (as mesmas opções; `ability` diz qual das duas usar):
+ * as opções vêm do servidor (st.orders: alvo → [{ id, ok, favor }]). Prioridade:
  * fazer o adversário atacar o próprio parceiro; obrigá-lo a ajudar com a pior carta; com mão forte,
  * mandar aceitar o próximo truco (e pedir em seguida); com mão fraca e o truco na mão, mandar correr
  * (e pedir: pontos certos); proibir habilidades de quem tem ataque pronto; ou a carta forte virada.
  */
-function decideOrder(view, cfg, st, k) {
+function decideOrder(view, cfg, st, k, ability = 'ordem') {
   const h = view.hand;
   const targets = Object.keys(st.orders).map(Number).filter((t) => (st.targets || []).includes(t));
   if (!targets.length) return null;
@@ -737,10 +738,10 @@ function decideOrder(view, cfg, st, k) {
   // quem ainda vai jogar nesta vaza primeiro
   targets.sort((a, b) => Number(k.played.has(a)) - Number(k.played.has(b)) || (h.counts[b] - h.counts[a]));
   const ok = (t, id, favor) => (st.orders[t] || []).find((o) => o.id === id && o.ok && (favor === undefined || o.favor === favor));
-  const pick = (id, favor) => { for (const t of targets) { const o = ok(t, id, favor); if (o) return { ability: 'ordem', target: t, order: id, ...(id === 'ajudar' ? { favor: o.favor } : {}) }; } return null; };
+  const pick = (id, favor) => { for (const t of targets) { const o = ok(t, id, favor); if (o) return { ability, target: t, order: id, ...(id === 'ajudar' ? { favor: o.favor } : {}) }; } return null; };
   if (k.diff === 'easy') {
     const all = [];
-    for (const t of targets) for (const o of st.orders[t]) if (o.ok) all.push({ ability: 'ordem', target: t, order: o.id, ...(o.id === 'ajudar' ? { favor: o.favor } : {}) });
+    for (const t of targets) for (const o of st.orders[t]) if (o.ok) all.push({ ability, target: t, order: o.id, ...(o.id === 'ajudar' ? { favor: o.favor } : {}) });
     return all.length ? all[Math.floor(Math.random() * all.length)] : null;
   }
   const canBetNow = !!(view.legal && view.legal.bet);
@@ -897,8 +898,12 @@ function decideAbility(view, cfg = {}, statuses = []) {
       return { ability: 'substituicao_total', target: target(st) };
     }
   }
-  // Persuasão: em quem ainda vai jogar nesta vaza (a melhor carta dele sai virada)
-  if (by.persuasao) {
+  // Persuasão (Oren): as mesmas opções da Ordem do General, escolhidas do mesmo jeito
+  if (by.persuasao && by.persuasao.orders) {
+    const want = decideOrder(view, cfg, by.persuasao, { diff, sharp, chance, played, bestP, avg, worstP, stakes }, 'persuasao');
+    if (want) return want;
+  } else if (by.persuasao) {
+    // sem a lista de opções: a de sempre, em quem ainda vai jogar nesta vaza (a melhor carta sai virada)
     const pool = by.persuasao.targets.filter((t) => !played.has(t));
     if (pool.length && (sharp || chance(diff === 'easy' ? 0.3 : 0.65))) return { ability: 'persuasao', target: target(by.persuasao, pool) };
   }

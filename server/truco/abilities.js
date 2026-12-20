@@ -62,6 +62,9 @@
  *    dele a favor de Seirios (ou do parceiro de Seirios) ou guardar as
  *    habilidades até o fim da próxima mão. As ordens de truco e a carta virada
  *    ficam no alvo até serem cumpridas; o servidor as cumpre sozinho na hora certa.
+ *  - Persuasão (Oren): as mesmas sete opções da Ordem do General, na conversa
+ *    mansa do taverneiro (ORDER_ABILITIES). Sem escolha, a de sempre: a carta mais
+ *    forte sai virada. As ordens dadas por persuasão levam `via: 'persuasao'`.
  *  - Mãos Fantasmas (Kennay): rouba uma carta ALEATÓRIA de um adversário, que
  *    fica com uma a menos. A carta roubada é uma carta extra: se ele não a
  *    jogar, ela continua com ele nas mãos seguintes (m.ghost), até 4 ao mesmo tempo.
@@ -151,7 +154,7 @@ const ABILITIES = {
   },
   persuasao: {
     id: 'persuasao', name: 'Persuasão', avatars: [], bots: ['oren'], cooldown: 4, target: 'opponent',
-    short: 'Na próxima jogada do adversário, a carta mais forte dele sai virada.',
+    short: 'Convence um adversário: carta forte virada, aceitar ou correr do truco, pedir truco, atacar o parceiro, ajudar você ou guardar as habilidades.',
   },
   falsificacao: {
     id: 'falsificacao', name: 'Falsificação', avatars: [], bots: ['oren'], cooldown: 6, target: 'forge',
@@ -204,6 +207,8 @@ const TARGETED = { telepatia: true, reflexao: true, substituicao: true, substitu
 const TABLE = { pancada: true, martelada: true, pancada_rapida: true, comer_vira: true, molhar_vira: true, troca_rapida: true, extracao: true, moldar: true, falsificacao: true, manga: true };
 // Ordem do General: as ordens e, entre as habilidades do alvo, as que ele pode ser obrigado a usar
 const ORDERS = ['virar', 'aceitar', 'correr', 'pedir', 'atacar', 'ajudar', 'calar'];
+// habilidades que dão essas ordens: a Ordem do General e a Persuasão (as mesmas opções)
+const ORDER_ABILITIES = { ordem: true, persuasao: true };
 const PERSISTENT_ORDERS = { virar: true, aceitar: true, correr: true, pedir: true };
 const ORDER_NAMES = {
   virar: 'jogar virada a carta mais forte', aceitar: 'aceitar o próximo truco', correr: 'correr do próximo truco',
@@ -397,7 +402,6 @@ function targetsFor(m, seat, abilityId) {
   if (!m.hand || m.phase !== 'playing') return [];
   let c = opponentsWithCards(m, seat);
   if (abilityId === 'reflexao') c = c.filter((i) => !(m.blind && m.blind[i]));
-  if (abilityId === 'persuasao') c = c.filter((i) => !isPersuaded(m, i));
   if (abilityId === 'substituicao_total') c = c.filter((i) => m.hand.cards[i].length === m.hand.cards[seat].length);
   if (abilityId === 'marca') c = c.filter((i) => !(m.marks && m.marks[i] && m.marks[i].by === seat));
   return c;
@@ -417,7 +421,7 @@ function blockReason(m, seat, abilityId) {
     if (left > 0) return `${a.name} recarrega em ${left} mão${left > 1 ? 's' : ''}.`;
   }
   if (h.special === 'iron') return 'Na Mão de Ferro as habilidades não funcionam.';
-  if (isSilenced(m, seat)) return 'Ordem do General: você está proibido de usar habilidades até o fim da próxima mão.';
+  if (isSilenced(m, seat)) return `${m.silenced[seat].via === 'persuasao' ? 'Persuasão' : 'Ordem do General'}: você está proibido de usar habilidades até o fim da próxima mão.`;
   if (h.pending) return 'Responda o pedido antes de usar a habilidade.';
   if (h.turn !== seat) return 'Use a habilidade na sua vez.';
   if (m.blind && m.blind[seat]) return 'Você está ofuscado e não consegue se concentrar!';
@@ -434,7 +438,6 @@ function blockReason(m, seat, abilityId) {
   if (abilityId === 'troca_rapida' && !h.vira) return `Não há vira para trocar: ela foi ${h.eaten && h.eaten.how === 'molhada' ? 'molhada' : 'comida'}.`;
   if (a.target === 'opponent' && targetsFor(m, seat, abilityId).length === 0) {
     if (abilityId === 'reflexao') return 'Os adversários já estão ofuscados.';
-    if (abilityId === 'persuasao') return 'Os adversários já estão persuadidos.';
     if (abilityId === 'substituicao_total') return 'Nenhum adversário com o mesmo número de cartas que você.';
     if (abilityId === 'marca') return 'Sua marca já está no único adversário com cartas.';
     return 'Nenhum adversário com cartas.';
@@ -462,8 +465,8 @@ function status(m, seat, abilityId) {
     targets: a.target === 'opponent' ? targetsFor(m, seat, abilityId) : [],
     // Espelho: quem pode ser protegido (ele, o parceiro) ou a mesa
     ...(abilityId === 'espelho' ? { wards: wardOptions(m, seat) } : {}),
-    // Ordem do General: as ordens que cada adversário pode receber agora (e por que não)
-    ...(abilityId === 'ordem' && reason === null ? { orders: Object.fromEntries(targetsFor(m, seat, 'ordem').map((t) => [t, orderOptions(m, seat, t)])) } : {}),
+    // Ordem do General e Persuasão: as ordens que cada adversário pode receber agora (e por que não)
+    ...(ORDER_ABILITIES[abilityId] && reason === null ? { orders: Object.fromEntries(targetsFor(m, seat, abilityId).map((t) => [t, orderOptions(m, seat, t)])) } : {}),
   };
 }
 
@@ -475,7 +478,7 @@ function wardOptions(m, seat) {
   return out;
 }
 
-/** O assento está proibido pela Ordem do General de usar habilidades? */
+/** O assento está proibido (pela Ordem do General ou pela Persuasão) de usar habilidades? */
 function isSilenced(m, seat) {
   const s = m.silenced && m.silenced[seat];
   return !!(s && Number.isInteger(s.until) && s.until >= m.handNo);
@@ -718,11 +721,9 @@ function strike(m, user, victim, abilityId, rng, mode, opts = {}) {
       h.cards[victim] = C.shuffle(theirs, rng);
       return { did: true, pub: mode === 'echo' ? { plays: 2 } : {}, priv: {} };
     }
-    case 'persuasao': {
-      m.persuaded[victim] = user;
-      if (mode === 'echo') m.persuadedLeft[victim] = 2; // as duas próximas cartas fortes saem viradas
-      return { did: true, pub: mode === 'echo' ? { plays: 2 } : {}, priv: {} };
-    }
+    case 'persuasao':
+      // as mesmas ordens da Ordem do General; sem escolha, a de sempre (carta forte virada)
+      return giveOrder(m, user, victim, { ...opts, order: opts.order || 'virar', via: 'persuasao' }, rng, mode);
     case 'cerveja': {
       if (!theirs.length) return none;
       ruin(h, victim, bestIdx(theirs, pw));
@@ -907,19 +908,22 @@ function spend(m, seat, abilityId, target = null) {
   if (m.abilityLog.length > 60) m.abilityLog.shift();
 }
 
+/** Quem mandou e por qual habilidade (a Persuasão marca `via`; a Ordem do General, não). */
+const orderedBy = (by, via) => (via && via !== 'ordem' ? { by, via } : { by });
+
 /** Por ordem, `seat` usa no próprio parceiro uma habilidade de ataque dele. Devolve o evento ou null. */
-function forcedAttack(m, seat, by, rng) {
+function forcedAttack(m, seat, by, rng, via) {
   const id = attackChoice(m, seat);
   if (!id) return null;
   const ally = (seat + 2) % 4;
   const res = strike(m, seat, ally, id, rng, 'normal');
   if (!res.did) return null;
   spend(m, seat, id, ally);
-  return { type: 'ability', ability: id, seat, handNo: m.hand.no, target: ally, ordered: { by }, ...res.pub };
+  return { type: 'ability', ability: id, seat, handNo: m.hand.no, target: ally, ordered: orderedBy(by, via), ...res.pub };
 }
 
 /** Por ordem, `seat` usa uma habilidade dele a favor de `favor`. Devolve o evento ou null. */
-function forcedHelp(m, seat, favor, by, rng) {
+function forcedHelp(m, seat, favor, by, rng, via) {
   const id = helpChoice(m, seat, favor);
   if (!id) return null;
   const h = m.hand;
@@ -975,37 +979,48 @@ function forcedHelp(m, seat, favor, by, rng) {
       return null;
   }
   spend(m, seat, id, favor);
-  return { type: 'ability', ability: id, seat, handNo: h.no, target: favor, ordered: { by }, favor: true, ...extra };
+  return { type: 'ability', ability: id, seat, handNo: h.no, target: favor, ordered: orderedBy(by, via), favor: true, ...extra };
 }
 
 /**
  * Aplica a ordem de `user` (quem manda) em `victim` (quem obedece). Com o espelho, a ordem volta para
- * Seirios; com o eco da marca, vale em dobro (duas cartas, dois pedidos, dois golpes, duas mãos).
+ * quem a deu; com o eco da marca, vale em dobro (duas cartas, dois pedidos, dois golpes, duas mãos).
+ * opts.via: 'persuasao' quando vem da Persuasão (avisos e histórico dizem "persuadido por").
  */
 function giveOrder(m, user, victim, opts, rng, mode) {
   const none = { did: false, pub: {}, priv: {} };
   const kind = opts.order;
+  const via = opts.via === 'persuasao' ? 'persuasao' : null;
+  const tag = via ? { via } : {};
   const twice = mode === 'echo';
   const h = m.hand;
+  if (kind === 'virar' && via) {
+    // a Persuasão de sempre: a próxima carta mais forte sai virada (com o eco, as duas próximas)
+    // (o eco da Marca vem logo depois do primeiro golpe: aí ele já está persuadido e passa a valer duas)
+    if (!h.cards[victim].length || (!twice && isPersuaded(m, victim))) return none;
+    m.persuaded[victim] = user;
+    if (twice) m.persuadedLeft[victim] = 2;
+    return { did: true, pub: { order: kind, ...(twice ? { plays: 2 } : {}) }, priv: {} };
+  }
   if (PERSISTENT_ORDERS[kind]) {
     if (kind === 'virar' && (!h.cards[victim].length || m.persuaded[victim] != null)) return none;
-    m.orders[victim] = { kind, by: user, left: twice ? 2 : 1 };
+    m.orders[victim] = { kind, by: user, left: twice ? 2 : 1, ...tag };
     return { did: true, pub: { order: kind }, priv: {} };
   }
   if (kind === 'calar') {
     const until = m.handNo + (twice ? 2 : 1);
     if (isSilenced(m, victim) && m.silenced[victim].until >= until) return none;
-    m.silenced[victim] = { by: user, until };
+    m.silenced[victim] = { by: user, until, ...tag };
     return { did: true, pub: { order: kind, until }, priv: {} };
   }
   if (kind === 'atacar') {
-    const ev = forcedAttack(m, victim, user, rng);
+    const ev = forcedAttack(m, victim, user, rng, via);
     return ev ? { did: true, pub: { order: kind }, priv: {}, follow: [ev] } : none;
   }
   if (kind === 'ajudar') {
     // devolvida pelo espelho, quem é "ajudado" é quem estava protegido
     const favor = mode === 'reflect' ? user : Number.isInteger(opts.favor) && teamOf(opts.favor) === teamOf(user) ? opts.favor : user;
-    const ev = forcedHelp(m, victim, favor, user, rng);
+    const ev = forcedHelp(m, victim, favor, user, rng, via);
     return ev ? { did: true, pub: { order: kind, helped: favor }, priv: {}, follow: [ev] } : none;
   }
   return none;
@@ -1032,9 +1047,10 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
     if (r.error) return fail(r.error);
     const target = r.target;
     const opts = {};
-    if (abilityId === 'ordem') {
+    if (ORDER_ABILITIES[abilityId]) {
       // a ordem escolhida precisa ser possível para esse alvo agora
-      const order = params && typeof params.order === 'string' ? params.order : null;
+      // (a Persuasão sem escolha faz a de sempre: a carta mais forte sai virada)
+      const order = params && typeof params.order === 'string' ? params.order : abilityId === 'persuasao' ? 'virar' : null;
       if (!ORDERS.includes(order)) return fail('Escolha qual ordem dar.');
       const favor = order === 'ajudar' ? (Number.isInteger(params.favor) ? params.favor : seat) : undefined;
       const opt = orderOptions(m, seat, target).find((o) => o.id === order && (order !== 'ajudar' || o.favor === favor));
@@ -1047,7 +1063,7 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
     let user = seat;
     let victim = target;
     const info = { target };
-    if (abilityId === 'ordem') { info.order = opts.order; if (opts.favor != null) info.favor = opts.favor; }
+    if (ORDER_ABILITIES[abilityId]) { info.order = opts.order; if (opts.favor != null) info.favor = opts.favor; }
     if (mirror !== null) {
       // um dos espelhos entra na frente e devolve: quem lançou sofre o próprio ataque
       const left = spendMirror(m, mirror);
@@ -1270,7 +1286,7 @@ module.exports = {
   honestyAtTable,
   applyImmunity,
   usesLeft, totalUses, applyOwners, ghostCards, playedCards, shadowPool, tierOf, limitedUseRate,
-  tableDamage, mirrorFor, tableMirrorFor, AVATAR_IDS, TARGETED, TABLE, ORDERS, ORDER_NAMES, orderOptions, wardOptions, isSilenced,
+  tableDamage, mirrorFor, tableMirrorFor, AVATAR_IDS, TARGETED, TABLE, ORDERS, ORDER_NAMES, ORDER_ABILITIES, orderOptions, wardOptions, isSilenced,
   attackChoice, helpChoice, zapOf,
   couldUseThisHand,
   ABILITIES, abilitiesForAvatar, abilitiesForBot, abilityForAvatar, abilityForBot, list,
