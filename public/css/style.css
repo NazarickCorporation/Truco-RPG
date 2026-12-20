@@ -1152,6 +1152,9 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .plate-fx.mirror { background: #1a3450; color: #e0f6ff; }
 .plate-fx.ordered { background: #5a1a1e; color: #ffd76a; }
 .plate-fx.ordered.silenced { background: #3a3e48; color: #dfe6ee; }
+/* as mesmas ordens dadas pela Persuasão do Oren (dourado, como a plaquinha de persuadido) */
+.plate-fx.ordered.persuaded-order { background: #ffd27a; color: #3a2406; }
+.plate-fx.ordered.silenced.persuaded-order { background: #6a5a3a; color: #fff3c0; }
 @keyframes mark-pulse { 50% { box-shadow: 0 0 0 2px var(--ink), 0 0 10px #ffe27a; } }
 .plate.is-blind { box-shadow: 0 0 0 2px var(--ink), 0 0 16px rgba(255, 250, 200, 0.9); }
 

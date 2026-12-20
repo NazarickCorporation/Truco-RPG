@@ -706,9 +706,8 @@ export class GameUI {
       else if ((ev.type === 'bet' || ev.type === 'respond') && ev.ordered && view) {
         const vs = view.you.spectating ? null : view.you.viewSeat;
         const who = ev.seat === vs ? 'você' : this.seatName(view, ev.seat);
-        const boss = ev.ordered.by === vs ? 'sua' : `de ${this.seatName(view, ev.ordered.by)}`;
         const did = ev.type === 'bet' ? `pediu ${BET_LABEL[ev.value] || 'truco'}` : ev.answer === 'run' ? 'correu' : 'aceitou';
-        toast(`⚑ Por ordem ${boss}, ${who} ${did}`.replace(/[!.]?$/, '!'), ev.seat === vs ? 'warn' : 'info', 4800);
+        toast(`${this.orderedPrefix(view, ev.ordered, vs)}, ${who} ${did}`.replace(/[!.]?$/, '!'), ev.seat === vs ? 'warn' : 'info', 4800);
         if (ev.type === 'bet') {
           this.decisionHoldUntil = Date.now() + 1100;
           clearTimeout(this.decisionTimer);
@@ -730,18 +729,30 @@ export class GameUI {
     return (h1.mirrors || []).find((x) => x.ward === seat || (x.ward === 'team' && x.seat % 2 === seat % 2)) || null;
   }
 
-  /** Ordens do General à espera no assento, e a proibição de usar habilidades. */
+  /**
+   * "⚑ Por ordem de X" (Ordem do General) ou "♪ Persuadido por X" (Persuasão), para os avisos do que
+   * foi feito por ordem. `ordered` = { by, via? }.
+   */
+  orderedPrefix(view, ordered, vs) {
+    const mine = vs !== null && vs !== undefined && ordered.by === vs;
+    if (ordered.via === 'persuasao') return `♪ Persuadido por ${mine ? 'você' : this.seatName(view, ordered.by)}`;
+    return `⚑ Por ordem ${mine ? 'sua' : `de ${this.seatName(view, ordered.by)}`}`;
+  }
+
+  /** Ordens à espera no assento (do General ou da Persuasão), e a proibição de usar habilidades. */
   orderChips(view, seat) {
     const h1 = view.game.hand;
     const out = [];
+    const src = (x) => (x.via === 'persuasao' ? { name: 'Persuasão', icon: '♪', cls: '.persuaded-order' } : { name: 'Ordem do General', icon: '⚑', cls: '' });
     for (const o of h1.orders || []) {
       if (o.target !== seat) continue;
       const by = this.seatName(view, o.by);
-      out.push(h('span.plate-fx.ordered', { title: `Ordem do General de ${by}: ${ORDER_INFO[o.kind].label}${o.left > 1 ? ` (${o.left} vezes)` : ''}. O servidor cumpre sozinho na hora certa.` },
-        `⚑ ${ORDER_INFO[o.kind].short}${o.left > 1 ? ` ×${o.left}` : ''}`));
+      const k = src(o);
+      out.push(h('span.plate-fx.ordered' + k.cls, { title: `${k.name} de ${by}: ${ORDER_INFO[o.kind].label}${o.left > 1 ? ` (${o.left} vezes)` : ''}. O servidor cumpre sozinho na hora certa.` },
+        `${k.icon} ${ORDER_INFO[o.kind].short}${o.left > 1 ? ` ×${o.left}` : ''}`));
     }
     const sil = (h1.silenced || []).find((x) => x.target === seat);
-    if (sil) out.push(h('span.plate-fx.ordered.silenced', { title: `Ordem do General de ${this.seatName(view, sil.by)}: sem habilidades até o fim da mão ${sil.until}` }, '✋ sem habilidades'));
+    if (sil) out.push(h('span.plate-fx.ordered.silenced' + src(sil).cls, { title: `${src(sil).name} de ${this.seatName(view, sil.by)}: sem habilidades até o fim da mão ${sil.until}` }, '✋ sem habilidades'));
     return out;
   }
 
@@ -870,8 +881,8 @@ export class GameUI {
     if (id === 'moldar' || id === 'falsificacao') { this.abilityMode = 'forge-pick'; this.selected = null; this.covered = false; this.refreshAbilityUI(); return; }
     // Espelho: escolher quem proteger (ele, o parceiro ou a mesa)
     if (id === 'espelho') { this.abilityMode = 'ward'; this.refreshAbilityUI(); return; }
-    // Ordem do General: primeiro o alvo (em dupla), depois a ordem
-    if (id === 'ordem') { this.orderTarget = ab.targets && ab.targets.length === 1 ? ab.targets[0] : null; this.abilityMode = 'order'; this.refreshAbilityUI(); return; }
+    // Ordem do General e Persuasão: primeiro o alvo (em dupla), depois a ordem
+    if (id === 'ordem' || id === 'persuasao') { this.orderTarget = ab.targets && ab.targets.length === 1 ? ab.targets[0] : null; this.abilityMode = 'order'; this.refreshAbilityUI(); return; }
     if (ab.targets && ab.targets.length > 1) { this.abilityMode = 'target'; this.refreshAbilityUI(); return; }
     this.useAbility({});
   }
@@ -962,23 +973,24 @@ export class GameUI {
       h('div.dec-btns', button('Cancelar', () => this.cancelAbility(), 'dark'))));
   }
 
-  /** Ordem do General: escolher o adversário e depois a ordem. */
+  /** Ordem do General e Persuasão (as mesmas opções): escolher o adversário e depois a ordem. */
   renderOrderChooser(view) {
     const ab = this.activeStatus(view);
     if (!ab || !ab.orders) return;
     const info = abilityInfo(this.app, ab.id);
     const vs = view.you.viewSeat;
     const t = this.orderTarget;
+    const persuade = ab.id === 'persuasao';
     const box = (sub, ...rest) => {
       // a lista de ordens é alta: o painel usa a tela inteira (por cima da mão)
       this.decisionEl.classList.add('show', 'tall');
-      this.decisionEl.append(h('div.panel.decision-box.ability-choose.order-box.ab-ordem',
-        h('div.dec-title', h('img.ab-icon', { src: abilityIconURL('ordem', { size: 32 }), alt: '' }), ' ', info.name),
+      this.decisionEl.append(h('div.panel.decision-box.ability-choose.order-box.ab-' + ab.id,
+        h('div.dec-title', h('img.ab-icon', { src: abilityIconURL(ab.id, { size: 32 }), alt: '' }), ' ', info.name),
         h('div.dec-sub', sub), ...rest));
     };
     if (!Number.isInteger(t) || !ab.orders[t]) {
       const targets = (ab.targets || []).map((i) => view.seats[i]).filter(Boolean);
-      box('A qual adversário você vai dar a ordem?',
+      box(persuade ? 'Qual adversário você quer persuadir?' : 'A qual adversário você vai dar a ordem?',
         h('div.target-row', targets.map((s) => h('button.target-btn', { onclick: () => { this.orderTarget = s.index; this.app.sfx('click'); this.refreshAbilityUI(); } },
           h('img', { src: portraitURL(s.kind === 'bot' ? s.botId : s.avatar), alt: '' }), h('span', s.name)))),
         h('div.dec-btns', button('Cancelar', () => this.cancelAbility(), 'dark')));
@@ -994,7 +1006,7 @@ export class GameUI {
       title: o.ok ? label(o) : o.why,
       onclick: () => this.useAbility({ target: t, order: o.id, ...(o.id === 'ajudar' ? { favor: o.favor } : {}) }),
     }, h('b', ORDER_INFO[o.id].icon), h('span', label(o)), o.ok ? null : h('small', o.why)));
-    box(`${name}, ...`, h('div.order-list', list),
+    box(persuade ? `Convencer ${name} a...` : `${name}, ...`, h('div.order-list', list),
       h('div.dec-btns',
         (ab.targets || []).length > 1 ? button('Outro adversário', () => { this.orderTarget = null; this.refreshAbilityUI(); }, 'dark') : null,
         button('Cancelar', () => this.cancelAbility(), 'dark')));
@@ -1159,17 +1171,18 @@ export class GameUI {
       return;
     }
     if (ev.ordered) {
-      // feito por Ordem do General: contra o próprio parceiro ou a favor de quem deu a ordem
-      const boss = me(ev.ordered.by) ? 'sua' : `de ${nameOf(ev.ordered.by)}`;
+      // feito por Ordem do General (ou Persuasão): contra o próprio parceiro ou a favor de quem mandou
+      const by = this.orderedPrefix(view, ev.ordered, vs).replace(/^\S+ /, '');
+      const forced = ev.ordered.via === 'persuasao' ? `${nameOf(ev.ordered.by)} convenceu você` : 'A Ordem do General obrigou você';
       if (ev.favor) {
-        if (targetMe) toast(`Por ordem ${boss}, ${who} usou ${abName} a seu favor!`, 'success', 5600);
-        else if (mine) toast(`A Ordem do General obrigou você a usar ${abName} a favor de ${target}!`, 'warn', 5600);
-        else toast(`Por ordem ${boss}, ${who} usou ${abName} a favor de ${target}.`, 'info', 5200);
+        if (targetMe) toast(`${by}, ${who} usou ${abName} a seu favor!`, 'success', 5600);
+        else if (mine) toast(`${forced} a usar ${abName} a favor de ${target}!`, 'warn', 5600);
+        else toast(`${by}, ${who} usou ${abName} a favor de ${target}.`, 'info', 5200);
         return;
       }
-      if (mine) toast(`A Ordem do General obrigou você a usar ${abName} no seu parceiro, ${target}!`, 'warn', 5600);
-      else if (!targetMe) toast(`Por ordem ${boss}, ${who} usou ${abName} no próprio parceiro, ${target}!`, 'info', 5600);
-      else toast(`Por ordem ${boss}, seu parceiro ${who} usou ${abName} em você!`, 'warn', 5600);
+      if (mine) toast(`${forced} a usar ${abName} no seu parceiro, ${target}!`, 'warn', 5600);
+      else if (!targetMe) toast(`${by}, ${who} usou ${abName} no próprio parceiro, ${target}!`, 'info', 5600);
+      else toast(`${by}, seu parceiro ${who} usou ${abName} em você!`, 'warn', 5600);
       // o parceiro atingido segue os avisos de sempre (carta perdida, ofuscado...)
       if (!targetMe) return;
     }
@@ -1323,11 +1336,26 @@ export class GameUI {
       case 'falsificacao':
         if (!mine) toast(`${who} falsificou uma das cartas dele!`, 'warn', 4000);
         break;
-      case 'persuasao':
-        if (echo) { if (targetMe) toast('A persuasão reverberou: nas suas duas próximas jogadas, a carta mais forte sai virada!', 'warn', 5200); break; }
-        if (targetMe) toast(`${who} te convenceu: na sua próxima jogada, sua carta mais forte sai virada!`, 'warn', 5200);
-        else toast(`${mine ? 'Você persuadiu' : `${who} persuadiu`} ${target}: na próxima jogada, a carta mais forte sai virada.`, mine ? 'success' : 'info', 4200);
+      case 'persuasao': {
+        if (!ev.order || ev.order === 'virar') {
+          // a de sempre: a carta mais forte sai virada
+          if (echo) { if (targetMe) toast('A persuasão reverberou: nas suas duas próximas jogadas, a carta mais forte sai virada!', 'warn', 5200); break; }
+          if (reflected) { if (targetMe) toast('♪ A sua própria persuasão voltou para você: na próxima jogada, sua carta mais forte sai virada!', 'warn', 6000); break; }
+          if (targetMe) toast(`${who} te convenceu: na sua próxima jogada, sua carta mais forte sai virada!`, 'warn', 5200);
+          else toast(`${mine ? 'Você persuadiu' : `${who} persuadiu`} ${target}: na próxima jogada, a carta mais forte sai virada.`, mine ? 'success' : 'info', 4200);
+          break;
+        }
+        // as outras opções, iguais às da Ordem do General
+        const info = ORDER_INFO[ev.order] || { label: 'confie em mim' };
+        const text = ev.order === 'ajudar' ? (Number.isInteger(ev.favor) && ev.favor !== ev.seat ? `use uma habilidade a favor de ${nameOf(ev.favor)}` : `use uma habilidade a favor de ${nameOf(ev.seat)}`) : info.label.charAt(0).toLowerCase() + info.label.slice(1);
+        const after = { aceitar: 'O próximo truco contra a sua equipe será aceito.', correr: 'Do próximo truco contra a sua equipe, você corre.', pedir: 'Na sua vez, o truco é pedido sozinho.', calar: 'Sem habilidades até o fim da próxima mão.' }[ev.order] || '';
+        if (echo) break;
+        if (reflected) { if (targetMe) toast(`♪ A sua própria persuasão voltou para você: ${text}! ${after}`, 'warn', 6000); break; }
+        if (targetMe) toast(`♪ ${who} te convenceu: ${text}. ${after}`, 'warn', 6500);
+        else if (mine) toast(`♪ Você persuadiu ${target}: ${text}.`, 'success', 4800);
+        else toast(`♪ ${who} persuadiu ${target}: ${text}.`, 'info', 5200);
         break;
+      }
       case 'cerveja':
         if (targetMe) { if (!pending('cerveja')) toast(`${who} derramou cerveja numa carta sua!`, 'warn', 4500); }
         else if (!echo && !reflected) toast(`${mine ? 'Você derramou' : `${who} derramou`} cerveja na melhor carta de ${target}!`, mine ? 'success' : 'info', 4200);

@@ -259,10 +259,13 @@ export class Scene {
       const seen = watching.find((w) => w.target === seat);
       a.watched = seen ? (seen.kind || 'sentinela') : false;
       a.marked = !!marks.find((x) => x.target === seat);
-      // Ordem do General à espera (bandeirinha) ou proibido de usar habilidades
+      // Ordem do General (ou Persuasão) à espera (bandeirinha) ou proibido de usar habilidades
       const ord = live ? (h.orders || []).find((x) => x.target === seat) : null;
       a.ordered = ord ? ord.kind : null;
-      a.silenced = live && (h.silenced || []).some((x) => x.target === seat);
+      const sil = live ? (h.silenced || []).find((x) => x.target === seat) : null;
+      a.silenced = !!sil;
+      // a ordem veio da Persuasão do Oren: a bandeirinha vira uma nota dourada
+      a.orderVia = (ord && ord.via) || (sil && sil.via) || null;
       // os olhos de quem vê brilham; os do parceiro que também vê (Sentinela em dupla), mais fraco
       const seer = watching.find((w) => w.by === seat) || watching.find((w) => w.ally === seat);
       a.glowEyes = seer ? (seer.kind === 'telepatia' ? 'rgba(206,128,255,ALPHA)' : 'rgba(122,216,255,ALPHA)') : null;

@@ -28,7 +28,7 @@ export const ABILITY_INFO = {
   ordem: {
     id: 'ordem', avatar: 'guerreiro', name: 'Ordem do General', cooldown: 4, color: '#e8c060',
     short: 'Escolhe um adversário e dá uma ordem: carta forte virada, aceitar ou correr do truco, pedir truco, atacar o parceiro, ajudar você ou guardar as habilidades.',
-    long: 'Seirios ergue a espada e grita uma ordem a um adversário (em dupla, escolhe qual): jogar virada a carta mais forte na próxima jogada; aceitar o próximo truco; correr do próximo truco; pedir truco assim que for a vez dele; usar uma habilidade de ataque dele no próprio parceiro; usar uma habilidade dele a favor de Seirios ou do parceiro de Seirios (a Carta na Manga melhora a pior carta de quem é ajudado, a Substituição entrega a melhor carta, e assim por diante); ou guardar as habilidades até o fim da próxima mão. As ordens de truco e a da carta virada ficam no adversário até serem cumpridas, e o servidor as cumpre sozinho na hora certa. Recarga de 4 mãos, como a Persuasão do Oren.',
+    long: 'Seirios ergue a espada e grita uma ordem a um adversário (em dupla, escolhe qual): jogar virada a carta mais forte na próxima jogada; aceitar o próximo truco; correr do próximo truco; pedir truco assim que for a vez dele; usar uma habilidade de ataque dele no próprio parceiro; usar uma habilidade dele a favor de Seirios ou do parceiro de Seirios (a Carta na Manga melhora a pior carta de quem é ajudado, a Substituição entrega a melhor carta, e assim por diante); ou guardar as habilidades até o fim da próxima mão. As ordens de truco e a da carta virada ficam no adversário até serem cumpridas, e o servidor as cumpre sozinho na hora certa. A Persuasão do Oren tem as mesmas opções. Recarga de 4 mãos, como a Persuasão.',
   },
   pancada: {
     id: 'pancada', avatar: 'lupina', name: 'Pancada', cooldown: null, uses: 6, color: '#ff8a5a',
@@ -82,8 +82,8 @@ export const ABILITY_INFO = {
   },
   persuasao: {
     id: 'persuasao', bots: ['oren'], name: 'Persuasão', cooldown: 4, color: '#ffd27a',
-    short: 'Na próxima jogada do adversário, a carta mais forte dele sai virada.',
-    long: 'Com a voz mansa de taverneiro, Oren convence um adversário: na próxima jogada dele (nesta mão ou na seguinte), a carta mais forte que ele tiver sai virada, sem valer nada, seja qual for a escolha.',
+    short: 'Convence um adversário: carta forte virada, aceitar ou correr do truco, pedir truco, atacar o parceiro, ajudar você ou guardar as habilidades.',
+    long: 'Com a voz mansa de taverneiro, Oren convence um adversário (em dupla, escolhe qual) a fazer o mesmo que a Ordem do General manda: jogar virada a carta mais forte na próxima jogada (nesta mão ou na seguinte), sem valer nada, seja qual for a escolha; aceitar o próximo truco; correr do próximo truco; pedir truco assim que for a vez dele; usar uma habilidade de ataque dele no próprio parceiro; usar uma habilidade dele a favor de Oren ou do parceiro de Oren; ou guardar as habilidades até o fim da próxima mão. O que fica para depois (o truco e a carta virada) fica no adversário até ser cumprido, e o servidor cumpre sozinho na hora certa. Recarga de 4 mãos, como a Ordem do General.',
   },
   falsificacao: {
     id: 'falsificacao', bots: ['oren'], name: 'Falsificação', cooldown: 6, color: '#f0cf6a',
@@ -133,7 +133,7 @@ export const ABILITY_INFO = {
 };
 
 /** Habilidades de cada aventureiro (Elsa e a Reina têm mais de uma). */
-/** Ordem do General: o que cada ordem diz (no painel de escolha e nos avisos). */
+/** Ordem do General e Persuasão: o que cada ordem diz (no painel de escolha e nos avisos). */
 export const ORDER_INFO = {
   virar: { label: 'Jogue virada a sua carta mais forte', short: 'carta forte virada', icon: '🂠' },
   aceitar: { label: 'Aceite o próximo truco', short: 'aceitar truco', icon: '✔' },

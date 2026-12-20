@@ -206,6 +206,7 @@ export class Actor {
     this.marked = false;     // Marca da Reverberação sobre ele
     this.ordered = null;     // Ordem do General à espera ('virar', 'aceitar', 'correr', 'pedir')
     this.silenced = false;   // Ordem do General: proibido de usar habilidades
+    this.orderVia = null;    // 'persuasao' quando a ordem veio da Persuasão do Oren
     this.facesKind = null;   // de onde vêm as cartas reveladas no leque ('sentinela' | 'telepatia')
     this.persuaded = false;  // Persuasão: a próxima carta mais forte sai virada
     this.faces = null;       // cartas reveladas (só para quem tem a visão)
@@ -564,14 +565,20 @@ export class Actor {
     this.drawOrderBadge(ctx, b, s, now);
   }
 
-  /** Bandeirinha do general sobre quem tem uma ordem à espera (cinza riscada: sem habilidades). */
+  /**
+   * Bandeirinha do general sobre quem tem uma ordem à espera (cinza riscada: sem habilidades).
+   * Dada pela Persuasão, a bandeira é dourada com uma nota musical (a voz mansa do Oren).
+   */
   drawOrderBadge(ctx, b, s, now) {
     if (!this.ordered && !this.silenced) return;
     const x = Math.round(b.headX - s * (this.marked || this.watched ? 11 : 4)), y = Math.round(b.headTop - s * 9 + Math.sin(now * 2.2 + 2) * s);
+    const persuaded = this.orderVia === 'persuasao';
     const rows = this.ordered
-      ? ['k......', 'kRRRRR.', 'kRRyRR.', 'kRyyyR.', 'kRRyRR.', 'kRRRRR.', 'k......', 'k......']
+      ? (persuaded
+        ? ['k......', 'kYYYYY.', 'kYYnnY.', 'kYYnYY.', 'kYnnYY.', 'kYnnYY.', 'k......', 'k......']
+        : ['k......', 'kRRRRR.', 'kRRyRR.', 'kRyyyR.', 'kRRyRR.', 'kRRRRR.', 'k......', 'k......'])
       : ['k......', 'kGGGGG.', 'kGxGxG.', 'kGGxGG.', 'kGxGxG.', 'kGGGGG.', 'k......', 'k......'];
-    const pal = { k: '#5a3a1e', R: '#c0303a', y: '#ffd76a', G: '#7a8494', x: '#1a1208' };
+    const pal = { k: '#5a3a1e', R: '#c0303a', y: '#ffd76a', G: persuaded ? '#8a7a54' : '#7a8494', x: '#1a1208', Y: '#ffd27a', n: '#3a2406' };
     drawBitmapHD(ctx, rows, pal, x, y, s);
   }
 
