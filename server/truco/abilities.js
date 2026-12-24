@@ -424,7 +424,6 @@ function blockReason(m, seat, abilityId) {
   if (isSilenced(m, seat)) return `${m.silenced[seat].via === 'persuasao' ? 'Persuasão' : 'Ordem do General'}: você está proibido de usar habilidades até o fim da próxima mão.`;
   if (h.pending) return 'Responda o pedido antes de usar a habilidade.';
   if (h.turn !== seat) return 'Use a habilidade na sua vez.';
-  if (m.blind && m.blind[seat]) return 'Você está ofuscado e não consegue se concentrar!';
   if (!h.cards[seat] || h.cards[seat].length === 0) return 'Você não tem cartas na mão.';
   // de recarga: uma vez só; de usos por partida: quantas vezes quiser, até acabarem
   if (!a.uses && usedThisTrick(h, seat, abilityId)) return `${a.name} já foi usada nesta vaza.`;
@@ -1034,6 +1033,11 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
   ensureState(m);
   const reason = blockReason(m, seat, abilityId);
   if (reason) return fail(reason);
+  // ofuscado (Reflexão) também usa habilidades; ver blindAfterAbility no fim
+  const blindHand = m.blind && m.blind[seat] && m.hand && m.hand.cards[seat] ? m.hand.cards[seat].slice() : null;
+  // como na jogada, o ofuscado escolhe a própria carta pela posição, nunca pelo nome
+  const pickOwn = ABILITIES[abilityId] && (ABILITIES[abilityId].target === 'card' || ABILITIES[abilityId].target === 'forge');
+  if (blindHand && pickOwn && params && typeof params.cardId === 'string') return fail('Ofuscado, você não vê as suas cartas: escolha uma às cegas.');
   const a = ABILITIES[abilityId];
   const h = m.hand;
   const pw = (c) => C.cardPower(c, h.manilhaRank);
@@ -1240,10 +1244,30 @@ function useAbility(m, seat, abilityId, params = {}, rng = C.secureRandomInt) {
   spend(m, seat, abilityId, data.target ?? null);
   if (!h.abilityTrick[seat] || typeof h.abilityTrick[seat] !== 'object') h.abilityTrick[seat] = {};
   h.abilityTrick[seat][abilityId] = h.tricks.length - 1;
+  if (blindHand) blindAfterAbility(m, seat, blindHand, data, rng);
   // o espelho devolveu (ou o parceiro, por ordem, levou as cartas) e quem está na vez ficou sem
   // cartas: ele passa sem jogar
   if (h.cards[h.turn].length === 0) events.push(...passIfEmpty(m));
   return { ok: true, events, data };
+}
+
+// o que a resposta da habilidade conta sobre as cartas de quem usou (qual carta, em que posição)
+const OWN_CARD_FIELDS = ['index', 'oldCard', 'newCard', 'copy', 'card', 'tier', 'gave', 'got', 'rebound', 'echo'];
+
+/**
+ * Ofuscado pela Reflexão, o jogador pode usar as habilidades dele, mas continua sem ver as próprias
+ * cartas até jogar. Se a habilidade mexeu na mão dele (Carta na Manga, Moldar Sombras, Mãos
+ * Fantasmas, Substituição, espelho da mesa...), as cartas mudam de lugar outra vez e a resposta não
+ * diz qual carta entrou nem onde: a jogada continua às cegas. `blindHand: true` avisa a interface.
+ */
+function blindAfterAbility(m, seat, before, data, rng) {
+  if (!m.blind || !m.blind[seat]) return;
+  const now = m.hand.cards[seat];
+  const changed = now.length !== before.length || now.some((c, i) => c !== before[i]);
+  if (!changed) return;
+  if (now.length > 1) m.hand.cards[seat] = C.shuffle(now.slice(), rng);
+  for (const k of OWN_CARD_FIELDS) delete data[k];
+  data.blindHand = true;
 }
 
 /**

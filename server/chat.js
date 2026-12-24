@@ -14,6 +14,15 @@ const QUICK_MESSAGES = {
   bora: 'Bora!',
   haha: 'HAHAHA!',
 };
+const QUICK_MESSAGES_PIFE = {
+  quase: 'Tá quase!',
+  larga: 'Larga logo essa carta!',
+  era: 'Era essa que eu queria!',
+  boa: 'Boa jogada!',
+  sorte: 'Essa foi sorte!',
+  bora: 'Bora!',
+  haha: 'HAHAHA!',
+};
 
 /** Remove caracteres de controle, comprime espaços e repetições exageradas. */
 function sanitizeText(raw, max = MAX_LEN) {
@@ -66,4 +75,4 @@ function makeMessage({ from, name, text, kind = 'user' }) {
   return { id: crypto.randomBytes(6).toString('hex'), from, name, text, kind, ts: Date.now() };
 }
 
-module.exports = { QUICK_MESSAGES, MAX_LEN, sanitizeText, sanitizeName, SpamGuard, makeMessage };
+module.exports = { QUICK_MESSAGES, QUICK_MESSAGES_PIFE, MAX_LEN, sanitizeText, sanitizeName, SpamGuard, makeMessage };

@@ -8,12 +8,14 @@
  */
 const crypto = require('crypto');
 const { version: VERSION } = require('../package.json');
-const { Table, AVATARS, BOT_IDS } = require('./tables');
+const { AVATARS, BOT_IDS } = require('./tables');
+const { createTable, tableFromJSON } = require('./table-factory');
 const { MasterAuth, randomToken, sha256 } = require('./auth');
-const { SpamGuard, QUICK_MESSAGES, sanitizeText, sanitizeName, makeMessage } = require('./chat');
+const { SpamGuard, QUICK_MESSAGES, QUICK_MESSAGES_PIFE, sanitizeText, sanitizeName, makeMessage } = require('./chat');
 const { BOTS, DIFFICULTIES } = require('./ai/personalities');
 const { listVariants } = require('./truco/rules');
 const AB = require('./truco/abilities');
+const PIFE = require('./pife/abilities');
 const { Store } = require('./persistence');
 
 const PLAYER_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -69,7 +71,7 @@ class GameServer {
     }
     for (const td of data.tables || []) {
       try {
-        const t = Table.fromJSON(td, this.hooks(), this.cfg);
+        const t = tableFromJSON(td, this.hooks(), this.cfg);
         this.tables.set(t.id, t);
       } catch (e) {
         console.warn('[restauração] mesa ignorada:', e.message);
@@ -199,9 +201,14 @@ class GameServer {
       case 'bet': return this.onGame(conn, msg, { type: 'bet' });
       case 'respond': return this.onGame(conn, msg, { type: 'respond', answer: String(msg.answer) });
       case 'eleven': return this.onGame(conn, msg, { type: 'eleven', choice: String(msg.choice) });
+      case 'draw': return this.onGame(conn, msg, { type: 'draw', from: String(msg.from) });
+      case 'discard': return this.onGame(conn, msg, { type: 'discard', cardId: typeof msg.cardId === 'string' ? msg.cardId : null });
+      case 'pick': return this.onGame(conn, msg, { type: 'pick', cardId: typeof msg.cardId === 'string' ? msg.cardId : null });
+      case 'pass': return this.onGame(conn, msg, { type: 'pass', cards: Array.isArray(msg.cards) ? msg.cards.slice(0, 10).map(String) : [] });
+      case 'knock': return this.onGame(conn, msg, { type: 'knock' });
       case 'ability': return this.onAbility(conn, msg);
       case 'chat': return this.onChat(conn, msg.text);
-      case 'quick': return this.onChat(conn, QUICK_MESSAGES[msg.key], true);
+      case 'quick': return this.onChat(conn, this.quickMessage(conn.player, msg.key), true);
       case 'masterLogin': return this.onMasterLogin(conn, msg);
       case 'masterLogout': return this.onMasterLogout(conn);
       case 'admin': return this.onAdmin(conn, msg);
@@ -261,7 +268,9 @@ class GameServer {
       difficulties: Object.values(DIFFICULTIES).map((d) => ({ id: d.id, label: d.label })),
       variants: listVariants(),
       quick: QUICK_MESSAGES,
+      quickPife: QUICK_MESSAGES_PIFE,
       abilities: AB.list(),
+      pifeAbilities: PIFE.list(),
       passives: AB.listPassives(),
     };
   }
@@ -389,6 +398,13 @@ class GameServer {
     t.pushChat(msg);
     this.broadcastTable(t, { t: 'chat', tableId: t.id, message: msg });
     this.persist();
+  }
+
+  /** Mensagem rápida da lista do jogo daquela mesa. */
+  quickMessage(p, key) {
+    const t = p.tableId && this.tables.get(p.tableId);
+    const list = t && t.gameType === 'pife' ? QUICK_MESSAGES_PIFE : QUICK_MESSAGES;
+    return typeof key === 'string' && Object.hasOwn(list, key) ? list[key] : undefined;
   }
 
   onChat(conn, rawText, quick = false) {
@@ -524,6 +540,10 @@ class GameServer {
     const o = {};
     if (!partial || msg.name !== undefined) o.name = sanitizeText(msg.name || '', 32) || undefined;
     if (!partial || msg.mode !== undefined) o.mode = msg.mode === '2v2' ? '2v2' : '1v1';
+    // o jogo e os lugares são escolhidos ao criar a mesa e não mudam depois
+    if (!partial) { o.gameType = msg.gameType === 'pife' ? 'pife' : 'truco'; o.seatCount = parseInt(msg.seats, 10); }
+    if (msg.target !== undefined) o.target = parseInt(msg.target, 10); // vitórias para ganhar (Pife)
+    if (msg.abilities !== undefined) o.abilities = !!msg.abilities; // com ou sem habilidades (Pife)
     if (msg.isPrivate !== undefined) o.isPrivate = !!msg.isPrivate;
     if (typeof msg.password === 'string' && msg.password.trim()) o.password = msg.password.trim().slice(0, 64);
     if (msg.maxHumans !== undefined) o.maxHumans = parseInt(msg.maxHumans, 10);
@@ -541,9 +561,9 @@ class GameServer {
     const o = this.tableOptions(msg);
     if (!o.name) o.name = `Mesa ${this.tables.size + 1}`;
     if (o.isPrivate && !o.password) return { ok: false, error: 'Mesas privadas precisam de senha.' };
-    const t = new Table(o, this.hooks(), this.cfg);
+    const t = createTable(o, this.hooks(), this.cfg);
     this.tables.set(t.id, t);
-    t.addLog(`Mesa criada pelo Mestre (${t.mode}).`);
+    t.addLog(`Mesa criada pelo Mestre (${t.gameType === 'pife' ? `Pife, ${t.n} lugares` : t.mode}).`);
     if (Array.isArray(msg.bots)) {
       for (const b of msg.bots.slice(0, t.n)) if (b && b.botId) t.addBot(String(b.botId), String(b.difficulty || 'normal'), Number.isInteger(b.seat) ? b.seat : null);
     }

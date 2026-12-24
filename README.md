@@ -1,13 +1,14 @@
 # 🍺 Truco da Taverna
 
-Truco Paulista multiplayer em tempo real, jogado **em primeira pessoa** numa taverna medieval ilustrada em alta resolução.
-Você está sentado à mesa de madeira, com suas três cartas na mão, olhando para os adversários do outro lado.
+Truco Paulista e, desde a versão 1.24, **Pife**: multiplayer em tempo real, jogado **em primeira pessoa** numa taverna medieval ilustrada em alta resolução.
+Você está sentado à mesa de madeira, com suas cartas na mão, olhando para os adversários do outro lado.
 Os outros jogadores e os seis bots da casa (Brena, Tovin, Oren, Leni, Dália e Dara) aparecem sentados à mesa. O Mestre também pode sentar os próprios aventureiros (Meia Noite, Seirios, Luci, Kennay, Misumi Makoto, Elsa Sylwood e Reina Kurasaki) como bots.
 
 - Servidor **Node.js puro, sem dependências**: não há nada para baixar além do próprio Node.
 - WebSocket próprio (RFC 6455) para o tempo real; os navegadores usam o WebSocket nativo.
 - Todas as regras, cartas, pontos, turnos, bots e permissões são decididos **no servidor**.
 - Cada aventureiro tem **habilidades especiais** com animação e som próprios (Sentinela Espectral, Marca da Reverberação e Espelho das Preces Negadas; Reflexão e Ordem do General; Pancada e Comer Vira; Carta na Manga e Mãos Fantasmas; Moldar Sombras e Extração Sombria; as três magias da Elsa Sylwood e as duas habilidades da Reina). Os bots também têm habilidades: Dara (Martelada), Tovin (Carta na Manga), Oren (Persuasão e Falsificação), Brena (Jogar Cerveja e Molhar Vira) e Dália (Substituição, Telepatia e Substituição Total). A Leni, a única honesta, não usa truques, mas tem a passiva **Honestidade**: com ela na mesa, nenhuma habilidade funciona. Pancada, Martelada e Carta na Manga, que dependem da sorte, têm **usos por partida** em vez de recarga.
+- No Pife, desde a versão 1.25, os mesmos personagens usam habilidades com **efeitos próprios**, feitos para um jogo mais longo (veja "Habilidades no Pife").
 - Arte: os personagens enviados (recortados automaticamente e, desde a versão 1.21, com acabamento HD e a luz da taverna) e, desde a versão 1.19, todo o resto em alta resolução: a taverna renderizada com luz e sombras de verdade, a mesa de madeira com textura e brilho, as cartas vetoriais dos dez baralhos, efeitos suaves e a interface com as fontes Cinzel e Alegreya.
 - Som: música medieval, burburinho, lareira, madeira rangendo e canecas **sintetizados no navegador** (Web Audio), com volumes separados e botão de silenciar.
 
@@ -30,8 +31,8 @@ Para jogar com o celular na mesma rede Wi-Fi, use o IP do computador, por exempl
 ### Primeiros passos
 
 1. Na tela inicial, toque em **Acesso do Mestre** e digite a senha inicial: `makhyma`.
-2. No **Painel do Mestre**, clique em **+ Criar mesa**: nome, 1v1 ou 2v2, pública ou privada, máximo de humanos, tempo por jogada, variante de regras e bots em cada assento.
-3. Outros aparelhos abrem o mesmo endereço, tocam em **Entrar na Taverna**, escolhem nome e personagem e entram na mesa pelo lobby.
+2. No **Painel do Mestre**, clique em **+ Criar mesa**: jogo (Truco ou Pife), nome, 1v1 ou 2v2 (no Pife, de 2 a 6 lugares, quantas vitórias valem a partida e com ou sem habilidades), pública ou privada, máximo de humanos, tempo por jogada, variante de regras e bots em cada assento.
+3. Outros aparelhos abrem o mesmo endereço, tocam em **Entrar na Taverna**, escolhem o jogo, o nome e o personagem e entram na mesa pelo lobby.
 4. Com todos os lugares ocupados, a partida começa sozinha se o "início automático" estiver ligado. Se não estiver, o Mestre clica em **Iniciar**.
 
 **Troque a senha inicial** em *Painel do Mestre → Alterar senha*, ou defina `MASTER_PASSWORD_HASH` (seção 3).
@@ -53,7 +54,7 @@ A partir da versão 1.5.0, o navegador sempre confere se há arquivos novos, e a
 npm test        # requer Node 22+ (os testes de integração usam o WebSocket nativo do Node)
 ```
 
-São 213 testes. Eles cobrem:
+São 364 testes. Eles cobrem:
 
 | Área | Arquivo |
 |---|---|
@@ -72,8 +73,20 @@ São 213 testes. Eles cobrem:
 | IA contra o pedidor compulsivo (pede truco em toda mão), nas dificuldades Difícil e Profissional, sem ameaça e com as habilidades da Elsa, do Kennay e do Makoto: o bot não corre de quase tudo e ganha a maioria das partidas; leitura de blefe pela frequência de pedidos | `test/ia-truco.test.js` |
 | Troca Rápida sempre mudando a manilha (400 trocas); Carta na Manga alcançando o Zap que está com o adversário (cópia marcada só para quem puxou, cerca de 1/4 das vezes acima do 3, empate com o verdadeiro na mesma vaza, sem segundo Zap na própria mão, sem Zap sem vira, sem cópia quando o Zap está no monte); Espelho protegendo só ele, só o parceiro ou a mesa (opções, nunca um adversário), mesa protegida contra Pancada, Comer/Molhar/Trocar Vira, Martelada sem rachar, Carta na Manga, Moldar, Falsificação e Extração (a carta escolhida ou a melhor fica mais fraca, sem revelar qual), a própria equipe usando a mesa à vontade, ataques com alvo passando, eco da Marca e mão sem carta mais fraca; Ordem do General: catálogo e recarga igual à da Persuasão, opções por alvo (e por quê), carta forte virada na próxima jogada, aceitar e correr cumpridos sozinhos, pedir truco na vez do alvo (e esperando quando ele não pode pedir), atacar o parceiro gastando a magia do alvo, ajudar com a Carta na Manga e com a Substituição (nunca a um adversário), guardar as habilidades por duas mãos, espelho devolvendo a ordem, eco da Marca valendo em dobro, Leni, IA dando ordens válidas e pedindo truco depois de mandar correr, e partidas inteiras de estresse sem carta repetida além das cópias | `test/ordem-espelho-mesa.test.js` |
 | Persuasão com as opções da Ordem do General (1.22): as mesmas sete opções para cada alvo, sem escolha vale a carta virada de sempre, persuadido ainda recebe as outras, aceitar, correr e pedir truco cumpridos sozinhos com "persuadido por", atacar o parceiro e ajudar o Oren gastando a habilidade do alvo, guardar as habilidades com o aviso da Persuasão, espelho devolvendo ao Oren, eco da Marca em dobro, Leni, IA do Oren escolhendo opções válidas e variadas, fala no chat e histórico | `test/persuasao-ordens.test.js` |
+| Reflexão sem bloquear habilidades (1.23): ofuscado usa as habilidades e continua ofuscado, Carta na Manga, Mãos Fantasmas e Moldar Sombras às cegas sem revelar qual carta entrou nem onde (e as cartas mudam de lugar), escolha da própria carta só pela posição, e bots ofuscados usando as habilidades que não escolhem carta própria | `test/reflexao-habilidades.test.js` |
 | Sentinela Espectral, Mãos Fantasmas e Comer Vira: catálogo e usos por personagem (Pancada 6 com a Luci, Martelada 15 com a Dara, Carta na Manga 4 com o Kennay e 6 com o Tovin), o alerta da sentinela só para quem invocou e o parceiro, análise exata por minimax (inclusive empates e mãos vazias), habilidades dos adversários na conta, duração e recarga, o bot parceiro confiando no grito e ninguém blefando contra a sentinela; roubo de carta sorteada sem revelá-la, 4 usos de uma vez, carta extra que passa de mão sem repetir carta no baralho, até 4 extras, carta que deixa de ser extra, IA jogando com 4 a 7 cartas; mão sem manilha na hora, empates, recarga, vira nova na mão seguinte, as outras habilidades sem manilha, e partidas inteiras de estresse | `test/sentinela-fantasmas-vira.test.js` |
 | Extração Sombria: catálogo (6 usos, sem recarga), carta extra copiada de uma carta jogada sem revelar qual, marca de sombra só para quem criou, sorteio primeiro da força e depois da carta (medido em 600 sorteios), cartas viradas e cópias repetidas fora do sorteio, várias extrações na mesma vez e cartas de vazas anteriores, sombra que se desfaz no fim da mão, bloqueios (Leni, Mão de Ferro, pedido pendente), convivência com Mãos Fantasmas, Pancada e Comer Vira, IA e Sentinela contando a ameaça, e partidas inteiras de estresse | `test/extracao-sombria.test.js` |
+| Pife, regras: 104 cartas com duas cópias de cada, trincas (naipes diferentes), sequências (ás antes do 2 ou depois do rei), a batida com 9 e com 10 cartas e a organização da mão | `test/pife-regras.test.js` |
+| Pife, motor: compra do monte e do lixo, carta que não pode voltar, bater na vez, com o lixo e fora da vez, duas batidas ao mesmo tempo valendo só a primeira, monte refeito, partida até a meta e a visão de cada um sem cartas ocultas | `test/pife-motor.test.js` |
+| Pife, IA: bate sempre que pode, pega do lixo o que fecha jogo, não desmancha jogo pronto, conta as cartas que já saíram, Difícil ganha mais que Fácil e partidas inteiras de 2 a 6 bots | `test/pife-ia.test.js` |
+| Pife, mesa pelo servidor real: só o Mestre cria (2 a 6 lugares), mensagens de um jogo recusadas no outro, cartas ocultas na rede, espectadores, tempo esgotado, saída no meio da vez, Mestre assumindo bot, mesas de Truco antigas e mesas de Pife salvas | `test/pife-mesa.test.js` |
+| Pife, cartas: contornos, nomes e desenho dos naipes do 8, 9 e 10, simétricos e sem se encostarem; o Truco continua com 40 cartas | `test/pife-cartas.test.js` |
+| Pife, tela: a mão cabe em 16 tamanhos de tela, arrastar para um lugar, assentos sem rostos cobertos de 2 a 6 jogadores e os textos da mesa | `test/pife-tela.test.js` |
+| Pife, efeitos das habilidades no motor: lixo congelado, encharcado e reservado, ordens, carta molhada, jogada dupla, passar cartas ao mesmo tempo, escolher 1 de 3, sempre uma jogada possível e nenhuma carta perdida ou repetida | `test/pife-efeitos.test.js` |
+| Pife, regras das 23 habilidades: quem tem cada uma, quando vale, 1 uso por rodada ou partida, um ataque por volta, espelho, Leni e o que cada um pode ver | `test/pife-habilidades.test.js` |
+| Pife, bots com habilidades: só com a própria visão, sem travar e partidas inteiras | `test/pife-ia-habilidades.test.js` |
+| Pife, habilidades pelo servidor real: mesa com e sem elas, nada oculto na rede, saída e piloto automático no meio de uma escolha, mesas da 1.24 e reinício | `test/pife-mesa-habilidades.test.js` |
+| Pife, habilidades na tela: botões, avisos, marcas nas cartas e os textos de cada efeito | `test/pife-tela-habilidades.test.js` |
 | Servidor real via WebSocket: só o Mestre cria mesas, bloqueio de ações administrativas, limite de tentativas de senha, entrada nos assentos (inclusive disputa simultânea), espectadores, senha de mesa, partidas 1v1 e 2v2, cartas ocultas na rede, ações duplicadas, reconexão, controle manual de bot pelo Mestre, chat/anti-spam/silenciar, recuperação após reinício, habilidades pela rede sem vazar cartas, Dália usando a Substituição sozinha e pelo Mestre (com várias habilidades na mão do Mestre), mesa só de bots com habilidades indo até o fim, personagens jogáveis sentados como bots (catálogo e partida inteira com as habilidades deles), Mestre sentado que passa o lugar para a IA, assume um bot, troca para outro e volta ao próprio lugar, Makoto, Seirios e Meia Noite pela rede (fala da Extração Sombria e da ordem no chat, ordem escolhida e validada, corrida cumprida por ordem com o placar, espelhos protegendo a mesa contra a Pancada da Luci), Honestidade da Leni pela rede (inclusive o Mestre trocando um bot por ela no meio da mão), mesa só de bots com a Leni sem nenhuma habilidade, Misumi Makoto moldando uma carta sem vazar para o adversário, modo espectador (mesa inteira com as cartas de todos, perspectiva de cada jogador, nada disso para quem está sentado, mesa de cartas fechadas, Mestre sempre vendo, Mestre que assume um bot vendo só aquele assento), plateia entrando e saindo no meio da vez de um bot sem travar a mesa nem cancelar o relógio do jogador | `test/integration.test.js` |
 
 ---
@@ -146,10 +159,12 @@ Sem Docker, use `pm2 start server/index.js --name taverna`. Atrás do Nginx, enc
 
 ### Telas
 - **Início:** Entrar na Taverna, Como Jogar, Configurações e Acesso do Mestre.
-- **Seleção:** nome (obrigatório) e um dos sete avatares: Meia Noite (Mago Élfico), Seirios (Guerreiro Blindado), Luci (Guerreira Lupina), Kennay (Mago das Cartas), Misumi Makoto (Andarilho das Sombras), Elsa Sylwood (Maga da Destruição) e Reina Kurasaki (Berserk Velocista). Cada cartão mostra as habilidades (com a recarga ou os usos por partida) e uma prévia do baralho do avatar.
+- **Escolha do jogo** (1.24): depois de Entrar na Taverna, Truco ou Pife, com quantas mesas cada um tem.
+- **Seleção:** nome (obrigatório) e um dos sete avatares: Meia Noite (Mago Élfico), Seirios (Guerreiro Blindado), Luci (Guerreira Lupina), Kennay (Mago das Cartas), Misumi Makoto (Andarilho das Sombras), Elsa Sylwood (Maga da Destruição) e Reina Kurasaki (Berserk Velocista). Cada cartão mostra as habilidades (com a recarga ou os usos por partida) e uma prévia do baralho do avatar. No Pife os personagens e os baralhos são os mesmos, e as habilidades não aparecem porque ainda não existem nesse jogo.
+- **Lobby:** as mesas do jogo escolhido, com duas abas para passar de um jogo ao outro.
 
 ### Baralhos personalizados
-Cada avatar humano joga com um baralho próprio, e dois bots também têm o seu (Dália e Oren). Todos na mesa veem as cartas e os versos de cada jogador no estilo dele. Os outros bots e a vira usam o baralho clássico da taverna.
+Cada avatar humano joga com um baralho próprio, e dois bots também têm o seu (Dália e Oren). Todos na mesa veem as cartas e os versos de cada jogador no estilo dele. Desde a versão 1.24, cada um dos dez baralhos tem também o 8, o 9 e o 10, usados no Pife. Os outros bots e a vira usam o baralho clássico da taverna.
 
 | Avatar | Baralho |
 |---|---|
@@ -173,7 +188,7 @@ Cada aventureiro tem uma ou mais habilidades (Meia Noite e Elsa têm três; Seir
 | Meia Noite | **Sentinela Espectral** | 2 mãos | Ele diz no chat "Sentinela Espectral, vigie!" e invoca um pequeno espírito encapuzado, de corpo translúcido e olhos azulados, que flutua ao redor dele até o fim da mão (todos veem o espírito). O espírito **revela as cartas de todos os adversários** a Meia Noite e, em dupla, ao parceiro dele: elas aparecem na plaquinha de cada adversário (com o aviso "◉ Meia Noite mostra" para o parceiro) e de frente no leque deles na cena, com um contorno azul, e acompanham as jogadas. Os adversários veem o olho azul sobre si e sabem que estão sendo vistos. A sentinela também analisa a mão com lógica: resolve o resto dela supondo que os dois lados joguem o melhor possível e contando as habilidades que os adversários ainda podem usar (inclusive o Moldar Sombras e a Extração Sombria do Makoto). Se concluir que a equipe **não tem como ganhar a mão**, solta um **grito espectral**; se perceber que **a vitória é certa**, solta um **som feliz** e pula de alegria. No meio do caminho, fica quieta. Ela reavalia a cada jogada e a cada habilidade. O grito, a comemoração e o estado dela ("quieta", "SEM SAÍDA!" ou "VITÓRIA CERTA!", presos ao quadro da vira) só aparecem para Meia Noite e o parceiro. |
 | Meia Noite | **Marca da Reverberação** | 3 mãos | Ele diz no chat "Alma, reverbere!" e grava um símbolo espiritual luminoso sobre um adversário (em dupla, escolhe qual). A marca é pública (uma runa dourada sobre a cabeça e "✦ marcado" na plaquinha) e **fica no adversário, mão após mão, até reagir**: na próxima vez que Meia Noite ou um parceiro usar uma habilidade nesse adversário, o golpe **acontece em dobro** — as Mãos Fantasmas do Kennay roubam duas cartas, as magias da Elsa destroem duas, a Cerveja estraga duas, a Reflexão ofusca as duas próximas jogadas, a Persuasão vira as duas próximas cartas fortes, a Telepatia lê também a mente do parceiro do marcado e a Substituição troca duas vezes. Um ataque do próprio marcado que os espelhos devolvem nele também conta. Cada Meia Noite mantém **uma marca por vez**: marcar outro adversário apaga a anterior. |
 | Meia Noite | **Espelho das Preces Negadas** | 6 mãos | Ele diz no chat "Espelhos do véu, neguem e devolvam!", **escolhe o que proteger — ele mesmo, o parceiro (em dupla) ou a mesa —** e invoca **quatro grandes espelhos espirituais**. Protegendo uma pessoa, os espelhos giram em volta dela; quando um adversário usa uma habilidade **contra essa pessoa**, um espelho entra na frente e **reflete o ataque**: quem lançou sofre o próprio efeito (a magia queima uma carta dele, as Mãos Fantasmas fazem o alvo roubar dele, a Telepatia passa a mostrar a mão dele, a Ordem do General volta para o Seirios...). A Substituição Total refletida é apenas anulada, e um espelho do outro lado não devolve de volta. **Protegendo a mesa**, os espelhos giram em volta dela e as habilidades de um adversário que mexem na mesa — Pancada, Martelada, Pancada Rápida, Comer Vira, Molhar Vira, Troca Rápida, Extração Sombria, Moldar Sombras, Falsificação e Carta na Manga — **não acontecem e voltam de modo negativo**: a carta de quem usou (a que ele escolheu, ou a melhor dele) vira uma **carta mais fraca**, sorteada do monte; só ele fica sabendo quais. O uso da habilidade é gasto do mesmo jeito, e a Martelada devolvida não racha a mesa. Cada espelho se quebra ao refletir; os quatro ficam ativos, **mão após mão, até devolverem quatro ataques diferentes**. O quadro da vira mostra "MESA PROTEGIDA ×4" para todos; as plaquinhas mostram quem está protegido. |
-| Seirios | **Reflexão** | 1 mão | Ele reflete a luz no escudo e ofusca um adversário (em dupla, escolhe qual). Na **próxima jogada** do alvo, ele não vê as próprias cartas (inclusive para decidir truco), não pode jogar coberta e escolhe uma das cartas viradas às cegas, pela posição. A ordem das cartas dele é embaralhada no servidor. Se a mão acabar antes, o clarão vale para a mão seguinte. Depois da jogada, a vista volta. |
+| Seirios | **Reflexão** | 1 mão | Ele reflete a luz no escudo e ofusca um adversário (em dupla, escolhe qual). Na **próxima jogada** do alvo, ele não vê as próprias cartas (inclusive para decidir truco), não pode jogar coberta e escolhe uma das cartas viradas às cegas, pela posição. A ordem das cartas dele é embaralhada no servidor. Ofuscado, ele **continua usando as habilidades dele** (desde a versão 1.23). Se uma delas mexer nas cartas dele (Carta na Manga, Moldar Sombras, Mãos Fantasmas, Substituição...), ele escolhe a carta às cegas, pela posição, não fica sabendo qual carta entrou nem onde, e as cartas mudam de lugar de novo. Se a mão acabar antes, o clarão vale para a mão seguinte. Depois da jogada, a vista volta. |
 | Seirios | **Ordem do General** | 4 mãos | Ele ergue a espada e grita uma ordem no chat ("Ordem do General: Elsa, aceite o próximo truco!"). Primeiro escolhe o adversário (em dupla), depois a ordem: **jogar virada a carta mais forte** na próxima jogada; **aceitar o próximo truco**; **correr do próximo truco**; **pedir truco** assim que for a vez dele; **atacar o próprio parceiro** com uma habilidade de ataque dele (a Elsa queima uma carta do parceiro, o Kennay rouba do parceiro, a Brena derrama cerveja nele...); **usar uma habilidade a favor do Seirios ou do parceiro do Seirios** (a Carta na Manga do Kennay ou do Tovin melhora a pior carta de quem é ajudado, a Substituição da Dália entrega a melhor carta dela, o Moldar Sombras do Makoto e a Falsificação do Oren transformam a pior carta numa carta forte, a Extração dá uma sombra extra e a Telepatia deixa ler a mente do próprio alvo); ou **guardar as habilidades** até o fim da próxima mão. As ordens de truco e a da carta virada ficam no adversário, mão após mão, até serem cumpridas, e **o servidor as cumpre sozinho** na hora certa (o pedido e a resposta aparecem com "por ordem de Seirios"). O painel mostra só as ordens possíveis para aquele adversário (e o motivo das outras). Todos veem a bandeirinha do general sobre quem tem ordem pendente. A Persuasão do Oren tem as mesmas opções. Recarga de 4 mãos, como a Persuasão. |
 | Luci | **Pancada** | 6 usos por partida | Ela soca a mesa: tudo pula, as cartas de todas as mãos voam para o centro, giram em velocidades diferentes, se cruzam no ar e voam para mãos diferentes. Cada jogador fica com a mesma quantidade de cartas, sorteadas entre todas as que estavam nas mãos (pode até voltar alguma que já era dele). **Cada carta leva o verso de quem a recebeu na distribuição:** se o 3 de espadas do Kennay cair na sua mão, ele continua com o verso de aço, na sua mão e na mesa quando for jogado. Os versos são visíveis para todos, como numa mesa de verdade, então dá para ver de quem eram as cartas que foram parar em cada mão (mas não quais são). |
 | Luci | **Comer Vira** | 3 mãos | Ela abocanha a carta virada do monte. Sem vira não há manilha: até o fim daquela mão **nenhuma carta é manilha** (nem o Zap, o gato) e todas valem pela ordem comum, do 3 ao 4; cartas de mesmo valor empatam. Vale na hora, inclusive para as cartas já jogadas na vaza em andamento. A vira comida sai do jogo, e na mão seguinte há uma vira nova. Sem vira, a Troca Rápida da Reina não tem o que trocar. |
@@ -191,7 +206,7 @@ Como usar:
 
 - A habilidade só pode ser usada **na sua vez, antes de jogar a carta**. Usar a habilidade não gasta a vez.
 - Não vale com pedido de truco aguardando resposta nem na Mão de Ferro.
-- Quem está ofuscado não consegue usar a própria habilidade e não enxerga as cartas que a Sentinela revela enquanto durar o clarão. Isso vale por pessoa: se o parceiro do Meia Noite for ofuscado, só ele deixa de ver as cartas mostradas; se o ofuscado for o Meia Noite, o parceiro continua vendo.
+- Quem está ofuscado (desde a versão 1.23) continua usando as habilidades dele, mas não enxerga as cartas que a Sentinela revela enquanto durar o clarão. Isso vale por pessoa: se o parceiro do Meia Noite for ofuscado, só ele deixa de ver as cartas mostradas; se o ofuscado for o Meia Noite, o parceiro continua vendo.
 - As cartas reveladas pela Sentinela valem para parceiro humano ou bot (o bot parceiro passa a jogar sabendo as mãos dos adversários). A Telepatia da Dália continua só dela.
 - A recarga é contada em **mãos** a partir da mão em que a habilidade foi usada. Todas começam prontas, e um toque de sino avisa quando voltam.
 - **As habilidades da Elsa e da Reina não têm recarga:** cada uma tem um número de usos por partida (2 para cada magia, 6 para a Pancada Rápida, 4 para a Troca Rápida), gastos quando e quantas vezes a jogadora quiser, até todos na mesma vez. Somando as três magias, a Elsa destrói até 6 cartas por partida e pode zerar a mão de um adversário numa só vez: **quem fica sem cartas passa a vez sem jogar** (a vaza é decidida entre as cartas que foram à mesa). Com a Leni na mesa, nada disso funciona.
@@ -286,8 +301,21 @@ Quem clica em **Assistir** no lobby (ou entra numa partida em andamento) vira es
 - **Quem está jogando é avisado:** um selo "👁 N assistindo (veem as cartas)" aparece sob o aviso de vez.
 - **Cartas abertas ou fechadas:** por padrão, quem assiste vê as cartas. Como um jogador poderia abrir outra janela e espiar a própria mesa como espectador, o Mestre pode desligar isso por mesa, em **Configurar → Espectadores veem as cartas**. Com a opção desligada, o espectador continua podendo ver a mesa inteira e trocar de perspectiva, mas só com os versos das cartas. O Mestre sempre vê as cartas quando assiste (e, quando **assume** um bot, vê só as daquele assento, como qualquer jogador).
 
+### Mesa de Pife (1.24)
+- De 2 a 6 lugares, cada um por si. Os adversários ficam em arco, do outro lado da mesa, e a vez passa para a direita, como no Truco.
+- O **monte** e o **lixo** ficam no centro. Dá para comprar tocando neles ou nos botões.
+- **A mão:** arraste as cartas para a ordem que quiser (com o mouse ou o dedo) ou toque em **Organizar**. Um risco dourado marca as cartas que já formam um jogo. No celular em pé, a mão ocupa duas fileiras.
+- **Descartar:** toque na carta (ela sobe) e toque de novo, ou use o botão. A carta que acabou de vir do lixo fica apagada, porque não pode voltar para ele na mesma vez.
+- **Bater:** o botão aparece quando a mão fecha, também fora da vez. No fim da rodada, a mesa mostra os três jogos de quem bateu e a carta que sobrou.
+- **Baralhos:** a carta do monte ganha o estilo de quem comprou. A do lixo continua com o estilo de quem a tinha.
+- Chat, assistir (mesa inteira ou perspectiva de um jogador), reconexão, tempo por jogada e o Mestre assumindo um bot funcionam como no Truco.
+- **Habilidades** (1.25): cada uma tem um botão, que abre uma janela com o efeito e as escolhas (rival, carta, ordem). Se ela não puder ser usada agora, a janela diz por quê. No computador os botões ficam à esquerda da mão; no celular, acima dela.
+- O que está valendo aparece na plaquinha de cada um (ordem recebida, marcado, ofuscado, carta molhada, mente lida, cartas mostradas pelo Relâmpago), sobre o lixo (congelado, encharcado, reservado) e, para você, embaixo do aviso de vez.
+
 ### Painel do Mestre
-- Criar, nomear, configurar, bloquear e excluir mesas.
+- Criar, nomear, configurar, bloquear e excluir mesas. O jogo e o número de lugares são escolhidos ao criar e não mudam depois.
+- No Pife: de 2 a 6 lugares e de 1 a 10 vitórias para ganhar (o padrão é 3; uma mudança vale a partir da próxima partida).
+- No Pife: **com ou sem habilidades** (o padrão é com). A mudança também vale a partir da próxima partida.
 - Definir modalidade 1v1/2v2, privacidade com senha, máximo de humanos, tempo por jogada e variante de regras.
 - Adicionar, remover e trocar bots e ajustar a dificuldade de cada um (Fácil, Normal, Difícil, Profissional). Repetir um bot é permitido (ex.: "Brena II"), o que possibilita mesas de 4 bots.
 - **Assumir** um bot: o Mestre passa a ver a mesa do assento dele e joga cartas, pede truco e responde. A IA não age enquanto isso. **Devolver à IA** retoma o automático, sincronizado no servidor.
@@ -335,6 +363,55 @@ Variantes selecionáveis por mesa (valem só a partir da próxima partida, nunca
 - sem cartas cobertas
 - após empate, torna quem abriu a vaza
 
+### Pife clássico (1.24)
+Definido em `server/pife/`:
+
+- Dois baralhos completos, sem curinga: 104 cartas, com duas cópias de cada. Nove cartas para cada jogador.
+- Na vez, compra-se a carta de cima do monte ou do lixo e descarta-se uma. A carta pega do lixo não volta na mesma vez.
+- **Bater:** três jogos de três cartas.
+  - Trinca: mesmo valor em três naipes diferentes (duas cópias iguais não entram na mesma trinca).
+  - Sequência: três cartas seguidas do mesmo naipe. O ás vale antes do 2 ou depois do rei; rei, ás e 2 não formam sequência.
+- **Bater fora da vez:** só com a carta que acabou de ser descartada, até alguém pegá-la ou descartar outra. Se dois puderem, vale o primeiro pedido que chegar ao servidor.
+- Quem bate ganha 1 ponto e a rodada acaba. A partida vai até 3 vitórias, ou quantas o Mestre definir.
+- Se o monte acabar, o lixo é embaralhado e vira o novo monte; só a carta de cima fica.
+
+### Habilidades no Pife (1.25)
+As regras ficam em `server/pife/abilities.js`, e os textos da tela vêm de lá.
+
+- Só na própria vez, **1 uso por rodada** cada uma, sem recarga. Moldar Sombras e Falsificação, 1 uso por partida.
+- **Compras especiais** (Carta na Manga e Extração Sombria) valem no lugar da compra. Pancada, Martelada e Troca Rápida vêm antes dela.
+- A mão volta sempre a ter 9 cartas no fim da vez.
+- **Um ataque por volta:** quem acabou de ser atacado não pode ser alvo de novo até a mesa dar uma volta.
+- **Honestidade:** com a Leni na mesa, ninguém usa habilidades.
+- "Por uma volta" acaba quando chega de novo a vez de quem usou.
+- A Substituição Total não existe no Pife.
+
+| Personagem | Habilidade | Efeito no Pife |
+|---|---|---|
+| Meia Noite | **Sentinela Espectral** | Até o fim da rodada, um espírito grita quando a carta que você levantou daria a batida a alguém. |
+| Meia Noite | **Marca da Reverberação** | O próximo descarte do marcado fica reservado: só você pode pegá-lo, na sua próxima compra, mesmo que já esteja coberto. Não vale em mesa de 2. |
+| Meia Noite | **Espelho das Preces Negadas** | Até o fim da rodada, um espelho devolve 1 ataque a quem o lançou. |
+| Seirios | **Reflexão** | Ofusca um rival: até o fim da próxima vez dele, não pega do lixo nem bate com o descarte dos outros. |
+| Seirios | **Ordem do General** | Na próxima vez dele, o rival obedece: compra do monte, pega do lixo ou devolve a carta que comprar. |
+| Luci | **Pancada** | Bate na mesa: cada um escolhe 2 cartas e passa para o próximo. |
+| Luci | **Comer o Lixo** | Come a pilha inteira do lixo, e o seu descarte desta vez vai junto: ninguém pega nem bate com ele. |
+| Kennay e Tovin (bot) | **Carta na Manga** | Em vez de comprar, olha 3 cartas do monte e fica com 1. |
+| Kennay | **Mãos Fantasmas** | Rouba uma carta ao acaso de um rival e deixa no lugar uma sua, à sua escolha. |
+| Misumi Makoto | **Moldar Sombras** | Uma vez por partida, transforma uma carta sua em qualquer outra, menos na que deixaria a batida pronta. |
+| Misumi Makoto | **Extração Sombria** | Em vez de comprar, as sombras trazem 3 cartas cobertas do lixo, ao acaso, e você fica com 1. |
+| Elsa Sylwood | **Gota de Fogo** | Queima uma carta ao acaso de um rival, que repõe com uma do monte. |
+| Elsa Sylwood | **Relâmpago** | Mostra a todos 2 cartas de um rival, enquanto elas estiverem na mão dele. |
+| Elsa Sylwood | **Fluxo de Gelo** | Congela o lixo por uma volta: ninguém pega carta dele nem bate com o descarte dos outros. |
+| Reina Kurasaki | **Jogada Dupla** | Depois de descartar, compra do monte e descarta de novo, antes de passar a vez. |
+| Reina Kurasaki | **Troca Rápida** | Troca a carta de cima do lixo por uma do monte. Depois você compra normalmente. |
+| Dara (bot) | **Martelada** | Racha a mesa com o martelo: cada um escolhe 1 carta e passa para o próximo. |
+| Oren (bot) | **Persuasão** | Convence um rival: na próxima vez, ele compra do monte, pega do lixo ou devolve a carta que comprar. |
+| Oren (bot) | **Falsificação** | Uma vez por partida, falsifica uma carta sua como qualquer outra, menos a que deixaria a batida pronta. |
+| Brena (bot) | **Jogar Cerveja** | Molha uma carta ao acaso de um rival: por 2 voltas ele não pode descartá-la. |
+| Brena (bot) | **Molhar o Lixo** | Encharca o lixo por uma volta: ninguém pega carta dele, mas ainda dá para bater com o descarte. |
+| Dália (bot) | **Telepatia** | Lê a mente de um rival e vê a mão dele até o fim da rodada. |
+| Dália (bot) | **Substituição** | Troca uma carta sua, à sua escolha, por uma ao acaso de um rival. |
+
 ---
 
 ## 7. Inteligência artificial
@@ -365,6 +442,12 @@ Variantes selecionáveis por mesa (valem só a partir da próxima partida, nunca
 - **Mestre sentado à mesa:** se o Mestre está jogando e assume um bot, o próprio lugar dele passa para a IA enquanto isso; na barra do Mestre dá para **trocar direto para outro bot** ou **voltar ao próprio lugar** (antes ele ficava preso ao personagem original).
 - Cada bot tem falas próprias, sem repetições seguidas.
 
+**No Pife** (`server/pife/bot.js`), a IA também recebe só a visão do próprio assento: as cartas dela, o lixo e o que os outros pegaram dele à vista de todos.
+- Ela calcula quantas cartas faltam para bater e escolhe a compra e o descarte que mais aproximam a mão.
+- **Fácil** erra em 30% dos descartes e não bate fora da vez. **Normal** erra em 6%. **Difícil** não erra e conta as cartas que ainda podem sair. **Profissional** também evita descartar o que serve para os outros.
+- **Habilidades:** ela usa no máximo uma por decisão, só quando ajuda a mão dela ou atrapalha quem parece mais perto de bater, e espera um instante antes de mexer no lixo, para dar tempo de alguém bater. O Fácil usa às vezes e sem mirar.
+- Se há um humano na mesa, o bot que vai pegar a carta do lixo espera cerca de 3 segundos, para dar tempo de alguém bater com ela.
+
 ---
 
 ## 8. Organização do código
@@ -375,6 +458,13 @@ server/
   ws.js             WebSocket RFC 6455 sem dependências (ping/pong, limites)
   game-server.js    sessões, protocolo, permissões, sincronização, painel do Mestre
   tables.js         mesas: assentos, espectadores, ciclo da partida, bots, cronômetro, falas
+  table-factory.js  cria a mesa certa (Truco ou Pife)
+  pife/cards.js     as 104 cartas          pife/melds.js   trincas, sequências e a batida
+  pife/engine.js    motor de regras do Pife (estado serializável, visões sem cartas ocultas)
+  pife/table.js     mesa de Pife (2 a 6 lugares) sobre a mesa comum
+  pife/abilities.js as 23 habilidades do Pife (quando, em quem, efeito, texto)
+  pife/bot.js       decisões da IA         pife/bot-abilities.js quando o bot usa cada habilidade
+  pife/phrases.js   falas dos bots no Pife
   truco/cards.js    baralho, manilhas, força das cartas, embaralhamento seguro
   truco/rules.js    convenção e variantes de regras
   truco/engine.js   motor de regras (estado serializável, visões sem cartas ocultas)
@@ -386,8 +476,12 @@ server/
   persistence.js    gravação atômica em DATA_DIR
   config.js         variáveis de ambiente / .env
 public/
-  index.html, css/style.css
+  index.html, css/style.css, css/pife.css (escolha do jogo e mesa de Pife)
   js/main.js        orquestra telas, rede, cena e som
+  js/games.js       os jogos da taverna e os textos de cada um no lobby e no painel
+  js/pife-hand.js   ordem e lugar das cartas na mão do Pife
+  js/scene/pife.js  assentos, monte, lixo e animações do Pife; js/scene/pife-fx.js as das habilidades
+  js/ui/pife.js     HUD da mesa de Pife; js/ui/pife-abilities.js habilidades; js/ui/pife-text.js textos
   js/net.js         conexão com reconexão automática e indicador
   js/scene/         câmera 3D, taverna, mesa, personagens, efeitos
   js/ui/            telas, HUD da mesa, painel do Mestre
@@ -458,6 +552,7 @@ Cartas jogadas na mesa (versão 1.21.1, `drawCardFlat` com `readable` em `public
 - **Espectadores:** as mãos de todos só são enviadas a quem **não está sentado** naquela mesa, e só se a mesa estiver com as cartas abertas (ou se for o Mestre). Quem decide é o servidor, pelo assento do jogador; pedir outra perspectiva estando sentado é recusado. Isso não impede que um jogador abra o jogo em outro navegador e assista à própria mesa como se fosse outra pessoa. Para partidas a sério, desligue **Espectadores veem as cartas** na mesa (ou deixe a mesa privada e bloqueie a entrada).
 - Os versos das cartas são públicos (todos veem as costas das cartas na mão dos outros): a visão de cada jogador traz só de quem era cada carta, nunca qual é. Quais cartas são continua secreto.
 - Habilidades são decididas e aplicadas no servidor. Só Meia Noite e, em dupla, o parceiro dele recebem as cartas que a Sentinela Espectral revela (nunca os adversários nem quem assiste com as cartas fechadas), e o grito ou a comemoração dela também só chegam aos dois; a Marca, os Espelhos (inclusive os da mesa) e as ordens do General são aplicados, devolvidos e cumpridos no servidor (o cliente só escolhe a ordem e o servidor confere se ela é possível), e um ataque refletido ou ecoado não revela a ninguém cartas que a regra não mostraria, só Kennay e a vítima sabem qual carta as Mãos Fantasmas levaram, só Kennay recebe a carta que saiu da manga, só Makoto conhece a carta que moldou e de qual carta jogada extraiu a sombra, e na Substituição e na Substituição Total só a Dália (ou o Mestre que a controla) e o alvo conhecem as cartas trocadas, só o dono sabe qual carta a Brena encharcou, e só o Oren conhece a carta falsificada. Na Persuasão, quem escolhe a carta é o servidor. A Honestidade da Leni também é aplicada no servidor: com ela na mesa, qualquer pedido de habilidade é recusado, mesmo forjado fora da interface. A IA dos bots decide sem acesso a cartas alheias (a Telepatia só entrega à Dália o que a regra permite). Os eventos enviados a todos dizem apenas quem usou o quê. O ofuscado deixa de receber a própria mão até jogar.
+- **No Pife**, as 3 cartas da Carta na Manga e da Extração Sombria, a mão lida pela Telepatia, o aviso da Sentinela e a carta que a cerveja molhou só vão para quem pode vê-los. Quem é atacado sabe o que perdeu; o resto da mesa, só que houve o ataque.
 - Ações duplicadas (reenvio após queda) são descartadas pelo identificador da ação.
 - Há limite de mensagens por conexão, anti-spam no chat, sanitização de nomes e textos e CSP sem scripts inline.
 - As senhas do Mestre e das mesas são guardadas só como hash scrypt.

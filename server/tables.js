@@ -33,8 +33,7 @@ class Table {
     this.cfg = config;
     this.id = opts.id || crypto.randomBytes(5).toString('hex');
     this.name = String(opts.name || 'Mesa').slice(0, 32);
-    this.mode = opts.mode === '2v2' ? '2v2' : '1v1';
-    this.n = this.mode === '2v2' ? 4 : 2;
+    Object.assign(this, this.layout(opts)); // mode e n (número de lugares)
     this.isPrivate = !!opts.isPrivate;
     this.passwordHash = opts.passwordHash || null;
     this.maxHumans = Math.max(0, Math.min(this.n, Number.isInteger(opts.maxHumans) ? opts.maxHumans : this.n));
@@ -66,8 +65,19 @@ class Table {
     if (opts.password) this.passwordHash = hashPassword(opts.password);
   }
 
-  // ------------------------------------------------------------------ util
+  // ------------------------------------------ o que muda de um jogo para outro
+  // A mesa comum é a de Truco; a de Pife (pife/table.js) troca estes pontos.
+  get gameType() { return 'truco'; }
+  get engine() { return E; }
+  layout(opts) { return opts.mode === '2v2' ? { mode: '2v2', n: 4 } : { mode: '1v1', n: 2 }; }
   teamOf(i) { return i % 2; }
+  rulesName() { return getRules(this.rulesId).name; }
+  createMatch(firstDealer) { return E.createMatch({ mode: this.mode, rulesId: this.rulesId, firstDealer }); }
+  handPause() { return this.cfg.handPauseMs; }
+  phrasesOf(botId) { return PHRASES[botId]; }
+  gameInfo() { return { gameType: this.gameType, mode: this.mode, n: this.n, rulesName: this.rulesName() }; }
+
+  // ------------------------------------------------------------------ util
   seatOf(playerId) { return this.seats.findIndex((s) => s.kind === 'human' && s.playerId === playerId); }
   humans() { return this.seats.filter((s) => s.kind === 'human').length; }
   isFull() { return this.seats.every((s) => s.kind !== 'empty'); }
@@ -271,7 +281,7 @@ class Table {
     const same = this.seats.filter((s, i) => i !== idx && s.kind === 'bot' && s.botId === botId).length;
     this.seats[idx] = {
       kind: 'bot', botId, difficulty, controller: 'ai', controllerId: null,
-      displayName: same ? `${BOTS[botId].name} ${['II', 'III', 'IV'][same - 1]}` : BOTS[botId].name,
+      displayName: same ? `${BOTS[botId].name} ${['II', 'III', 'IV', 'V', 'VI'][same - 1]}` : BOTS[botId].name,
     };
     this.addLog(`${this.seats[idx].displayName} (${DIFFICULTIES[difficulty].label}) sentou-se no assento ${idx + 1}.`);
     this.changed();
@@ -434,7 +444,7 @@ class Table {
     if (!this.isFull()) return fail('Preencha todos os assentos com jogadores ou bots antes de iniciar.');
     if (this.status === 'paused' && this.match) return this.resume();
     this.clearTimers();
-    this.match = E.createMatch({ mode: this.mode, rulesId: this.rulesId, firstDealer: crypto.randomInt(this.n) });
+    this.match = this.createMatch(crypto.randomInt(this.n));
     this.syncPassives();
     this.status = 'playing';
     this.pauseReason = null;
@@ -481,7 +491,7 @@ class Table {
 
   end(reason = 'Partida encerrada pelo Mestre.') {
     this.clearTimers();
-    if (this.match && this.match.phase !== 'matchOver') E.abortMatch(this.match);
+    if (this.match && this.match.phase !== 'matchOver') this.engine.abortMatch(this.match);
     this.status = 'finished';
     this.addLog(reason);
     this.emit([{ type: 'ended', reason }]);
@@ -493,7 +503,7 @@ class Table {
     if (this.status !== 'playing' || !this.match) return;
     if (this.match.phase !== 'idle' && this.match.phase !== 'handOver') return;
     this.handAskers = [];
-    const r = E.startHand(this.match);
+    const r = this.engine.startHand(this.match);
     if (!r.ok) return;
     this.logOrders(r.events);
     this.afterEvents(r.events.filter((e) => e.ordered), null, { type: 'deal' });
@@ -513,25 +523,7 @@ class Table {
     if (this.status !== 'playing' || !this.match) {
       return fail(this.status === 'paused' ? 'A partida está pausada.' : 'Nenhuma partida em andamento.');
     }
-    const m = this.match;
-    let r;
-    switch (action && action.type) {
-      case 'play':
-        r = E.playCard(m, seat, { cardId: action.cardId ?? null, index: action.index ?? null, covered: !!action.covered });
-        break;
-      case 'bet':
-        r = E.askBet(m, seat);
-        break;
-      case 'respond':
-        r = E.respondBet(m, seat, action.answer);
-        if (r && r.ok) AI.observeResponse(this.botMemory, seat, action.answer); // público: todos viram a resposta
-        break;
-      case 'eleven':
-        r = E.decideEleven(m, seat, action.choice);
-        break;
-      default:
-        return fail('Ação desconhecida.');
-    }
+    const r = this.runAction(seat, action);
     if (!r.ok) return r;
     for (const ev of r.events) {
       if (ev.type === 'bet' && !ev.ordered) this.handAskers.push(ev.seat); // pedido por ordem não é blefe dele
@@ -544,6 +536,26 @@ class Table {
     this.changed();
     this.schedule();
     return ok();
+  }
+
+  /** A jogada no motor do Truco. */
+  runAction(seat, action) {
+    const m = this.match;
+    switch (action && action.type) {
+      case 'play':
+        return E.playCard(m, seat, { cardId: action.cardId ?? null, index: action.index ?? null, covered: !!action.covered });
+      case 'bet':
+        return E.askBet(m, seat);
+      case 'respond': {
+        const r = E.respondBet(m, seat, action.answer);
+        if (r && r.ok) AI.observeResponse(this.botMemory, seat, action.answer); // público: todos viram a resposta
+        return r;
+      }
+      case 'eleven':
+        return E.decideEleven(m, seat, action.choice);
+      default:
+        return fail('Ação desconhecida.');
+    }
   }
 
   /** Habilidades do personagem que ocupa o assento (avatar humano ou bot). */
@@ -606,12 +618,8 @@ class Table {
     return all.find((a) => a.id === id) || null;
   }
 
-  /**
-   * Usa a habilidade especial do assento. Validação completa no servidor:
-   * o jogador humano (sem piloto automático), o Mestre que controla o bot
-   * ou a própria IA do bot (byAI), sempre na vez do assento.
-   */
-  useAbility(seat, params = {}, { byAI = false } = {}) {
+  /** Este assento pode usar esta habilidade? Devolve `{ ability }` ou `{ error }`. */
+  abilityGuard(seat, params, byAI) {
     if (this.status !== 'playing' || !this.match) {
       return fail(this.status === 'paused' ? 'A partida está pausada.' : 'Nenhuma partida em andamento.');
     }
@@ -621,6 +629,28 @@ class Table {
     if (byAI) {
       if (s.kind !== 'bot' || this.humanControlled(seat)) return fail('Só a IA do próprio bot decide isso.');
     } else if (!this.humanControlled(seat)) return fail('O piloto automático não usa habilidades.');
+    return ok({ ability: a });
+  }
+
+  /** O que se diz no chat da mesa ao usar (humano ou bot), ou null. */
+  spokenLine(id, ev) {
+    if (id === 'ordem') return this.orderLine(ev);
+    if (id === 'persuasao') return this.persuasionLine(ev);
+    return {
+      sentinela: 'Sentinela Espectral, vigie!', marca: 'Alma, reverbere!', espelho: 'Espelhos do véu, neguem e devolvam!',
+      extracao: 'A morte não encerra teu propósito. Erga-se.',
+    }[id] || null;
+  }
+
+  /**
+   * Usa a habilidade especial do assento. Validação completa no servidor:
+   * o jogador humano (sem piloto automático), o Mestre que controla o bot
+   * ou a própria IA do bot (byAI), sempre na vez do assento.
+   */
+  useAbility(seat, params = {}, { byAI = false } = {}) {
+    const guard = this.abilityGuard(seat, params, byAI);
+    if (!guard.ok) return guard;
+    const a = guard.ability;
     const r = AB.useAbility(this.match, seat, a.id, {
       target: Number.isInteger(params.target) ? params.target : null,
       cardId: typeof params.cardId === 'string' ? params.cardId : null,
@@ -633,11 +663,7 @@ class Table {
     if (!r.ok) return r;
     const ev = r.events[0];
     const who = this.displayName(seat);
-    // falas de invocação, ditas no chat da mesa por quem usou (humano ou bot)
-    const spoken = {
-      sentinela: 'Sentinela Espectral, vigie!', marca: 'Alma, reverbere!', espelho: 'Espelhos do véu, neguem e devolvam!',
-      extracao: 'A morte não encerra teu propósito. Erga-se.',
-    }[a.id] || (a.id === 'ordem' ? this.orderLine(ev) : a.id === 'persuasao' ? this.persuasionLine(ev) : null);
+    const spoken = this.spokenLine(a.id, ev);
     if (spoken && this.hooks.onChatLine) this.hooks.onChatLine(this, seat, spoken);
     const target = ev.target != null ? ` em ${this.displayName(ev.target)}` : '';
     const ward = ev.ability === 'espelho' ? (ev.ward === 'table' ? ' (protegendo a mesa)' : ev.ward !== seat ? ` (protegendo ${this.displayName(ev.ward)})` : ' (protegendo a si mesmo)') : '';
@@ -730,16 +756,23 @@ class Table {
       if (ev.type === 'matchEnd') {
         this.status = 'finished';
         const teams = [0, 1].map((t) => this.seats.map((_, i) => i).filter((i) => this.teamOf(i) === t).map((i) => this.displayName(i)));
-        this.results.push({ ts: Date.now(), winnerTeam: ev.winnerTeam, score: ev.score, teams, mode: this.mode });
-        if (this.results.length > 50) this.results.shift();
+        this.recordResult(ev, teams);
         this.addLog(`Fim de jogo! Vitória de ${teams[ev.winnerTeam].join(' & ')} (${ev.score[0]} × ${ev.score[1]}).`);
       }
     }
     this.botReactions(events, actorSeat, action);
-    if (this.status === 'finished') {
-      this.clearTimers();
-      this.maybeAutoStart();
-    }
+    this.finishIfOver();
+  }
+
+  recordResult(ev, teams) {
+    this.results.push({ ts: Date.now(), winnerTeam: ev.winnerTeam, score: ev.score, teams, mode: this.mode });
+    if (this.results.length > 50) this.results.shift();
+  }
+
+  finishIfOver() {
+    if (this.status !== 'finished') return;
+    this.clearTimers();
+    this.maybeAutoStart();
   }
 
   // ------------------------------------------------------- bots e cronômetro
@@ -812,6 +845,16 @@ class Table {
     return `${m.handNo}:${m.phase}:${h.tricks.length}:${h.tricks[h.tricks.length - 1].plays.length}:${h.pending ? h.pending.proposed : 0}`;
   }
 
+  /** Quanto o bot "pensa" antes de agir. */
+  botDelay(act, i) {
+    const s = this.seats[i];
+    const persona = s.kind === 'bot' ? BOTS[s.botId] : BOTS.oren;
+    const base = this.cfg.botDelayMs;
+    return act.kind === 'play'
+      ? base * (0.7 + Math.random() * 0.8) * (persona.id === 'oren' || persona.id === 'leni' ? 1.2 : 1)
+      : base * (1 + Math.random());
+  }
+
   schedule() {
     if (this.timers.ai) { clearTimeout(this.timers.ai); this.timers.ai = null; }
     if (this.timers.turn) { clearTimeout(this.timers.turn); this.timers.turn = null; }
@@ -823,22 +866,17 @@ class Table {
     const m = this.match;
     const version = this.version;
     if (m.phase === 'handOver' || m.phase === 'idle') {
-      this.timers.next = setTimeout(() => { this.timers.next = null; this.nextHand(); }, this.cfg.handPauseMs);
+      this.timers.next = setTimeout(() => { this.timers.next = null; this.nextHand(); }, this.handPause());
       return;
     }
-    const act = E.pendingActors(m);
+    const act = this.engine.pendingActors(m);
     if (!act) return;
     const humanSeats = act.seats.filter((i) => this.humanControlled(i));
     const aiSeats = act.seats.filter((i) => !this.humanControlled(i));
     if (humanSeats.length === 0 && aiSeats.length) {
       const i = aiSeats[0];
-      const s = this.seats[i];
-      const persona = s.kind === 'bot' ? BOTS[s.botId] : BOTS.oren;
-      const base = this.cfg.botDelayMs;
       const hold = Math.max(0, (this.abilityHoldUntil || 0) - Date.now());
-      const delay = hold + (act.kind === 'play'
-        ? base * (0.7 + Math.random() * 0.8) * (persona.id === 'oren' || persona.id === 'leni' ? 1.2 : 1)
-        : base * (1 + Math.random()));
+      const delay = hold + this.botDelay(act, i);
       this.timers.ai = setTimeout(() => {
         this.timers.ai = null;
         if (this.status !== 'playing' || !this.match) return;
@@ -891,7 +929,7 @@ class Table {
     const important = ['truco', 'six', 'nine', 'twelve', 'winMatch', 'loseMatch'].includes(key);
     if (!important && (now - last < 3500 || now - this.lastSpeech.any < 1200)) return false;
     if (Math.random() > chance * (important ? 1 : persona.chattiness)) return false;
-    const lines = (PHRASES[s.botId] || {})[key];
+    const lines = (this.phrasesOf(s.botId) || {})[key];
     if (!lines || !lines.length) return false;
     const recent = (s._recent = s._recent || []);
     const options = lines.filter((l) => !recent.includes(l));
@@ -952,15 +990,20 @@ class Table {
     void actorSeat;
   }
 
-  abilityReaction(ev) {
-    const bots = (pred) => this.seats.map((s, i) => i).filter((i) => this.seats[i].kind === 'bot' && pred(i));
-    const key = {
+  /** A fala de quem é atingido (ou vê) uma habilidade. */
+  reactionKey(id) {
+    return {
       reflexao: 'abBlind', pancada: 'abPancada', manga: 'abManga', substituicao: 'abSubst', moldar: 'abSombra',
       telepatia: 'abTelepatia', substituicao_total: 'abSubstTotal', persuasao: 'abPersuasao', falsificacao: 'abFalsif', cerveja: 'abCerveja',
       gota_fogo: 'abDestroy', relampago: 'abDestroy', fluxo_gelo: 'abDestroy', pancada_rapida: 'abPancada', troca_rapida: 'abVira',
       sentinela: 'abSentinel', maos_fantasmas: 'abSteal', comer_vira: 'abEat', extracao: 'abSombra',
       marca: 'abMark', espelho: 'abMirror', molhar_vira: 'abWetVira', martelada: 'abHammer', ordem: 'abOrder',
-    }[ev.ability];
+    }[id];
+  }
+
+  abilityReaction(ev) {
+    const bots = (pred) => this.seats.map((s, i) => i).filter((i) => this.seats[i].kind === 'bot' && pred(i));
+    const key = this.reactionKey(ev.ability);
     // obrigado pela Ordem do General (ou convencido pela Persuasão): quem usou pede desculpas (ou
     // resmunga) e o parceiro atingido reclama
     if (ev.ordered) {
@@ -1020,15 +1063,14 @@ class Table {
   lobbySummary() {
     const free = this.seats.filter((s) => s.kind === 'empty').length;
     return {
-      id: this.id, name: this.name, mode: this.mode, isPrivate: this.isPrivate, locked: this.locked,
+      id: this.id, name: this.name, ...this.gameInfo(), isPrivate: this.isPrivate, locked: this.locked,
       status: this.status, humans: this.humans(), maxHumans: this.maxHumans, free,
       spectators: this.spectators.size,
       seats: this.seats.map((_, i) => this.seatInfo(i, false)),
-      score: this.match ? this.match.score.slice() : [0, 0],
+      score: this.match ? this.match.score.slice() : Array(this.gameType === 'truco' ? 2 : this.n).fill(0),
       canJoin: !this.locked && (this.status === 'waiting' || this.status === 'finished') && free > 0 && this.humans() < this.maxHumans,
       canWatch: !this.locked,
       openCards: this.openCards,
-      rulesName: getRules(this.rulesId).name,
     };
   }
 
@@ -1050,20 +1092,16 @@ class Table {
     // o bot controlado pelo Mestre tem prioridade sobre o lugar próprio dele (que a IA segura)
     const viewSeat = ctrl >= 0 ? ctrl : mySeat >= 0 ? mySeat : pov;
     const canAct = seated && this.canActFor(viewSeat, player, isMaster);
-    const game = this.match ? E.getView(this.match, seated || spectate.open ? viewSeat : null) : null;
+    const game = this.match ? this.engine.getView(this.match, seated || spectate.open ? viewSeat : null) : null;
     if (game && !canAct) game.legal = null;
     if (spectate && spectate.open && this.match && this.match.hand && this.match.phase !== 'matchOver') {
-      const h = this.match.hand;
-      spectate.hands = h.cards.map((cs) => cs.slice());
-      spectate.origins = h.cards.map((cs, s) => cs.map((c) => E.originOf(h, s, c)));
-      spectate.forged = (h.forged || []).filter((f) => h.cards[f.seat] && h.cards[f.seat].includes(f.card)).map((f) => ({ seat: f.seat, card: f.card, kind: f.kind }));
+      Object.assign(spectate, this.openHands());
     }
-    const act = this.match && this.status === 'playing' ? E.pendingActors(this.match) : null;
+    const act = this.match && this.status === 'playing' ? this.engine.pendingActors(this.match) : null;
     return {
       id: this.id,
       name: this.name,
-      mode: this.mode,
-      n: this.n,
+      ...this.gameInfo(),
       status: this.status,
       pauseReason: this.pauseReason,
       locked: this.locked,
@@ -1071,7 +1109,6 @@ class Table {
       turnTime: this.turnTime,
       autoStart: this.autoStart,
       rulesId: this.rulesId,
-      rulesName: getRules(this.rulesId).name,
       maxHumans: this.maxHumans,
       version: this.version,
       seats: this.seats.map((_, i) => this.seatInfo(i, isMaster)),
@@ -1095,6 +1132,16 @@ class Table {
       serverNow: Date.now(),
       spectators: this.spectators.size,
       results: this.results.slice(-5),
+    };
+  }
+
+  /** Mãos abertas (só para quem assiste, quando a mesa permite). */
+  openHands() {
+    const h = this.match.hand;
+    return {
+      hands: h.cards.map((cs) => cs.slice()),
+      origins: h.cards.map((cs, s) => cs.map((c) => E.originOf(h, s, c))),
+      forged: (h.forged || []).filter((f) => h.cards[f.seat] && h.cards[f.seat].includes(f.card)).map((f) => ({ seat: f.seat, card: f.card, kind: f.kind })),
     };
   }
 
@@ -1133,7 +1180,7 @@ class Table {
       }),
       handNo: this.match ? this.match.handNo : 0,
       value: this.match && this.match.hand ? this.match.hand.value : 1,
-      history: this.match ? this.match.history.slice(-30) : [],
+      history: this.match && this.match.history ? this.match.history.slice(-30) : [],
       abilityLog: this.match && this.match.abilityLog ? this.match.abilityLog.slice(-20).map((e) => ({ ...e, name: this.displayName(e.seat), targetName: e.target != null ? this.displayName(e.target) : null })) : [],
       results: this.results.slice(-20),
       log: this.log.slice(-40),
@@ -1144,7 +1191,7 @@ class Table {
   // ---------------------------------------------------------- persistência
   toJSON() {
     return {
-      id: this.id, name: this.name, mode: this.mode, isPrivate: this.isPrivate, passwordHash: this.passwordHash,
+      id: this.id, name: this.name, gameType: this.gameType, mode: this.mode, isPrivate: this.isPrivate, passwordHash: this.passwordHash,
       maxHumans: this.maxHumans, turnTime: this.turnTime, rulesId: this.rulesId, autoStart: this.autoStart,
       locked: this.locked, openCards: this.openCards, seats: this.seats.map((s) => {
         const c = { ...s };
@@ -1159,7 +1206,7 @@ class Table {
   }
 
   static fromJSON(data, hooks, config) {
-    const t = new Table(data, hooks, config);
+    const t = new this(data, hooks, config);
     // após reinício do servidor: controle manual volta para a IA e partidas ficam pausadas
     for (const s of t.seats) if (s.kind === 'bot') { s.controller = 'ai'; s.controllerId = null; }
     if (t.status === 'playing') {
@@ -1201,7 +1248,7 @@ function moodFor(key) {
     truco: 'taunt', six: 'taunt', nine: 'taunt', twelve: 'taunt', accept: 'confident', raise: 'taunt', run: 'sad',
     opponentRuns: 'laugh', winTrick: 'happy', loseTrick: 'angry', winHand: 'happy', loseHand: 'angry',
     winMatch: 'cheer', loseMatch: 'angry', manilha: 'taunt', greet: 'happy', idle: 'idle', iron: 'surprised',
-    abVision: 'angry', abBlind: 'surprised', abPancada: 'surprised', abManga: 'angry',
+    abVision: 'angry', abShown: 'angry', abIce: 'surprised', abBlind: 'surprised', abPancada: 'surprised', abManga: 'angry',
     abSubst: 'angry', substUse: 'taunt', substFail: 'sad', abSombra: 'surprised',
     abTelepatia: 'surprised', abSubstTotal: 'angry', abPersuasao: 'surprised', abFalsif: 'angry', abCerveja: 'angry',
     use_pancada: 'cheer', use_manga: 'taunt', use_telepatia: 'taunt', use_substituicao_total: 'taunt',

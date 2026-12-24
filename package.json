@@ -1,7 +1,7 @@
 {
   "name": "truco-da-taverna",
-  "version": "1.22.0",
-  "description": "Truco Paulista multiplayer em primeira pessoa, ambientado numa taverna medieval em pixel art.",
+  "version": "1.25.0",
+  "description": "Truco Paulista e Pife multiplayer em primeira pessoa, ambientado numa taverna medieval em pixel art.",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",

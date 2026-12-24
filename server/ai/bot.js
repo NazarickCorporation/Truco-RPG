@@ -756,13 +756,21 @@ function decideOrder(view, cfg, st, k, ability = 'ordem') {
     || (k.sharp || k.chance(0.6) ? pick('virar') : null);
 }
 
+// ofuscado, o bot imagina a própria mão mediana (uma dama/valete) e não usa as habilidades que
+// escolhem uma carta dele ou que só valem a pena conhecendo a mão (sem manilha, por exemplo)
+const BLIND_POWER = 4;
+const BLIND_SKIP = ['manga', 'moldar', 'falsificacao', 'comer_vira', 'molhar_vira', 'troca_rapida'];
+
 function decideAbility(view, cfg = {}, statuses = []) {
   const list = (Array.isArray(statuses) ? statuses : [statuses]).filter((st) => st && st.usable);
   if (!list.length || !view || !view.hand || !view.legal || !view.legal.play) return null;
   const h = view.hand;
-  const mine = h.myCards;
+  // ofuscado (Reflexão): não vê as próprias cartas, mas pode usar habilidades. Decide como se a mão
+  // fosse mediana (força BLIND_POWER) e deixa de lado as que escolhem ou dependem de uma carta própria
+  const blind = !!h.blind && !h.myCards;
+  const mine = blind ? Array((h.counts && h.counts[view.seat]) || 0).fill(null) : h.myCards;
   if (!mine || !mine.length) return null;
-  const pw = (c) => C.cardPower(c, h.manilhaRank);
+  const pw = (c) => (c ? C.cardPower(c, h.manilhaRank) : BLIND_POWER);
   const diff = cfg.difficulty || 'normal';
   const sharp = diff === 'hard' || diff === 'pro';
   const chance = (p) => Math.random() < p;
@@ -775,6 +783,7 @@ function decideAbility(view, cfg = {}, statuses = []) {
   const played = new Set(h.tricks[trickNo].plays.map((p) => p.seat));
   const stakes = h.value >= 3;
   const by = Object.fromEntries(list.map((st) => [st.id, st]));
+  if (blind) for (const id of BLIND_SKIP) delete by[id];
   const myTeam = teamOf(view.seat);
   // espelhos do outro lado devolvem o que for contra quem eles protegem (ou, protegendo a mesa, as
   // habilidades de mesa): os bots espertos não atacam ali (o Fácil às vezes esquece)

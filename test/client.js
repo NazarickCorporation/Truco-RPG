@@ -53,9 +53,9 @@ class TestClient {
     const found = this.inbox.find(pred);
     if (found) return Promise.resolve(found);
     return new Promise((resolve, reject) => {
-      const w = { pred, resolve };
+      const w = { pred, resolve: (m) => { clearTimeout(to); resolve(m); } };
       this.waiters.push(w);
-      setTimeout(() => {
+      const to = setTimeout(() => {
         const i = this.waiters.indexOf(w);
         if (i >= 0) { this.waiters.splice(i, 1); reject(new Error('waitFor timeout ' + label)); }
       }, timeout);
