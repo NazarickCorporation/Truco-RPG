@@ -181,10 +181,11 @@ export function litSprite(id, img, rel, flip) {
 }
 
 export class Actor {
-  constructor(charId, rel, seat) {
+  constructor(charId, rel, seat, place = null) {
     this.charId = charId;
     this.ch = CHARACTERS[charId] || CHARACTERS.tovin;
     this.rel = rel;
+    this.place = place; // lugar próprio (Pife com muita gente no fundo): recebe a câmera, devolve { x, z, h }
     this.seat = seat;
     this.phase = Math.random() * 10;
     this.anim = null;
@@ -213,6 +214,8 @@ export class Actor {
     this.facesStyle = null;  // 'open' = espectador vendo as cartas (sem o contorno da Sentinela)
     this.hideFanUntil = 0;   // cartas no ar (Pancada)
   }
+
+  world(cam) { return (this.place && this.place(cam)) || seatWorld(cam, this.rel); }
 
   /** Converte uma fração do sprite (fx, fy) em px de tela, usando o último quadro. */
   pointAt(fx, fy) {
@@ -304,7 +307,7 @@ export class Actor {
     const imgs = charImages(this.charId);
     if (!imgs || !imgs.seated) return null;
     const raw = imgs.seated;
-    const sw = seatWorld(cam, this.rel);
+    const sw = this.world(cam);
     const top = cam.project(sw.x, BOTTOM_Y + sw.h * this.ch.scale, sw.z);
     const bot = cam.project(sw.x, BOTTOM_Y, sw.z);
     const hPx = (bot.y - top.y) * u;
@@ -422,7 +425,7 @@ export class Actor {
     const held = this.cards + (now < (this.extraUntil || 0) ? 1 : 0) - (now < (this.hideExtraUntil || 0) && this.cards > 0 ? 1 : 0);
     if (held <= 0) return;
     if (now < this.hideFanUntil) return;
-    const sw = seatWorld(cam, this.rel);
+    const sw = this.world(cam);
     const towards = this.rel === 'left' ? 1 : this.rel === 'right' ? -1 : 0;
     const fx = sw.x + towards * 0.14;
     const fz = isFar(this.rel) ? sw.z - 0.28 : sw.z - 0.14;

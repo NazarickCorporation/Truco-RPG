@@ -5,9 +5,11 @@ import { drawText, hash2, vnoise } from './pixel.js';
 import { GLYPHS } from './font-data.js';
 
 export const RANKS = ['4', '5', '6', '7', 'Q', 'J', 'K', 'A', '2', '3'];
+/** Valores do baralho completo, na ordem das sequências (T = 10): o Pife usa todos. */
+export const RANKS_52 = ['A', '2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K'];
 export const SUIT_GLYPH = { o: '♦', e: '♠', c: '♥', p: '♣' };
 export const SUIT_NAME = { o: 'Ouros', e: 'Espadas', c: 'Copas', p: 'Paus' };
-export const RANK_NAME = { 4: '4', 5: '5', 6: '6', 7: '7', Q: 'Dama', J: 'Valete', K: 'Rei', A: 'Ás', 2: '2', 3: '3' };
+export const RANK_NAME = { 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', T: '10', Q: 'Dama', J: 'Valete', K: 'Rei', A: 'Ás', 2: '2', 3: '3' };
 export const MANILHA_NAME = { p: 'Zap', c: 'Copas', e: 'Espadilha', o: 'Pica-fumo' };
 
 // ----------------------------------------------------------------- baralhos
@@ -1364,11 +1366,12 @@ const cache = new Map();
 
 /**
  * Gera (e guarda em cache) a imagem de uma carta.
- * @param {string|null} id  carta ("4p") ou null para o verso
+ * @param {string|null} id  carta ("4p", ou "4pa" no Pife) ou null para o verso
  * @param {object} o  { size: 'lg'|'md'|'sm', manilha: bool, deck: 'normal'|'madeira'|'rustico'|'sangue'|'metal' }
  */
 export function cardCanvas(id, { size = 'lg', manilha = false, deck = 'normal' } = {}) {
   if (!DECKS[deck]) deck = 'normal';
+  if (id) id = id.slice(0, 2); // no Pife há duas cópias de cada carta ("Tca" e "Tcb"): o desenho é um só
   const key = `${id || 'back'}|${size}|${manilha ? 1 : 0}|${deck}`;
   const hit = cache.get(key);
   if (hit) { cache.delete(key); cache.set(key, hit); return hit; } // mais recente no fim (LRU)
@@ -1377,7 +1380,7 @@ export function cardCanvas(id, { size = 'lg', manilha = false, deck = 'normal' }
   if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
   return c;
 }
-const CACHE_MAX = 140;
+const CACHE_MAX = 200;
 
 /** A versão antiga em pixel art (mantida para referência e comparação). */
 export function cardCanvasPixel(id, { size = 'lg', manilha = false, deck = 'normal' } = {}) {
@@ -1393,6 +1396,7 @@ export function cardCanvasPixel(id, { size = 'lg', manilha = false, deck = 'norm
 
 const urlCache = new Map();
 export function cardDataURL(id, opts = {}) {
+  if (id) id = id.slice(0, 2);
   const key = `${id || 'back'}|${opts.size || 'lg'}|${opts.manilha ? 1 : 0}|${opts.deck || 'normal'}`;
   let url = urlCache.get(key);
   if (url) { urlCache.delete(key); urlCache.set(key, url); return url; }
@@ -1401,7 +1405,7 @@ export function cardDataURL(id, opts = {}) {
   url = c.toDataURL('image/webp', 0.92);
   if (!url.startsWith('data:image/webp')) url = c.toDataURL();
   urlCache.set(key, url);
-  if (urlCache.size > 90) urlCache.delete(urlCache.keys().next().value);
+  if (urlCache.size > 140) urlCache.delete(urlCache.keys().next().value);
   return url;
 }
 

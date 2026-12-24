@@ -4,8 +4,10 @@ import { Settings } from './settings.js';
 import { AudioEngine } from './audio.js';
 import { Scene } from './scene/scene.js';
 import { loadCharacterImages } from './characters.js';
-import { renderTitle, renderSelect, renderLobby, renderLobbyList } from './ui/screens.js';
+import { renderTitle, renderGames, countGames, renderSelect, renderLobby, renderLobbyList } from './ui/screens.js';
 import { GameUI } from './ui/game.js';
+import { PifeUI, pifeSounds } from './ui/pife.js';
+import { gameOf } from './games.js';
 import { AdminPanel } from './ui/admin.js';
 import { toast } from './ui/dom.js';
 import { APP_VERSION } from './version.js';
@@ -25,6 +27,7 @@ const app = {
   playerId: null,
   catalog: null,
   lobby: [],
+  gameChoice: null, // jogo escolhido na entrada: 'truco' ou 'pife'
   table: null,
   admin: null,
   expected: null,
@@ -42,21 +45,48 @@ const app = {
     document.body.dataset.screen = screen;
     this.screenEl.classList.toggle('hidden', screen === 'table');
     if (screen === 'title') renderTitle(this);
+    else if (screen === 'games') renderGames(this);
     else if (screen === 'select') renderSelect(this);
     else if (screen === 'lobby') {
+      if (!this.gameChoice) { this.go('games'); return; }
       if (!this.profile.name || !this.profile.avatar) { this.go('select'); return; }
       renderLobby(this);
     } else if (screen === 'table') {
       this.screenEl.innerHTML = '';
       this.game.mount();
-      if (this.pendingChat) { this.game.onChatHistory(this.pendingChat); this.pendingChat = null; }
+      this.replayChat();
       if (this.table) { this.scene.setTable(this.table); this.game.update(this.table); }
     }
   },
 
-  enterTavern() {
+  enterTavern() { this.go('games'); },
+
+  chooseGame(id) {
+    this.gameChoice = id;
     if (this.profile.name && this.profile.avatar && this.profile.name !== 'Mestre') this.go('lobby');
     else this.go('select');
+  },
+
+  /** Mostra a mesa recebida do servidor, com a interface do jogo dela. */
+  showTable(view) {
+    this.table = view;
+    this.expected = null;
+    this.gameChoice = gameOf(view);
+    const ui = this.uis[this.gameChoice];
+    if (this.screen === 'table' && this.game !== ui) { this.game.unmount(); ui.mount(); }
+    this.game = ui;
+    if (this.screen !== 'table') { this.go('table'); return; }
+    this.replayChat();
+    this.scene.setTable(view);
+    ui.update(view);
+  },
+
+  /** Conversa que chegou antes da mesa dela (o servidor manda a conversa primeiro). */
+  replayChat() {
+    const m = this.pendingChat;
+    if (!m || (this.table && this.table.id !== m.tableId)) return;
+    this.pendingChat = null;
+    this.game.onChatHistory(m.messages);
   },
 
   expectTable(id) {
@@ -73,7 +103,8 @@ const app = {
   },
 };
 window.taverna = app; // útil para depuração no console
-app.game = new GameUI(app);
+app.uis = { truco: new GameUI(app), pife: new PifeUI(app) };
+app.game = app.uis.truco;
 app.adminPanel = new AdminPanel(app);
 
 // ------------------------------------------------------------------ conexão
@@ -110,16 +141,14 @@ app.net.on('welcome', (m) => {
 app.net.on('lobby', (m) => {
   app.lobby = m.tables;
   if (app.screen === 'lobby') renderLobbyList(app);
+  else if (app.screen === 'games') countGames(app);
 });
 
 app.net.on('table', (m) => {
   const v = m.view;
   const mine = v.you.seat !== null || v.you.controlledSeat !== null;
   if (app.screen !== 'table' && !(app.expected === v.id || mine)) return;
-  app.table = v;
-  if (app.screen !== 'table') { app.expected = null; app.go('table'); return; }
-  app.scene.setTable(v);
-  app.game.update(v);
+  app.showTable(v);
 });
 
 app.net.on('events', (m) => {
@@ -130,7 +159,7 @@ app.net.on('events', (m) => {
 });
 
 app.net.on('chat', (m) => { if (app.screen === 'table' && app.table && m.tableId === app.table.id) app.game.onChat(m.message); });
-app.net.on('chatHistory', (m) => { if (app.screen === 'table') app.game.onChatHistory(m.messages); else app.pendingChat = m.messages; });
+app.net.on('chatHistory', (m) => { if (app.screen === 'table' && app.table && app.table.id === m.tableId) app.game.onChatHistory(m.messages); else app.pendingChat = m; });
 app.net.on('chatDelete', (m) => app.game.onChatDelete(m.messageId));
 app.net.on('admin', (m) => { app.admin = m; app.adminPanel.update(m); });
 app.net.on('kicked', (m) => { toast(m.reason, 'error', 5000); if (app.screen === 'table') app.go('lobby'); });
@@ -139,6 +168,11 @@ app.net.on('error', (m) => { toast(m.error, 'error'); app.sfx('error'); });
 
 function eventSounds(events) {
   const view = app.table;
+  if (gameOf(view) === 'pife') {
+    pifeSounds(app, events);
+    for (const ev of events) if (ev.type === 'ability') abilitySound(ev);
+    return;
+  }
   const myTeam = view && !view.you.spectating && view.you.viewSeat !== null && view.you.viewSeat !== undefined ? view.you.viewSeat % 2 : null;
   for (const ev of events) {
     switch (ev.type) {

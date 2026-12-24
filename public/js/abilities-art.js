@@ -23,7 +23,7 @@ export const ABILITY_INFO = {
   reflexao: {
     id: 'reflexao', avatar: 'guerreiro', name: 'Reflexão', cooldown: 1, color: '#fff3a0',
     short: 'Ofusca um adversário: na próxima jogada ele joga às cegas.',
-    long: 'Seirios reflete a luz no escudo e ofusca um adversário. Na próxima jogada dele (nesta mão ou na seguinte) ele não vê as próprias cartas, não pode cobrir e joga às cegas.',
+    long: 'Seirios reflete a luz no escudo e ofusca um adversário. Na próxima jogada dele (nesta mão ou na seguinte) ele não vê as próprias cartas, não pode cobrir e joga às cegas. Ofuscado, ele ainda usa as habilidades dele; se uma delas mexer nas cartas dele, elas mudam de lugar e ele continua sem ver qual é qual.',
   },
   ordem: {
     id: 'ordem', avatar: 'guerreiro', name: 'Ordem do General', cooldown: 4, color: '#e8c060',

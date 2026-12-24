@@ -3,6 +3,7 @@ import { h, clear, add, modal, toast, button } from './dom.js';
 import { CHARACTERS, portraitURL } from '../characters.js';
 import { cardDataURL, cardName, nextRank, SUIT_GLYPH, SUIT_GLOW, ELEMENT_CSS, deckForSeat, isSmoothDeck, RANKS } from '../cards-art.js';
 import { openRules, openSettings } from './screens.js';
+import { modeLabel } from '../games.js';
 import { abilityInfo, abilityIconURL, ORDER_INFO } from '../abilities-art.js';
 
 const BET_LABEL = { 3: 'TRUCO!', 6: 'SEIS!', 9: 'NOVE!', 12: 'DOZE!' };
@@ -101,6 +102,15 @@ export class GameUI {
   teamNames(view, team) {
     return view.seats.filter((s) => s.team === team).map((s) => (s.kind === 'empty' ? 'vago' : this.seatName(view, s.index))).join(' & ');
   }
+
+  // ------------------------------------------ textos que mudam de um jogo para outro
+  slotLabel(s) { return s.team === 0 ? 'Equipe A' : 'Equipe B'; }
+  waitingHint(view) { return view.mode === '2v2' ? 'Parceiros sentam frente a frente (assentos alternados).' : 'Duelo de um contra um.'; }
+  finalScore(view) { return h('div', `Placar final: ${view.game.score[0]} × ${view.game.score[1]}`); }
+  lastResult(r) { return `Última partida: ${r.teams[r.winnerTeam].join(' & ')} venceram (${r.score[0]} × ${r.score[1]}).`; }
+  turnTags(h1, i) { return [h1.dealer === i ? 'pé' : null, h1.mao === i ? 'mão' : null].filter(Boolean); }
+  plateScore() { return null; }
+  quickMessages() { return (this.app.catalog && this.app.catalog.quick) || {}; }
 
   // --------------------------------------------------------------------- update
   update(view) {
@@ -267,8 +277,9 @@ export class GameUI {
       return `${asker} pediu ${BET_LABEL[h1.pending.proposed]} Aguardando resposta...`;
     }
     if (view.you.canAct && g.legal && g.legal.play) {
-      if (this.abilityMode === 'manga') return 'Carta na Manga: escolha a carta que vai trocar';
-      if (this.abilityMode === 'forge-pick') return this.activeAbility === 'falsificacao' ? 'Falsificação: escolha a carta que vai falsificar' : 'Moldar Sombras: escolha a carta que vai mudar de forma';
+      const cego = h1.blind ? ' (às cegas)' : '';
+      if (this.abilityMode === 'manga') return `Carta na Manga: escolha a carta que vai trocar${cego}`;
+      if (this.abilityMode === 'forge-pick') return (this.activeAbility === 'falsificacao' ? 'Falsificação: escolha a carta que vai falsificar' : 'Moldar Sombras: escolha a carta que vai mudar de forma') + cego;
       if (this.abilityMode === 'forge') return this.activeAbility === 'falsificacao' ? 'Falsificação: escolha a carta falsa' : 'Moldar Sombras: escolha a nova forma';
       if (h1.forcedCard) return (h1.orders || []).some((o) => o.target === view.you.viewSeat && o.kind === 'virar') ? 'Ordem do General! Sua carta mais forte sai virada' : 'Persuadido! Sua carta mais forte sai virada';
       if (h1.blind) return 'Ofuscado! Escolha uma carta às cegas';
@@ -279,7 +290,7 @@ export class GameUI {
 
   renderStatus(view) {
     this.statusEl.textContent = this.statusText(view);
-    const mine = view.you.canAct && view.game && view.game.legal && (view.game.legal.play || view.game.legal.respond || view.game.legal.eleven);
+    const mine = view.you.canAct && view.game && view.game.legal && (view.game.legal.play || view.game.legal.respond || view.game.legal.eleven || view.game.legal.pass);
     this.statusEl.classList.toggle('mine', !!mine);
     this.statusEl.classList.toggle('alert', !!(view.game && view.game.hand && view.game.hand.pending));
     // quem está jogando fica sabendo que há gente assistindo (e se ela vê as cartas)
@@ -444,8 +455,9 @@ export class GameUI {
     const view = this.view;
     const legal = (view.game && view.game.legal) || {};
     if (!legal.play) return;
-    if (this.abilityMode === 'manga' && id) { this.useAbility({ cardId: id }); return; }
-    if (this.abilityMode === 'forge-pick' && id) { this.forgeFrom = id; this.abilityMode = 'forge'; this.app.sfx('click'); this.refreshAbilityUI(); return; }
+    // ofuscado (Reflexão) também usa habilidades: sem ver as cartas, escolhe pela posição
+    if (this.abilityMode === 'manga') { this.useAbility(id ? { cardId: id } : { index: i }); return; }
+    if (this.abilityMode === 'forge-pick') { this.forgeFrom = id || { index: i }; this.abilityMode = 'forge'; this.app.sfx('click'); this.refreshAbilityUI(); return; }
     if (this.app.settings.get().confirmPlay && this.selected !== i) {
       this.selected = i;
       this.app.sfx('click');
@@ -551,7 +563,7 @@ export class GameUI {
       this.centerEl.classList.add('show');
       const canSit = view.status !== 'playing' && !view.locked;
       const seatBox = (s) => h('div.seat-slot.team' + s.team + (view.you.seat === s.index ? '.me' : ''),
-        h('div.slot-team', s.team === 0 ? 'Equipe A' : 'Equipe B'),
+        h('div.slot-team', this.slotLabel(s)),
         s.kind === 'empty' ? h('div.slot-empty', '🪑') : h('img.slot-portrait', { src: portraitURL(s.kind === 'bot' ? s.botId : s.avatar), alt: '' }),
         h('div.slot-name', s.kind === 'empty' ? 'Lugar vago' : this.seatName(view, s.index)),
         s.kind === 'bot' ? h('div.slot-tag', `Bot • ${difficultyLabel(s.difficulty)}`) : null,
@@ -567,16 +579,16 @@ export class GameUI {
         const winners = g && g.winnerTeam !== null && g.winnerTeam !== undefined ? this.teamNames(view, g.winnerTeam) : null;
         info = h('div.center-info',
           winners ? h('div.big-result', `🏆 Vitória de ${winners}`) : h('div.big-result', 'Partida encerrada'),
-          g ? h('div', `Placar final: ${g.score[0]} × ${g.score[1]}`) : null,
+          g ? this.finalScore(view) : null,
           h('div.small', view.autoStart ? 'Uma nova partida começa em instantes se todos continuarem sentados.' : 'Aguardando o Mestre iniciar uma nova partida.'));
       } else {
         info = h('div.center-info',
           h('div', this.countdownUntil > Date.now() ? 'Embaralhando as cartas...' : view.seats.some((s) => s.kind === 'empty') ? 'Esperando aventureiros ocuparem os lugares.' : view.autoStart ? 'Todos sentados! A partida vai começar.' : 'Todos sentados. O Mestre iniciará a partida.'),
-          h('div.small', view.mode === '2v2' ? 'Parceiros sentam frente a frente (assentos alternados).' : 'Duelo de um contra um.'),
-          last ? h('div.small', `Última partida: ${last.teams[last.winnerTeam].join(' & ')} venceram (${last.score[0]} × ${last.score[1]}).`) : null);
+          h('div.small', this.waitingHint(view)),
+          last ? h('div.small', this.lastResult(last)) : null);
       }
       this.centerEl.append(h('div.panel.waiting-box',
-        h('div.panel-title', view.name, h('span.badge.mode', view.mode)),
+        h('div.panel-title', view.name, h('span.badge.mode', modeLabel(view))),
         h('div.slots.m' + view.n, view.seats.map(seatBox)),
         info,
         h('div.small.rules-name', view.rulesName),
@@ -602,31 +614,19 @@ export class GameUI {
       if (s.kind === 'bot') tags.push(s.controller === 'master' ? 'Mestre' : `Bot ${difficultyLabel(s.difficulty)}`);
       if (s.kind === 'human' && !s.online) tags.push('desconectado');
       if (s.kind === 'human' && s.autopilot) tags.push('IA no lugar');
-      if (h1 && view.status !== 'waiting' && h1.dealer === s.index) tags.push('pé');
-      if (h1 && view.status !== 'waiting' && h1.mao === s.index) tags.push('mão');
+      if (h1 && view.status !== 'waiting') tags.push(...this.turnTags(h1, s.index));
       const blindedSeat = !!(h1 && h1.blinded && h1.blinded.includes(s.index) && view.status === 'playing');
-      const watch = h1 && h1.watching ? h1.watching.find((w) => w.target === s.index) : null;
-      const persuadedSeat = !!(h1 && h1.persuaded && h1.persuaded.includes(s.index) && view.status === 'playing');
       const live = !!(h1 && view.status !== 'waiting' && g.phase !== 'matchOver');
-      const mark = live && h1.marks ? h1.marks.find((x) => x.target === s.index) : null;
-      const mirror = live ? this.mirrorOn(h1, s.index) : null;
-      const status = [
-        mark ? h('span.plate-fx.marked', { title: `Marca da Reverberação de ${view.seats[mark.by] ? view.seats[mark.by].name : '?'}: o próximo golpe da dupla dele neste jogador vale em dobro` }, '✦ marcado') : null,
-        mirror ? h('span.plate-fx.mirror', { title: `${mirror.left} espelho(s) protegendo ${s.name}` }, `◇ ${mirror.left} espelho${mirror.left > 1 ? 's' : ''}`) : null,
-        ...(live ? this.orderChips(view, s.index) : []),
-        blindedSeat ? h('span.plate-fx.blind', { title: 'Ofuscado: a próxima carta sai às cegas' }, '✸ ofuscado') : null,
-        watch ? (watch.kind === 'telepatia'
-          ? h('span.plate-fx.mind', { title: 'A mente deste jogador está sendo lida' }, '◉ mente lida')
-          : h('span.plate-fx.seen', { title: Number.isInteger(watch.ally) ? 'A dupla adversária está vendo as cartas deste jogador' : 'Alguém está vendo as cartas deste jogador' }, '◉ visto')) : null,
-        persuadedSeat ? h('span.plate-fx.persuaded', { title: 'Persuadido: a próxima carta mais forte sai virada' }, '♪ persuadido') : null,
-      ].filter(Boolean);
+      const status = this.plateStatus(view, s, live);
       const vision = (g && g.phase !== 'matchOver' && visionsOf(h1).find((x) => x.seat === s.index)) || null;
       const el = h('div.plate.team' + s.team + (s.kind === 'human' && !s.online ? '.offline' : '') + (blindedSeat ? '.is-blind' : '') + (vision ? (vision.kind === 'telepatia' ? '.has-vision.vision-mind' : '.has-vision') : ''),
         h('div.plate-name', this.abilityChips(s), s.name),
+        this.plateScore(view, s.index),
         tags.length ? h('div.plate-tags', tags.join(' • ')) : null,
         status.length ? h('div.plate-status', status) : null,
         vision ? this.visionCards(view, vision) : null,
         showOpen ? this.openCardsRow(view, s.index, sp) : null,
+        this.plateExtras(view, s),
         h('div.plate-timer', h('i')));
       this.platesEl.append(el);
       this.plates[s.index] = el;
@@ -635,8 +635,7 @@ export class GameUI {
     if (view.you.viewSeat !== null && view.you.viewSeat !== undefined) {
       const s = view.seats[view.you.viewSeat];
       const tags = [];
-      if (h1 && view.status !== 'waiting' && h1.dealer === s.index) tags.push('pé');
-      if (h1 && view.status !== 'waiting' && h1.mao === s.index) tags.push('mão');
+      if (h1 && view.status !== 'waiting') tags.push(...this.turnTags(h1, s.index));
       if (view.you.autopilot) tags.push('IA jogando por você');
       if (h1 && h1.blind && view.status === 'playing') tags.push('ofuscado');
       if (view.you.spectating) {
@@ -644,18 +643,47 @@ export class GameUI {
         if (h1 && h1.persuaded && h1.persuaded.includes(s.index) && view.status === 'playing') tags.push('persuadido');
       }
       const live = !!(h1 && view.status !== 'waiting' && g.phase !== 'matchOver');
-      const myMark = live && h1.marks ? h1.marks.find((x) => x.target === s.index) : null;
-      const myMirror = live ? this.mirrorOn(h1, s.index) : null;
       const label = view.you.spectating ? [this.abilityChips(s), `👁 ${s.name}`] : view.you.role === 'master-bot' ? `Mestre como ${s.name}` : 'Você';
-      const myStatus = [
-        myMark ? h('span.plate-fx.marked', { title: 'Você está marcado: o próximo golpe da dupla adversária vale em dobro' }, '✦ marcado') : null,
-        myMirror ? h('span.plate-fx.mirror', { title: `${myMirror.left} espelho(s) protegendo você` }, `◇ ${myMirror.left} espelho${myMirror.left > 1 ? 's' : ''}`) : null,
-        ...(live ? this.orderChips(view, s.index) : []),
-      ].filter(Boolean);
+      const myStatus = this.myPlateStatus(view, s, live);
       this.platesEl.append(h('div.plate.me.team' + s.team + (view.you.spectating ? '.pov' : ''), h('div.plate-name', label), tags.length ? h('div.plate-tags', tags.join(' • ')) : null,
         myStatus.length ? h('div.plate-status', myStatus) : null));
     }
   }
+
+  /** Os efeitos em jogo neste lugar, para a plaquinha dele. */
+  plateStatus(view, s, live) {
+    const h1 = view.game && view.game.hand;
+    const blindedSeat = !!(h1 && h1.blinded && h1.blinded.includes(s.index) && view.status === 'playing');
+    const watch = h1 && h1.watching ? h1.watching.find((w) => w.target === s.index) : null;
+    const persuadedSeat = !!(h1 && h1.persuaded && h1.persuaded.includes(s.index) && view.status === 'playing');
+    const mark = live && h1.marks ? h1.marks.find((x) => x.target === s.index) : null;
+    const mirror = live ? this.mirrorOn(h1, s.index) : null;
+    return [
+      mark ? h('span.plate-fx.marked', { title: `Marca da Reverberação de ${view.seats[mark.by] ? view.seats[mark.by].name : '?'}: o próximo golpe da dupla dele neste jogador vale em dobro` }, '✦ marcado') : null,
+      mirror ? h('span.plate-fx.mirror', { title: `${mirror.left} espelho(s) protegendo ${s.name}` }, `◇ ${mirror.left} espelho${mirror.left > 1 ? 's' : ''}`) : null,
+      ...(live ? this.orderChips(view, s.index) : []),
+      blindedSeat ? h('span.plate-fx.blind', { title: 'Ofuscado: a próxima carta sai às cegas' }, '✸ ofuscado') : null,
+      watch ? (watch.kind === 'telepatia'
+        ? h('span.plate-fx.mind', { title: 'A mente deste jogador está sendo lida' }, '◉ mente lida')
+        : h('span.plate-fx.seen', { title: Number.isInteger(watch.ally) ? 'A dupla adversária está vendo as cartas deste jogador' : 'Alguém está vendo as cartas deste jogador' }, '◉ visto')) : null,
+      persuadedSeat ? h('span.plate-fx.persuaded', { title: 'Persuadido: a próxima carta mais forte sai virada' }, '♪ persuadido') : null,
+    ].filter(Boolean);
+  }
+
+  /** O mesmo para o lugar de quem olha. */
+  myPlateStatus(view, s, live) {
+    const h1 = view.game && view.game.hand;
+    const myMark = live && h1.marks ? h1.marks.find((x) => x.target === s.index) : null;
+    const myMirror = live ? this.mirrorOn(h1, s.index) : null;
+    return [
+      myMark ? h('span.plate-fx.marked', { title: 'Você está marcado: o próximo golpe da dupla adversária vale em dobro' }, '✦ marcado') : null,
+      myMirror ? h('span.plate-fx.mirror', { title: `${myMirror.left} espelho(s) protegendo você` }, `◇ ${myMirror.left} espelho${myMirror.left > 1 ? 's' : ''}`) : null,
+      ...(live ? this.orderChips(view, s.index) : []),
+    ].filter(Boolean);
+  }
+
+  /** Mais alguma coisa na plaquinha (no Pife, cartas à vista de todos). */
+  plateExtras() { return null; }
 
   renderMaster(view) {
     clear(this.masterEl);
@@ -809,7 +837,9 @@ export class GameUI {
     }
     const act = this.activeStatus(view);
     if (this.abilityMode && !(act && act.usable && view.you.canAct)) { this.abilityMode = null; this.activeAbility = null; }
-    if (this.abilityMode === 'forge' && !(mine && mine.includes(this.forgeFrom))) this.abilityMode = 'forge-pick';
+    const blindPick = this.forgeFrom && typeof this.forgeFrom === 'object';
+    const blindNow = !!(view.game && view.game.hand && view.game.hand.blind);
+    if (this.abilityMode === 'forge' && !(blindPick ? blindNow : mine && mine.includes(this.forgeFrom))) this.abilityMode = 'forge-pick';
     const prev = this.prevReady || {};
     const next = {};
     for (const a of view.you.abilities || []) {
@@ -905,14 +935,16 @@ export class GameUI {
         disabled: owned,
         title: owned ? `${cardName(cid, mr)} (já está na sua mão)` : cardName(cid, mr),
         'aria-label': cardName(cid, mr),
-        onclick: () => this.useAbility({ cardId: from, toCard: cid }),
+        onclick: () => this.useAbility(typeof from === 'object' && from ? { index: from.index, toCard: cid } : { cardId: from, toCard: cid }),
       }, h(isSmoothDeck(deck) ? 'img.smooth' : 'img', { src: cardDataURL(cid, { size: 'lg', manilha: r === mr, deck }), alt: '' }));
     })));
     const info = abilityInfo(this.app, id);
     this.decisionEl.classList.add('show');
     this.decisionEl.append(h('div.panel.decision-box.forge-box.forge-' + id,
       h('div.dec-title', h('img.ab-icon', { src: abilityIconURL(id, { size: 32 }), alt: '' }), ' ', info.name),
-      h('div.dec-sub', id === 'falsificacao' ? `Como o ${cardName(from, mr)} vai ser falsificado?` : `Em que carta o ${cardName(from, mr)} vai se transformar?`),
+      h('div.dec-sub', typeof from === 'object' && from
+        ? (id === 'falsificacao' ? 'Ofuscado: como a carta escolhida às cegas vai ser falsificada?' : 'Ofuscado: em que carta a escolhida às cegas vai se transformar?')
+        : id === 'falsificacao' ? `Como o ${cardName(from, mr)} vai ser falsificado?` : `Em que carta o ${cardName(from, mr)} vai se transformar?`),
       h('div.forge-hint', h('span', '◀ mais fortes'), h('span', 'mais fracas ▶')),
       h('div.forge-grid', cols),
       h('div.dec-btns',
@@ -1037,6 +1069,25 @@ export class GameUI {
     const d = r.data || {};
     const mr = view.game && view.game.hand ? view.game.hand.manilhaRank : null;
     const who = d.target !== undefined && view.seats[d.target] ? view.seats[d.target].name : 'o adversário';
+    // ofuscado e a habilidade mexeu na minha mão: o servidor não diz qual carta nem onde, e as
+    // cartas mudaram de lugar (a próxima jogada continua às cegas)
+    if (d.blindHand) {
+      const name = abilityInfo(this.app, id).name;
+      const msg = d.reflected ? `🪞 Os espelhos protegem a mesa: ${name} voltou contra você e uma das suas cartas piorou`
+        : {
+          manga: 'Carta na Manga às cegas: uma das suas cartas ficou mais forte',
+          moldar: `Moldar Sombras às cegas: uma das suas cartas virou ${params && params.toCard ? cardName(params.toCard, mr) : 'a carta escolhida'}`,
+          falsificacao: `Falsificação às cegas: uma das suas cartas agora passa por ${params && params.toCard ? cardName(params.toCard, mr) : 'a carta escolhida'}`,
+          maos_fantasmas: `As Mãos Fantasmas roubaram uma carta de ${who}`,
+          extracao: 'Extração Sombria: uma sombra entrou na sua mão',
+          substituicao: `Substituição: a troca com ${who} aconteceu`,
+          substituicao_total: `Substituição Total: agora as cartas de ${who} são suas`,
+        }[id] || `${name}: a sua mão mudou`;
+      toast(`${msg}. Ofuscado, você ainda não vê suas cartas, e elas mudaram de lugar.`, d.reflected ? 'warn' : 'success', 5600);
+      this.handKey = '';
+      if (this.view) this.renderHand(this.view);
+      return;
+    }
     // a mesa estava protegida por espelhos: a habilidade não aconteceu e uma carta minha piorou
     if (d.rebound || (d.reflected && !d.target && !d.rebound)) {
       const rb = [d.rebound, d.echo && d.echo.rebound].filter(Boolean);
@@ -1424,7 +1475,7 @@ export class GameUI {
     const now = Date.now();
     const vw = window.innerWidth, vh = window.innerHeight;
     const toR = (r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
-    const fixed = [this.scoreEl, this.root.querySelector('.hud-right'), this.statusEl]
+    const fixed = [this.scoreEl, this.root.querySelector('.hud-right'), this.statusEl, this.myFxEl]
       .filter((el) => el && el.offsetParent !== null && el.textContent !== '' || el === this.scoreEl)
       .map((el) => toR(el.getBoundingClientRect()));
     const placed = [];
@@ -1480,7 +1531,7 @@ export class GameUI {
       this.timerEl.classList.add('show');
       fill.style.width = (k * 100).toFixed(1) + '%';
       fill.classList.toggle('low', left < 6000);
-      const mine = v.you.canAct && v.game && v.game.legal && (v.game.legal.play || v.game.legal.respond || v.game.legal.eleven);
+      const mine = v.you.canAct && v.game && v.game.legal && (v.game.legal.play || v.game.legal.respond || v.game.legal.eleven || v.game.legal.pass);
       if (mine && left < 5500 && left > 0 && now - this.lastTick > 1000) { this.lastTick = now; this.app.sfx('tick'); }
       for (const seat of (v.actors && v.actors.seats) || []) {
         const p = this.plates && this.plates[seat];
@@ -1503,7 +1554,7 @@ export class GameUI {
       if (!r.ok) { toast(r.error, 'error'); app.sfx('error'); input.value = text; }
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); e.stopPropagation(); });
-    const quick = Object.entries((app.catalog && app.catalog.quick) || {}).map(([k, label]) =>
+    const quick = Object.entries(this.quickMessages()).map(([k, label]) =>
       h('button.quick', { onclick: async () => { const r = await app.net.request({ t: 'quick', key: k }); if (!r.ok) toast(r.error, 'error'); } }, label));
     return h('div.panel.chat-panel',
       h('div.chat-head', h('span', 'Conversa da mesa'), h('button.icon-btn.close', { 'aria-label': 'Fechar conversa', onclick: () => this.toggleChat(false) }, '✕')),

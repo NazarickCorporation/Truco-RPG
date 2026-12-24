@@ -100,13 +100,18 @@ function glyphPath(ch) {
   return GLYPH_PATH[ch];
 }
 const CAP = 710;
+const NARROW = { Q: 0.86, T: 0.66 }; // o "10" tem dois algarismos: estreita para caber no canto
+/** Largura do índice em alturas de maiúscula. */
+export const rankWidth = (r) => (CARD_GLYPHS.bold.glyphs[r].w * (NARROW[r] || 1)) / CAP;
+/** O "10" é mais largo: anda para a direita até começar na mesma margem dos outros números. */
+export const rankShift = (r) => (r === 'T' ? (rankWidth('T') - rankWidth('8')) / 2 : 0);
 /** Índice (posto) com altura de maiúscula `h`, centrado em x, linha de base em y. */
 function rankText(ctx, ch, x, y, h, mode = 'fill') {
   const g = CARD_GLYPHS.bold.glyphs[ch];
   const k = h / CAP;
-  const narrow = ch === 'Q' ? 0.86 : 1;
+  const narrow = NARROW[ch] || 1;
   ctx.save();
-  ctx.translate(x - (g.w * k * narrow) / 2, y);
+  ctx.translate(x + rankShift(ch) * h - (g.w * k * narrow) / 2, y);
   ctx.scale(k * narrow, k);
   if (mode === 'stroke') ctx.stroke(glyphPath(ch)); else ctx.fill(glyphPath(ch));
   ctx.restore();
@@ -258,14 +263,20 @@ function courtPalette(s, tone) {
 }
 
 // ------------------------------------------------------------------ desenho da tinta (índices, pips, ás, figuras)
-const PIPS = {
+export const PIPS = {
   2: [[0.5, 0.25], [0.5, 0.75]],
   3: [[0.5, 0.25], [0.5, 0.5], [0.5, 0.75]],
   4: [[0.34, 0.25], [0.66, 0.25], [0.34, 0.75], [0.66, 0.75]],
   5: [[0.34, 0.25], [0.66, 0.25], [0.5, 0.5], [0.34, 0.75], [0.66, 0.75]],
   6: [[0.34, 0.25], [0.66, 0.25], [0.34, 0.5], [0.66, 0.5], [0.34, 0.75], [0.66, 0.75]],
   7: [[0.34, 0.25], [0.66, 0.25], [0.5, 0.375], [0.34, 0.5], [0.66, 0.5], [0.34, 0.75], [0.66, 0.75]],
+  // 8, 9 e 10 (só no Pife): fileiras mais espalhadas e naipes um pouco menores
+  8: [[0.32, 0.2], [0.68, 0.2], [0.5, 0.35], [0.32, 0.5], [0.68, 0.5], [0.5, 0.65], [0.32, 0.8], [0.68, 0.8]],
+  9: [[0.32, 0.15], [0.68, 0.15], [0.32, 0.383], [0.68, 0.383], [0.5, 0.5], [0.32, 0.617], [0.68, 0.617], [0.32, 0.85], [0.68, 0.85]],
+  T: [[0.32, 0.14], [0.68, 0.14], [0.5, 0.26], [0.32, 0.38], [0.68, 0.38], [0.32, 0.62], [0.68, 0.62], [0.5, 0.74], [0.32, 0.86], [0.68, 0.86]],
 };
+/** Tamanho do naipe no meio da carta grande (unidades de uma carta de 240 de largura). */
+export const pipSize = (r) => ({ 2: 46, 3: 46, 9: 36, T: 36 }[r] || 40);
 
 /**
  * Desenha a tinta da frente em `ctx` (cores já resolvidas): índices, pips/ás e a moldura da figura.
@@ -297,7 +308,7 @@ function drawInk(ctx, fig, id, W, H, size, T, opts = {}) {
   ctx.save(); ctx.translate(W, H); ctx.rotate(Math.PI); corner(); ctx.restore();
   const ax = 46 * k, ay = 34 * k, aw = W - 92 * k, ah = H - 68 * k; // área central
   if (PIPS[r]) {
-    const ps = (r === '2' || r === '3' ? 46 : 40) * k;
+    const ps = pipSize(r) * k;
     for (const [px, py] of PIPS[r]) suit(ctx, s, ax + px * aw, ay + py * ah, ps, py > 0.5 ? Math.PI : 0);
   } else if (r === 'A') {
     T.ace(ctx, s, W / 2, H / 2, k, col, opts);

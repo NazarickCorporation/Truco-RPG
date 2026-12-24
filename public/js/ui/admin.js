@@ -3,10 +3,15 @@
 import { h, clear, modal, toast, button } from './dom.js';
 import { portraitURL } from '../characters.js';
 import { difficultyLabel } from './game.js';
+import { GAMES, gameOf, modeLabel, scoreLabel } from '../games.js';
+import { abilitiesOf } from './pife-text.js';
 
 const ABILITY_NAMES = { extracao: 'Extração Sombria', sentinela: 'Sentinela Espectral', maos_fantasmas: 'Mãos Fantasmas', comer_vira: 'Comer Vira', gota_fogo: 'Gota de Fogo', relampago: 'Relâmpago', fluxo_gelo: 'Fluxo de Gelo', pancada_rapida: 'Pancada Rápida', troca_rapida: 'Troca Rápida', marca: 'Marca da Reverberação', ordem: 'Ordem do General', espelho: 'Espelho das Preces Negadas', molhar_vira: 'Molhar Vira', martelada: 'Martelada', reflexao: 'Reflexão', pancada: 'Pancada', manga: 'Carta na Manga', substituicao: 'Substituição', moldar: 'Moldar Sombras', telepatia: 'Telepatia', substituicao_total: 'Substituição Total', persuasao: 'Persuasão', falsificacao: 'Falsificação', cerveja: 'Jogar Cerveja', honestidade: 'Honestidade' };
 
 const STATUS = { waiting: 'Aguardando', playing: 'Em jogo', paused: 'Pausada', finished: 'Finalizada' };
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => [a + i, String(a + i)]);
+const PIFE_SEATS = range(2, 6);
+const PIFE_TARGETS = range(1, 10);
 const TURN_OPTIONS = [[0, 'Sem limite'], [15, '15 s'], [20, '20 s'], [30, '30 s'], [45, '45 s'], [60, '60 s'], [90, '90 s'], [120, '2 min']];
 
 /** Lista de opções; um item { group, items } vira um grupo (NPCs da casa / personagens jogáveis). */
@@ -90,14 +95,16 @@ export class AdminPanel {
     const app = this.app;
     const op = (name, extra) => () => this.req(name, t.id, extra);
     const catalog = app.catalog || { bots: [], difficulties: [] };
+    const pife = gameOf(t) === 'pife';
     const botOpts = groupBots(catalog.bots, (b) => {
-      const ab = (b.abilities || []).map((x) => ABILITY_NAMES[x] || x);
+      const ab = pife ? abilitiesOf(catalog.pifeAbilities, b.id).map((a) => a.name) : (b.abilities || []).map((x) => ABILITY_NAMES[x] || x);
       if (b.passive) ab.push(`${ABILITY_NAMES[b.passive] || b.passive} (passiva)`);
       return `${b.name} — ${b.title}${ab.length ? ` ✦ ${ab.join(', ')}` : ''}`;
     });
     const diffOpts = catalog.difficulties.map((d) => [d.id, d.label]);
     const seatOpts = (except) => t.seats.filter((s) => s.index !== except).map((s) => [s.index, `assento ${s.index + 1}`]);
     const playing = t.status === 'playing' || t.status === 'paused';
+    const abilityName = (id) => (pife && (catalog.pifeAbilities || []).find((a) => a.id === id) || { name: ABILITY_NAMES[id] || id }).name;
 
     const seatRow = (s) => {
       const controls = [];
@@ -146,7 +153,7 @@ export class AdminPanel {
         ? [s.online ? h('span.dot.on', 'online') : h('span.dot.off', 'offline'), s.autopilot ? ' • IA no lugar' : '', s.muted ? ' • silenciado' : '']
         : s.kind === 'bot' ? [s.controller === 'master' ? h('span.dot.master', 'Mestre controlando') : h('span.dot.ai', 'IA'), ` • ${difficultyLabel(s.difficulty)}`] : 'vago';
       return h('div.adm-seat.team' + s.team,
-        h('div.adm-seat-id', `#${s.index + 1}`, h('small', s.team === 0 ? 'Equipe A' : 'Equipe B')),
+        h('div.adm-seat-id', `#${s.index + 1}`, pife ? null : h('small', s.team === 0 ? 'Equipe A' : 'Equipe B')),
         portrait,
         h('div.adm-seat-who', h('div.adm-name', s.kind === 'empty' ? 'Lugar vago' : s.name), h('div.adm-status', status)),
         h('div.adm-controls', controls));
@@ -159,18 +166,18 @@ export class AdminPanel {
           button('Expulsar', () => this.confirm(`Expulsar ${p.name}?`, op('kick', { playerId: p.playerId })), 'mini dark'))))
       : null;
 
-    const history = h('details.adm-details', h('summary', 'Histórico, mãos e resultados'),
+    const history = h('details.adm-details', h('summary', pife ? 'Histórico, habilidades e resultados' : 'Histórico, mãos e resultados'),
       h('div.adm-cols',
         h('div', h('div.adm-sub', 'Registro da mesa'), h('ul.adm-log', t.log.slice().reverse().map((l) => h('li', h('time', new Date(l.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })), ' ', l.text)))),
-        h('div', h('div.adm-sub', 'Mãos desta partida'), t.history.length ? h('ul.adm-log', t.history.slice().reverse().map((x) => h('li', `Mão ${x.handNo}: ${x.winnerTeam === 'none' ? 'empate' : `Equipe ${x.winnerTeam === 0 ? 'A' : 'B'} +${x.points}`}${x.reason === 'run' ? ' (correu)' : x.reason === 'elevenRun' ? ' (correu da mão de onze)' : ''} → ${x.score[0]}×${x.score[1]}`))) : h('div.small', '—'),
-          h('div.adm-sub', 'Habilidades usadas'), t.abilityLog && t.abilityLog.length ? h('ul.adm-log', t.abilityLog.slice().reverse().map((x) => h('li', `Mão ${x.handNo}: ${x.name} — ${ABILITY_NAMES[x.ability] || x.ability}${x.targetName ? ` em ${x.targetName}` : ''}`))) : h('div.small', '—'),
-          h('div.adm-sub', 'Resultados'), t.results.length ? h('ul.adm-log', t.results.slice().reverse().map((r) => h('li', `${new Date(r.ts).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}: ${r.teams[r.winnerTeam].join(' & ')} venceram ${r.score[0]}×${r.score[1]}`))) : h('div.small', '—'))));
+        h('div', pife ? null : [h('div.adm-sub', 'Mãos desta partida'), t.history.length ? h('ul.adm-log', t.history.slice().reverse().map((x) => h('li', `Mão ${x.handNo}: ${x.winnerTeam === 'none' ? 'empate' : `Equipe ${x.winnerTeam === 0 ? 'A' : 'B'} +${x.points}`}${x.reason === 'run' ? ' (correu)' : x.reason === 'elevenRun' ? ' (correu da mão de onze)' : ''} → ${x.score[0]}×${x.score[1]}`))) : h('div.small', '—')],
+          h('div.adm-sub', 'Habilidades usadas'), t.abilityLog && t.abilityLog.length ? h('ul.adm-log', t.abilityLog.slice().reverse().map((x) => h('li', `${pife ? 'Rodada' : 'Mão'} ${x.handNo}: ${x.name} — ${abilityName(x.ability)}${x.targetName ? ` em ${x.targetName}` : ''}`))) : h('div.small', '—'),
+          h('div.adm-sub', 'Resultados'), t.results.length ? h('ul.adm-log', t.results.slice().reverse().map((r) => h('li', `${new Date(r.ts).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}: ${pife ? `vitória de ${r.teams[r.winnerTeam].join('')} (${r.teams.map((n, i) => `${n.join('')} ${r.score[i]}`).join(', ')})` : `${r.teams[r.winnerTeam].join(' & ')} venceram ${r.score[0]}×${r.score[1]}`}`))) : h('div.small', '—'))));
 
     return h('div.panel.adm-table',
       h('div.adm-head',
         h('div.adm-title', t.isPrivate ? '🔒 ' : '', t.name),
-        h('div.badges', h('span.badge.mode', t.mode), h('span.badge.st-' + t.status, STATUS[t.status]), t.locked ? h('span.badge.locked', 'Entrada bloqueada') : null,
-          h('span.badge', `Placar ${t.score[0]}×${t.score[1]}`), t.handNo ? h('span.badge', `Mão ${t.handNo} • vale ${t.value}`) : null,
+        h('div.badges', h('span.badge.mode', GAMES[gameOf(t)].name), h('span.badge.mode', modeLabel(t)), h('span.badge.st-' + t.status, STATUS[t.status]), t.locked ? h('span.badge.locked', 'Entrada bloqueada') : null,
+          h('span.badge', scoreLabel(t)), t.handNo ? h('span.badge', pife ? `Rodada ${t.handNo}` : `Mão ${t.handNo} • vale ${t.value}`) : null,
           h('span.badge', `⏱ ${t.turnTime ? t.turnTime + 's' : 'livre'}`), h('span.badge', `👤 ${t.humans}/${t.maxHumans}`),
           h('span.badge', { title: t.openCards === false ? 'Quem assiste não vê as cartas (o Mestre sempre vê)' : 'Quem assiste vê as cartas de todos' }, t.openCards === false ? '👁 cartas fechadas' : '👁 cartas abertas'))),
       t.pauseReason && t.status === 'paused' ? h('div.small', t.pauseReason) : null,
@@ -198,26 +205,43 @@ export class AdminPanel {
     const app = this.app;
     const variants = (app.catalog && app.catalog.variants) || [];
     const f = {
+      gameType: select(Object.values(GAMES).map((g) => [g.id, g.name]), t ? gameOf(t) : app.gameChoice || 'truco', { disabled: !!t }),
+      seats: select(PIFE_SEATS, t ? t.n : 4, { disabled: !!t }),
+      target: select(PIFE_TARGETS, t && t.target ? t.target : 3),
       name: h('input.input', { maxLength: 32, value: t ? t.name : '', placeholder: 'Ex.: Mesa do Dragão' }),
       mode: select([['1v1', '1 contra 1'], ['2v2', '2 contra 2 (duplas)']], t ? t.mode : '2v2', { disabled: !!t }),
       isPrivate: h('input', { type: 'checkbox', checked: t ? t.isPrivate : false }),
       password: h('input.input', { type: 'password', maxLength: 64, placeholder: t && t.isPrivate ? '(manter a atual)' : 'Senha da mesa' }),
-      maxHumans: select([[0, '0 (só bots)'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], t ? t.maxHumans : 4),
+      maxHumans: select([]),
       turnTime: select(TURN_OPTIONS, t ? t.turnTime : 30),
       rulesId: select(variants.map((v) => [v.id, v.name]), t ? t.rulesId : 'paulista'),
       autoStart: h('input', { type: 'checkbox', checked: t ? t.autoStart : true }),
       locked: h('input', { type: 'checkbox', checked: t ? t.locked : false }),
       openCards: h('input', { type: 'checkbox', checked: t ? t.openCards !== false : true }),
+      abilities: h('input', { type: 'checkbox', checked: t ? t.abilities !== false : true }),
     };
     const row = (label, el, hint) => h('label.form-row', h('span.form-label', label), el, hint ? h('span.form-hint', hint) : null);
+    const only = { truco: [row('Modalidade', f.mode), row('Regras', f.rulesId, t ? 'mudanças valem a partir da próxima partida' : 'variantes não se misturam numa partida')], pife: [row('Lugares', f.seats, 'de 2 a 6 jogadores, cada um por si'), row('Vitórias para ganhar', f.target, t ? 'a mudança vale a partir da próxima partida' : null), row('Habilidades', f.abilities, t ? 'a mudança vale a partir da próxima partida' : 'desligue para jogar sem elas')] };
+    /** Lugares da mesa com o que está escolhido no formulário. */
+    f.count = () => (f.gameType.value === 'pife' ? +f.seats.value : f.mode.value === '2v2' ? 4 : 2);
+    /** Mostra só os campos do jogo escolhido e ajusta o máximo de humanos aos lugares. */
+    f.sync = () => {
+      for (const [game, rows] of Object.entries(only)) for (const r of rows) r.classList.toggle('hidden', f.gameType.value !== game);
+      const max = f.gameType.value === 'pife' ? f.count() : 4;
+      const last = f.maxHumans.options.length - 1; // estava no máximo: continua no máximo
+      const cur = last < 0 ? (t ? t.maxHumans : max) : +f.maxHumans.value === last ? max : Math.min(max, +f.maxHumans.value);
+      clear(f.maxHumans).append(...range(0, max).map(([v, label]) => h('option', { value: v, selected: v === cur }, v ? label : '0 (só bots)')));
+    };
+    f.sync();
     const body = h('div.form',
+      row('Jogo', f.gameType),
       row('Nome', f.name),
-      row('Modalidade', f.mode),
+      only.truco[0], only.pife,
       row('Mesa privada', f.isPrivate, 'exige senha para entrar ou assistir'),
       row('Senha', f.password),
       row('Máx. humanos', f.maxHumans),
       row('Tempo por jogada', f.turnTime, 'ao esgotar, a IA joga pelo jogador'),
-      row('Regras', f.rulesId, t ? 'mudanças valem a partir da próxima partida' : 'variantes não se misturam numa partida'),
+      only.truco[1],
       row('Início automático', f.autoStart, 'começa sozinha quando todos os lugares estiverem ocupados'),
       row('Espectadores veem as cartas', f.openCards, 'quem assiste vê as cartas de todos; desligue em partidas a sério, pois um jogador poderia espiar por outra janela (o Mestre sempre vê)'),
       t ? row('Entrada bloqueada', f.locked) : null);
@@ -232,16 +256,16 @@ export class AdminPanel {
     const renderBots = () => {
       clear(botsBox);
       botSel.length = 0;
-      const n = f.mode.value === '2v2' ? 4 : 2;
-      botsBox.append(h('div.form-label', 'Assentos iniciais (parceiros: 1 e 3 contra 2 e 4)'));
+      const n = f.count(), pife = f.gameType.value === 'pife';
+      botsBox.append(h('div.form-label', pife ? 'Assentos iniciais' : 'Assentos iniciais (parceiros: 1 e 3 contra 2 e 4)'));
       for (let i = 0; i < n; i++) {
         const b = select([['', 'Livre para humano'], ...groupBots(app.catalog.bots, (x) => x.name)], '');
         const d = select(app.catalog.difficulties.map((x) => [x.id, x.label]), 'normal');
         botSel.push({ b, d, seat: i });
-        botsBox.append(h('div.form-bot-row', h('span', `Assento ${i + 1} (Equipe ${i % 2 ? 'B' : 'A'})`), b, d));
+        botsBox.append(h('div.form-bot-row', h('span', pife ? `Assento ${i + 1}` : `Assento ${i + 1} (Equipe ${i % 2 ? 'B' : 'A'})`), b, d));
       }
     };
-    f.mode.onchange = renderBots;
+    f.gameType.onchange = f.mode.onchange = f.seats.onchange = () => { f.sync(); renderBots(); };
     renderBots();
     body.append(botsBox);
     const err = h('div.form-error');
@@ -251,8 +275,8 @@ export class AdminPanel {
       body,
       actions: [button('Cancelar', () => m.close()), button('Criar mesa', async () => {
         const r = await app.net.request({
-          t: 'admin', op: 'createTable', name: f.name.value, mode: f.mode.value, isPrivate: f.isPrivate.checked, password: f.password.value,
-          maxHumans: +f.maxHumans.value, turnTime: +f.turnTime.value, rulesId: f.rulesId.value, autoStart: f.autoStart.checked, openCards: f.openCards.checked,
+          t: 'admin', op: 'createTable', gameType: f.gameType.value, seats: +f.seats.value, target: +f.target.value, name: f.name.value, mode: f.mode.value, isPrivate: f.isPrivate.checked, password: f.password.value,
+          maxHumans: +f.maxHumans.value, turnTime: +f.turnTime.value, rulesId: f.rulesId.value, autoStart: f.autoStart.checked, openCards: f.openCards.checked, abilities: f.abilities.checked,
           bots: botSel.filter((x) => x.b.value).map((x) => ({ seat: x.seat, botId: x.b.value, difficulty: x.d.value })),
         });
         if (!r.ok) { err.textContent = r.error; app.sfx('error'); return; }
@@ -272,7 +296,7 @@ export class AdminPanel {
       title: `Configurar: ${t.name}`,
       body,
       actions: [button('Cancelar', () => m.close()), button('Salvar', async () => {
-        const payload = { name: f.name.value, isPrivate: f.isPrivate.checked, maxHumans: +f.maxHumans.value, turnTime: +f.turnTime.value, rulesId: f.rulesId.value, autoStart: f.autoStart.checked, locked: f.locked.checked, openCards: f.openCards.checked };
+        const payload = { target: +f.target.value, name: f.name.value, isPrivate: f.isPrivate.checked, maxHumans: +f.maxHumans.value, turnTime: +f.turnTime.value, rulesId: f.rulesId.value, autoStart: f.autoStart.checked, locked: f.locked.checked, openCards: f.openCards.checked, abilities: f.abilities.checked };
         if (f.password.value) payload.password = f.password.value;
         if (payload.isPrivate && !t.isPrivate && !f.password.value) { err.textContent = 'Defina uma senha para a mesa privada.'; return; }
         const r = await this.req('updateTable', t.id, payload);

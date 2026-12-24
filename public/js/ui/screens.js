@@ -5,13 +5,15 @@ import { CHARACTERS, AVATAR_IDS, BOT_IDS, portraitURL, fullURL } from '../charac
 import { cardDataURL, DECKS, DECK_BY_AVATAR, isSmoothDeck } from '../cards-art.js';
 import { ABILITIES_BY_AVATAR, ABILITY_INFO, abilityInfo, abilityIconURL, usesOf } from '../abilities-art.js';
 import { APP_VERSION } from '../version.js';
+import { GAMES, gameOf, modeLabel, scoreLabel } from '../games.js';
+import { abilitiesOf, abilityLimit } from './pife-text.js';
 
 export function renderTitle(app) {
   const root = clear(app.screenEl);
   root.className = 'screen title-screen';
   root.append(
     h('div.title-wrap',
-      h('div.logo', h('div.logo-small', '— Bem-vindo ao —'), h('h1.logo-main', 'TRUCO DA TAVERNA'), h('div.logo-sub', '♣ Truco Paulista ♥ Taverna do Javali Dourado ♠')),
+      h('div.logo', h('div.logo-small', '— Bem-vindo ao —'), h('h1.logo-main', 'TRUCO DA TAVERNA'), h('div.logo-sub', '♣ Truco e Pife ♥ Taverna do Javali Dourado ♠')),
       h('div.menu',
         button('Entrar na Taverna', () => { app.sfx('click'); app.enterTavern(); }, 'gold big'),
         button('Como Jogar', () => { app.sfx('click'); openRules(app); }, 'big'),
@@ -24,10 +26,36 @@ export function renderTitle(app) {
   );
 }
 
+const GAME_CARDS = { truco: ['4p', '7c', 'Ae'], pife: ['8c', '9c', 'Tc'] };
+
+/** Depois de "Entrar na Taverna": a que jogo a pessoa veio jogar. */
+export function renderGames(app) {
+  const root = clear(app.screenEl);
+  root.className = 'screen games-screen';
+  root.append(h('div.panel.games-panel',
+    h('div.panel-title', 'O que vamos jogar?'),
+    h('div.game-grid', Object.values(GAMES).map((g) => h('button.game-card', { 'data-game': g.id, onclick: () => { app.sfx('click'); app.chooseGame(g.id); } },
+      h('div.game-fan', GAME_CARDS[g.id].map((c) => h('img', { src: cardDataURL(c, { size: 'lg' }), alt: '' }))),
+      h('div.game-name', g.name),
+      h('div.game-desc', g.desc),
+      h('div.game-info')))),
+    h('div.row-end', button('◀ Voltar', () => app.go('title'), 'small'))));
+  countGames(app);
+}
+
+/** Quantas mesas cada jogo tem agora (muda enquanto a pessoa escolhe). */
+export function countGames(app) {
+  for (const el of app.screenEl.querySelectorAll('.game-card')) {
+    const open = app.lobby.filter((t) => gameOf(t) === el.dataset.game).length;
+    el.querySelector('.game-info').textContent = `${GAMES[el.dataset.game].seats} • ${open ? `${open} mesa${open > 1 ? 's' : ''}` : 'nenhuma mesa ainda'}`;
+  }
+}
+
 export function renderSelect(app) {
   const root = clear(app.screenEl);
   root.className = 'screen select-screen';
   let chosen = app.profile.avatar || null;
+  const pife = app.gameChoice === 'pife';
   const nameInput = h('input.input#player-name', { maxLength: 16, placeholder: 'Seu nome de aventureiro', value: app.profile.name && app.profile.name !== 'Mestre' ? app.profile.name : '', autocomplete: 'off' });
   const go = button('Sentar na Taverna', null, 'gold big');
   const err = h('div.form-error');
@@ -43,7 +71,7 @@ export function renderSelect(app) {
       h('div.char-name', c.name),
       h('div.char-title', c.title),
       h('div.char-desc', c.desc),
-      abilityPreview(app, ABILITIES_BY_AVATAR[id], id),
+      pife ? pifePreview(app, id) : abilityPreview(app, ABILITIES_BY_AVATAR[id], id),
       deckPreview(DECK_BY_AVATAR[id] || 'normal'));
   });
   go.onclick = async () => {
@@ -60,23 +88,33 @@ export function renderSelect(app) {
   nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !go.disabled) go.onclick(); });
   root.append(h('div.panel.select-panel',
     h('div.panel-title', 'Escolha seu aventureiro'),
+    pife ? h('div.small.select-note', 'No Pife os efeitos das habilidades são outros, feitos para um jogo mais longo. O baralho de cada um continua o mesmo.') : null,
     h('div.char-grid', cards),
     h('div.name-row', h('label', { for: 'player-name' }, 'Nome:'), nameInput, go),
     err,
-    h('div.row-end', button('◀ Voltar', () => app.go('title'), 'small'))));
+    h('div.row-end', button('◀ Voltar', () => app.go('games'), 'small'))));
   refresh();
+}
+
+/** As mesmas linhas, com os efeitos do Pife (os textos vêm do servidor). */
+function pifePreview(app, avatarId) {
+  const list = abilitiesOf(app.catalog && app.catalog.pifeAbilities, avatarId);
+  return abilityRows(list.map((a) => ({ id: a.id, name: a.name, limit: `1 por ${a.per}`, short: a.text, long: a.text })));
 }
 
 /** Habilidades do aventureiro na tela de escolha (uma ou várias), com a recarga ou os usos por partida. */
 function abilityPreview(app, list, avatarId) {
-  if (!list || !list.length) return null;
   const limit = (a) => (a.uses ? `${usesOf(a, avatarId)} usos` : `recarga ${a.cooldown} mãos`);
-  return h('div.char-abilities' + (list.length > 1 ? '.multi' : ''), list.map((base) => {
-    const a = abilityInfo(app, base.id);
+  return abilityRows((list || []).map((base) => abilityInfo(app, base.id)).map((a) => ({ id: a.id, name: a.name, limit: limit(a), short: a.short, long: a.long })));
+}
+
+function abilityRows(list) {
+  if (!list.length) return null;
+  return h('div.char-abilities' + (list.length > 1 ? '.multi' : ''), list.map((a) => {
     return h('div.char-ability', { title: a.long },
       h('img', { src: abilityIconURL(a.id, { size: 32 }), alt: '' }),
       h('div',
-        h('div.ca-name', a.name, h('span.ca-cd', ` • ${limit(a)}`)),
+        h('div.ca-name', a.name, h('span.ca-cd', ` • ${a.limit}`)),
         h('div.ca-desc', a.short)));
   }));
 }
@@ -109,6 +147,9 @@ export function renderLobby(app) {
         button('⚙ Ajustes', () => openSettings(app), 'small'),
         button('◀ Sair', () => app.go('title'), 'small'))),
     h('div.panel-title', 'Mesas da Taverna'),
+    (app.gameTabsEl = h('div.game-tabs', { role: 'group', 'aria-label': 'Jogo' }, Object.values(GAMES).map((g) => h('button.game-tab', {
+      'data-game': g.id, onclick: () => { app.sfx('click'); app.gameChoice = g.id; renderLobbyList(app); },
+    })))),
     list));
   app.lobbyListEl = list;
   renderLobbyList(app);
@@ -117,12 +158,24 @@ export function renderLobby(app) {
 export function renderLobbyList(app) {
   const list = app.lobbyListEl;
   if (!list || !list.isConnected) return;
+  // o servidor avisa a cada jogada de cada mesa: só refaz a lista se algo nela mudou, senão o clique num botão se perderia
+  const key = JSON.stringify([app.gameChoice, app.lobby]);
+  if (list.shown === key) return;
+  list.shown = key;
   clear(list);
-  if (!app.lobby.length) {
-    list.append(h('div.empty-lobby', h('div.empty-icon', '🕯'), 'Os aventureiros aguardam o Mestre preparar as mesas.'));
+  // as abas não são recriadas: as mesas mudam a toda hora e o clique se perderia
+  for (const tab of app.gameTabsEl.children) {
+    const { game } = tab.dataset, on = game === app.gameChoice;
+    tab.classList.toggle('on', on);
+    tab.setAttribute('aria-pressed', String(on));
+    tab.textContent = `${GAMES[game].name} (${app.lobby.filter((t) => gameOf(t) === game).length})`;
+  }
+  const tables = app.lobby.filter((t) => gameOf(t) === app.gameChoice);
+  if (!tables.length) {
+    list.append(h('div.empty-lobby', h('div.empty-icon', '🕯'), `Os aventureiros aguardam o Mestre preparar uma mesa de ${GAMES[app.gameChoice].name}.`));
     return;
   }
-  for (const t of app.lobby) {
+  for (const t of tables) {
     const seats = t.seats.map((s) => h('div.seat-mini.team' + s.team,
       s.kind === 'empty' ? h('div.empty-chair', '·') : h('img', { src: portraitURL(s.kind === 'bot' ? s.botId : s.avatar), alt: s.name, title: s.name }),
       h('span', s.kind === 'empty' ? 'Vago' : s.name)));
@@ -152,10 +205,10 @@ export function renderLobbyList(app) {
     list.append(h('div.table-card',
       h('div.tc-head',
         h('div.tc-name', t.isPrivate ? '🔒 ' : '', t.name),
-        h('div.badges', h('span.badge.mode', t.mode), h('span.badge.st-' + t.status, STATUS_LABEL[t.status] || t.status), t.locked ? h('span.badge.locked', 'Bloqueada') : null)),
+        h('div.badges', h('span.badge.mode', modeLabel(t)), h('span.badge.st-' + t.status, STATUS_LABEL[t.status] || t.status), t.locked ? h('span.badge.locked', 'Bloqueada') : null)),
       h('div.tc-seats', seats),
       h('div.tc-foot',
-        h('div.tc-info', `Vagas: ${t.free} • Humanos ${t.humans}/${t.maxHumans}`, t.status !== 'waiting' ? ` • Placar ${t.score[0]} × ${t.score[1]}` : '', t.spectators ? ` • 👁 ${t.spectators}` : ''),
+        h('div.tc-info', `Vagas: ${t.free} • Humanos ${t.humans}/${t.maxHumans}`, t.status !== 'waiting' ? ` • ${scoreLabel(t)}` : '', t.spectators ? ` • 👁 ${t.spectators}` : ''),
         h('div.tc-btns',
           t.canJoin || app.isMaster ? button('Entrar', join, 'gold') : null,
           t.canWatch || app.isMaster ? h('span', { title: t.openCards === false && !app.isMaster ? 'Assistir (nesta mesa, sem ver as cartas dos jogadores)' : 'Assistir vendo a mesa inteira e as cartas de todos, ou pela perspectiva de um jogador' }, button('Assistir', watch)) : null))));
@@ -204,10 +257,58 @@ export function openSettings(app) {
   });
 }
 
-export function openRules(app) {
+/** Regras do jogo da mesa (ou do escolhido na entrada), com um botão para ver as do outro. */
+export function openRules(app, game = app.table ? gameOf(app.table) : app.gameChoice || 'truco') {
+  const m = game === 'pife' ? pifeRules(app) : trucoRules(app);
+  const other = GAMES[game === 'pife' ? 'truco' : 'pife'];
+  m.el.querySelector('.modal-actions').prepend(button(`Regras do ${other.name}`, () => { m.close(); openRules(app, other.id); }));
+}
+
+const ruleCards = (ids) => h('div.rule-cards', ids.map((id) => h('img.mini-card', { src: cardDataURL(id, { size: 'lg' }), alt: id })));
+
+function pifeRules(app) {
+  const here = app.table && gameOf(app.table) === 'pife' ? app.table : null;
+  const target = here ? here.target : 3, off = here && here.abilitiesLive === false;
+  const set = (label, ids) => h('div.rule-set', ruleCards(ids), h('div.small', label));
+  return modal({
+    title: 'Como jogar Pife',
+    wide: true,
+    body: h('div.rules',
+      h('h3', 'Objetivo'),
+      h('p', 'De 2 a 6 jogadores, cada um por si. Você tem 9 cartas e precisa formar três jogos de três cartas antes dos outros. Quem consegue, bate e ganha 1 ponto. ' + (target > 1 ? `A partida vai até ${target} vitórias.` : 'Quem bater primeiro ganha a partida.')),
+      h('h3', 'Os jogos'),
+      h('div.rule-sets',
+        set('Trinca: mesmo valor, três naipes diferentes', ['7c', '7e', '7o']),
+        set('Sequência: três cartas seguidas do mesmo naipe', ['8p', '9p', 'Tp']),
+        set('O ás vale antes do 2 ou depois do rei', ['Qo', 'Ko', 'Ao'])),
+      h('p', 'São dois baralhos completos, sem curinga (104 cartas). Existem duas cópias de cada carta, mas duas cartas iguais não entram na mesma trinca. Rei, ás e 2 não formam sequência.'),
+      h('h3', 'Sua vez'),
+      h('p', 'Compre uma carta do monte ou pegue a de cima do lixo. Depois descarte uma. A carta que você acabou de pegar do lixo não pode voltar para ele na mesma vez.'),
+      h('p', 'Para comprar, toque no monte, no lixo ou nos botões. Para descartar, toque na carta e depois toque nela de novo (ou em "Descartar").'),
+      h('h3', 'Bater'),
+      h('p', 'Quando os três jogos estiverem prontos, o botão BATER aparece. A carta que sobrar vai para o lixo.'),
+      h('p', 'Também dá para bater fora da vez: se a carta que alguém acabou de descartar completar a sua mão, bata antes que alguém pegue essa carta ou descarte outra. Se dois puderem bater, leva quem tocar primeiro.'),
+      h('h3', 'Arrumar a mão'),
+      h('p', 'Arraste as cartas para a ordem que quiser ou toque em "Organizar". As cartas com um risco dourado já formam um jogo.'),
+      h('h3', 'Fim do monte'),
+      h('p', 'Se o monte acabar, o lixo é embaralhado e vira o novo monte. Só a carta de cima fica.'),
+      h('h3', 'Baralhos'),
+      h('p', 'A carta que você compra do monte ganha o estilo do seu personagem. A que vem do lixo continua com o estilo de quem a tinha.'),
+      h('h3', 'Habilidades'),
+      off ? h('p', 'Nesta mesa o Mestre desligou as habilidades: ninguém usa.') : null,
+      h('p', 'Cada personagem usa as dele na própria vez, 1 vez por rodada cada uma. Moldar Sombras e Falsificação, só 1 vez por partida. Ao tocar no botão, uma janela explica o efeito, e nada acontece até você confirmar.'),
+      h('p', 'Ninguém é atacado duas vezes na mesma volta da mesa, e a mão sempre volta a ter 9 cartas. O Espelho devolve o ataque a quem lançou. Com a Leni, a única honesta da casa, ninguém usa habilidades.'),
+      h('div.rules-abilities', ((app.catalog && app.catalog.pifeAbilities) || []).map((a) => h('div.rules-ability',
+        h('img', { src: abilityIconURL(a.id, { size: 32 }), alt: '' }),
+        h('div', h('b', `${a.name} (${a.who.map((id) => (CHARACTERS[id].kind === 'bot' ? `${CHARACTERS[id].name}, bot` : CHARACTERS[id].name)).join(' e ')}) — ${abilityLimit(a)}. `), a.text))))),
+    actions: [button('Entendi!', (e) => e.target.closest('.modal-wrap').remove(), 'gold')],
+  });
+}
+
+function trucoRules(app) {
   const order = ['4', '5', '6', '7', 'Q', 'J', 'K', 'A', '2', '3'];
-  const cardRow = (ids) => h('div.rule-cards', ids.map((id) => h('img.mini-card', { src: cardDataURL(id, { size: 'lg' }), alt: id })));
-  modal({
+  const cardRow = ruleCards;
+  return modal({
     title: 'Como jogar Truco Paulista',
     wide: true,
     body: h('div.rules',
@@ -245,7 +346,7 @@ export function openRules(app) {
       })),
       h('h3', 'Na mesa'),
       h('p', 'Toque/clique numa carta da sua mão para jogá-la (ative a confirmação nas Configurações, se preferir). Arraste na cena ou mova o mouse para olhar ao redor. Abra o chat pelo balão no canto.'),
-      app.table && app.table.rulesName ? h('p.small', 'Variante desta mesa: ' + app.table.rulesName) : null),
+      app.table && gameOf(app.table) === 'truco' && app.table.rulesName ? h('p.small', 'Variante desta mesa: ' + app.table.rulesName) : null),
     actions: [button('Entendi!', (e) => e.target.closest('.modal-wrap').remove(), 'gold')],
   });
 }

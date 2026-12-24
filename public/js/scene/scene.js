@@ -9,6 +9,9 @@ import { FX } from './fx.js';
 import { cardCanvas, deckForSeat } from '../cards-art.js';
 import { drawAbilityIcon } from '../abilities-art.js';
 import { upscalePixelArt } from '../pixel-hd.js';
+import { gameOf } from '../games.js';
+import { seatPlan, placeOf, pifeEvent, drawPiles } from './pife.js';
+import { pifeAbility } from './pife-fx.js';
 
 const CARD_W = 0.1, CARD_H = 0.14;
 // cartas jogadas na mesa (drawCardFlat com readable): altura na tela = largura × proporção × PLAY_SQUASH,
@@ -183,6 +186,7 @@ export class Scene {
   // ---------------------------------------------------------------- elenco
   relOf(seat) {
     const n = this.n || 2;
+    if (this.pife) return this.seatSpot(seat).rel;
     if (this.overview) {
       // espectador vendo a mesa inteira: ninguém é "eu"; todos aparecem em volta da mesa.
       // Em dupla, a ordem de jogo corre da direita para a esquerda, e parceiros ficam alternados.
@@ -195,8 +199,14 @@ export class Scene {
     return r === 1 ? 'right' : r === 2 ? 'far' : 'left';
   }
 
+  /** Pife: o lugar deste assento na mesa de 2 a 6 (ver seatPlan). */
+  seatSpot(seat) {
+    return seatPlan(this.n, this.overview)[this.overview ? seat : (seat - this.viewSeat + this.n) % this.n];
+  }
+
   setTitleCast() {
     this.mode = 'title';
+    this.pife = false;
     this.n = 4; this.viewSeat = 0; this.overview = false;
     this.actors.clear();
     this.seatDecks = {};
@@ -216,8 +226,9 @@ export class Scene {
     // espectador sem perspectiva escolhida: visão da mesa inteira, com todos os jogadores
     const overview = !!view.you.spectating && (view.you.viewSeat === null || view.you.viewSeat === undefined);
     const viewSeat = view.you.viewSeat ?? 0;
-    const changedLayout = n !== this.n || viewSeat !== this.viewSeat || overview !== !!this.overview;
-    this.n = n; this.viewSeat = viewSeat; this.overview = overview;
+    const pife = gameOf(view) === 'pife';
+    const changedLayout = n !== this.n || viewSeat !== this.viewSeat || overview !== !!this.overview || pife !== !!this.pife;
+    this.n = n; this.viewSeat = viewSeat; this.overview = overview; this.pife = pife;
     if (changedLayout) { this.actors.clear(); this.flights = []; this.swirls = []; this.dying = []; this.viraSwap = null; this.viraEat = null; this.sentinels.clear(); this.ghostHands = []; this.mirrorDash = []; }
     // cartas abertas para o espectador (só chegam do servidor quando a mesa permite)
     const open = view.spectate && view.spectate.open && view.spectate.hands ? view.spectate : null;
@@ -228,7 +239,7 @@ export class Scene {
       const charId = s.kind === 'bot' ? s.botId : s.kind === 'human' ? s.avatar : null;
       const cur = this.actors.get(s.index);
       if (rel === 'me' || !charId) { this.actors.delete(s.index); continue; }
-      if (!cur || cur.charId !== charId || cur.rel !== rel) this.actors.set(s.index, new Actor(charId, rel, s.index));
+      if (!cur || cur.charId !== charId || cur.rel !== rel) this.actors.set(s.index, new Actor(charId, rel, s.index, pife ? (cam) => placeOf(cam, this.seatSpot(s.index)) : null));
       this.actors.get(s.index).deck = this.seatDecks[s.index];
     }
     this.view = view;
@@ -245,6 +256,7 @@ export class Scene {
     const watching = (h && h.watching) || [];
     const marks = live ? h.marks || [] : [];
     this.mirrorState = live ? h.mirrors || [] : [];
+    if (pife) this.mirrorState = this.mirrorState.map((x) => ({ ...x, ward: x.seat })); // no Pife o espelho protege quem o invocou
     for (const k of Object.keys(this.mirrorBorn)) if (!this.mirrorState.some((x) => String(x.seat) === k)) delete this.mirrorBorn[k];
     for (const mi of this.mirrorState) if (!this.mirrorBorn[mi.seat]) this.mirrorBorn[mi.seat] = performance.now() / 1000 - 9;
     this.tableDamage = h ? h.tableDamage || 0 : 0;
@@ -261,7 +273,7 @@ export class Scene {
       a.marked = !!marks.find((x) => x.target === seat);
       // Ordem do General (ou Persuasão) à espera (bandeirinha) ou proibido de usar habilidades
       const ord = live ? (h.orders || []).find((x) => x.target === seat) : null;
-      a.ordered = ord ? ord.kind : null;
+      a.ordered = ord ? ord.kind || ord.order : null;
       const sil = live ? (h.silenced || []).find((x) => x.target === seat) : null;
       a.silenced = !!sil;
       // a ordem veio da Persuasão do Oren: a bandeirinha vira uma nota dourada
@@ -323,7 +335,7 @@ export class Scene {
     if (rel === 'me') return { x: this.canvas.width / 2, y: this.canvas.height * 0.98, w: this.canvas.width * 0.12 };
     const a = this.actors.get(seat);
     if (a && a.fanPos) return a.fanPos;
-    const sw = seatWorld(this.cam, rel);
+    const sw = a ? a.world(this.cam) : seatWorld(this.cam, rel);
     const p = this.screenOf(sw.x, -0.2, sw.z - 0.2);
     return { x: p.x, y: p.y, w: 40 };
   }
@@ -331,6 +343,7 @@ export class Scene {
   onEvents(events) {
     const now = performance.now() / 1000;
     for (const ev of events) {
+      if (this.pife && pifeEvent(this, ev, now)) continue;
       if (ev.type === 'play') {
         const k = ev.trickNo;
         const key = `${ev.handNo}:${k}:${ev.seat}`;
@@ -438,6 +451,7 @@ export class Scene {
     // feito por Ordem do General: acontece logo depois da ordem
     if (ev.ordered && !ev.late) { setTimeout(() => { try { this.abilityFX({ ...ev, late: true }); } catch { /* cena trocada */ } }, 1100); return; }
     if (ev.favor) { this.favorFX(ev); return; }
+    if (this.pife && !ev.common && pifeAbility(this, ev)) return;
     const u = this.u;
     const W = this.canvas.width, H = this.canvas.height;
     const me = this.relOf(ev.seat) === 'me';
@@ -1682,7 +1696,15 @@ export class Scene {
     ctx.restore();
   }
 
+  /** Retângulo na tela (px do dispositivo) de uma carta "readable" deitada em X, Z; x e y são o centro. */
+  cardBox(X, Z, scale = 1) {
+    const p = this.screenOf(X, WORLD.tableY, Z);
+    const w = CARD_W * p.s * this.u * scale;
+    return { x: p.x, y: p.y, w, h: w * (CARD_H / CARD_W) * PLAY_SQUASH };
+  }
+
   drawTableCards(now) {
+    if (this.pife) { drawPiles(this, now); return; }
     const g = this.game;
     const h = g && g.hand;
     // Pancada: tudo sobre a mesa pula
@@ -1800,7 +1822,7 @@ export class Scene {
       else {
         const p = this.screenOf(f.target.x, WORLD.tableY, f.target.z);
         // termina do tamanho da carta jogada (drawCardFlat com readable)
-        to = { x: p.x, y: p.y, w: CARD_W * p.s * u * (PLAY_SCALE[f.rel] || 1) };
+        to = { x: p.x, y: p.y, w: CARD_W * p.s * u * (f.scale || PLAY_SCALE[f.rel] || 1) };
       }
       const x = f.from.x + (to.x - f.from.x) * e;
       const y = f.from.y + (to.y - f.from.y) * e - Math.sin(k * Math.PI) * 30 * u * (f.deal ? 0.2 : f.quiet ? 0.5 : 1);

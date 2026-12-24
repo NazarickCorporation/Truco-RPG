@@ -841,6 +841,7 @@ input[type="range"] { accent-color: var(--gold); width: 100%; }
 .adm-name { color: var(--gold-l); }
 .adm-status { color: var(--muted); }
 .adm-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.adm-controls > .select { max-width: 330px; } /* nomes compridos de bots não empurram os botões para fora */
 .dot::before { content: '■ '; }
 .dot.on::before { color: #6fcf5a; } .dot.off::before { color: #e0503a; } .dot.master::before { color: var(--gold-l); } .dot.ai::before { color: #8ab4ff; }
 .adm-specs { margin-top: 10px; }

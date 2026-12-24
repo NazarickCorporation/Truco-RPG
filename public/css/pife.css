@@ -1,0 +1,295 @@
+/* ==========================================================================
+   Escolha do jogo e mesa de Pife (2 a 6 jogadores). O resto vem de style.css.
+   ========================================================================== */
+
+/* cada um por si: uma cor por lugar (0 e 1 já existem para as duplas do Truco) */
+.team0 { --seat: var(--team0); } .team1 { --seat: var(--team1); }
+.team2 { --seat: #7cc26a; } .team3 { --seat: #df7566; } .team4 { --seat: #b991e6; } .team5 { --seat: #5fc7c0; }
+.plate:is(.team2, .team3, .team4, .team5) { box-shadow: 0 0 0 2px var(--ink), inset 0 -3px 0 var(--seat); }
+.plate.acting:is(.team2, .team3, .team4, .team5) { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold), 0 0 14px rgba(255, 200, 90, 0.6); }
+.sh-cell:is(.team2, .team3, .team4, .team5) { box-shadow: 0 0 0 2px var(--ink), inset 0 -3px 0 var(--seat); }
+.sh-cell.acting:is(.team2, .team3, .team4, .team5) { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--gold), 0 0 12px rgba(255, 200, 90, 0.6); }
+.seat-mini:is(.team2, .team3, .team4, .team5) { box-shadow: 0 0 0 2px var(--ink), inset 3px 0 0 var(--seat); }
+.seat-slot:is(.team2, .team3, .team4, .team5) { box-shadow: 0 0 0 2px var(--ink), inset 0 4px 0 var(--seat); }
+.adm-seat:is(.team2, .team3, .team4, .team5) { box-shadow: 0 0 0 2px var(--ink), inset 4px 0 0 var(--seat); }
+.spec-btn:not(.on):is(.team2, .team3, .team4, .team5) { box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px #6b4226, inset 0 -5px 0 var(--seat); }
+
+/* ---------------------------------------------------------- escolha do jogo */
+.games-panel { width: min(860px, 100%); max-height: 100%; overflow-y: auto; }
+.game-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.game-card {
+  font-family: inherit; font-size: inherit; color: var(--text); cursor: pointer; border: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
+  padding: 22px 18px 18px; background: linear-gradient(180deg, #4a2c17, #2b170c);
+  box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 3px #8a5a2b;
+}
+.game-card:hover, .game-card:focus-visible { box-shadow: 0 0 0 3px var(--ink), 0 0 0 6px var(--gold), inset 0 0 0 3px #8a5a2b; outline: none; }
+.game-fan { display: flex; justify-content: center; height: 176px; }
+.game-fan img { width: 116px; height: 164px; margin: 0 -26px; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.45)); transform-origin: 50% 110%; transition: transform 0.15s; }
+.game-fan img:nth-child(1) { transform: rotate(-11deg); } .game-fan img:nth-child(2) { transform: translateY(-6px); } .game-fan img:nth-child(3) { transform: rotate(11deg); }
+.game-card:hover .game-fan img:nth-child(1) { transform: rotate(-15deg); } .game-card:hover .game-fan img:nth-child(3) { transform: rotate(15deg); }
+.game-name { font-family: var(--display); font-weight: 900; font-size: 34px; line-height: 1; color: var(--gold-l); text-shadow: 0 2px 3px var(--ink); }
+.game-desc { line-height: 1.25; color: var(--parch); max-width: 34ch; }
+.game-info { color: var(--muted); margin-top: auto; }
+.select-note { margin: -6px 0 12px; }
+.game-tabs { display: flex; gap: 10px; margin-bottom: 14px; }
+.game-tab { font-family: var(--display); font-weight: 700; font-size: 20px; line-height: 1; padding: 9px 18px 11px; border: 0; cursor: pointer; color: var(--parch); background: rgba(0, 0, 0, 0.35); box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 2px #6b4226; }
+.game-tab.on { background: var(--gold); color: #2a1206; box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 2px var(--gold-l); }
+.game-tab:focus-visible { outline: 3px solid var(--gold-l); outline-offset: 4px; }
+.rule-sets { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+.rule-set { max-width: 240px; }
+
+/* ---------------------------------------------------------- placar e placas */
+#hud.pife .scoreboard { min-width: 210px; }
+#hud.pife .score-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 5px; }
+#hud.pife .score-row .tname { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-left: 4px solid var(--seat); padding-left: 7px; line-height: 1.1; }
+#hud.pife .scoreboard.brief .score-row:not(.mine) { display: none; }
+#hud.pife .scoreboard.brief:not(:has(.mine)) .score-foot { margin: 0; padding: 0; border: 0; }
+#hud.pife .score-foot { margin-top: 8px; }
+#hud.pife .score-foot .lbl { color: var(--muted); }
+#hud.pife .pips { display: inline-flex; flex-wrap: wrap; margin: 0; max-width: 66px; }
+#hud.pife .pips i.on { background: var(--gold); box-shadow: 0 0 0 1px var(--ink), 0 0 5px rgba(255, 210, 74, 0.7); }
+#hud.pife .pips.num { color: var(--gold-l); max-width: none; font-size: 18px; line-height: 1; }
+#hud.pife .plate .pips { justify-content: center; max-width: none; margin-top: 2px; }
+#hud.pife .slots { grid-template-columns: repeat(3, 1fr); }
+#hud.pife .slots:is(.m2, .m4) { grid-template-columns: 1fr 1fr; }
+
+/* ---------------------------------------------------------- monte e lixo */
+.piles { display: none; }
+.piles.show { display: block; }
+.pile { position: absolute; left: 0; top: 0; padding: 0; border: 0; background: none; font-family: inherit; }
+.pile:disabled { cursor: default; }
+.pile:not(:disabled) { cursor: pointer; }
+.pile-tag {
+  position: absolute; left: 50%; top: calc(100% + 5px); transform: translateX(-50%); white-space: nowrap;
+  font-size: 18px; line-height: 1; color: var(--parch); background: rgba(26, 13, 7, 0.85); padding: 3px 8px 5px; box-shadow: 0 0 0 2px var(--ink);
+}
+.pile:not(:disabled) .pile-tag { color: #2a1206; background: var(--gold-l); }
+.pile:not(:disabled):hover::before, .pile:focus-visible::before { content: ''; position: absolute; inset: -6px; box-shadow: 0 0 0 3px var(--gold-l), 0 0 18px rgba(255, 210, 90, 0.8); border-radius: 8px; }
+.pile:focus-visible { outline: none; }
+
+/* ---------------------------------------------------------- a mão */
+#hud.pife .hand { --cw: inherit; display: block; position: relative; width: var(--hand-w); height: var(--hand-h); margin: 0; }
+#hud.pife .hand-card {
+  position: absolute; left: 0; top: 0; margin: 0; width: var(--cw); height: var(--ch);
+  transform-origin: 50% 100%; animation: none; touch-action: none; cursor: grab;
+  transition: transform 0.18s ease-out, opacity 0.2s;
+  filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.4));
+}
+#hud.pife .hand-card.dragging { cursor: grabbing; transition: none; z-index: 40 !important; filter: drop-shadow(0 14px 6px rgba(0, 0, 0, 0.5)) brightness(1.06); }
+#hud.pife .hand.waiting .hand-card { filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.4)) brightness(0.9); }
+#hud.pife .hand-card.picked { filter: drop-shadow(0 0 10px rgba(255, 210, 90, 0.95)); }
+#hud.pife .hand-card:hover:not(:disabled) img { filter: brightness(1.06); }
+#hud.pife .hand-card.blocked img { filter: grayscale(0.5) brightness(0.72); }
+#hud.pife .hand-card.leaving { opacity: 0; }
+#hud.pife .hand-card.deal-in { animation: deal-in 0.4s ease-out backwards; }
+#hud.pife .hand-card.draw-in { animation: draw-in 0.5s ease-out backwards; }
+@keyframes draw-in { from { opacity: 0; margin-top: -120px; } 60% { filter: drop-shadow(0 0 14px rgba(255, 210, 90, 1)); } }
+/* risco dourado: a carta já faz parte de um jogo pronto */
+.hand-card.in-meld img { box-shadow: 0 -4px 0 var(--gold-l); border-radius: 7px; }
+.card-note:empty { display: none; }
+.card-note {
+  position: absolute; left: 50%; top: -24px; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  font-family: var(--serif); font-size: 16px; line-height: 1; color: var(--parch); background: var(--ink); padding: 3px 6px 4px;
+}
+.card-note.back { background: var(--gold-l); color: #2a1206; }
+.card-note.danger { background: #a3182a; color: #fff; box-shadow: 0 0 12px #6fd0ff; }
+.card-note.shown { background: #4a3a78; color: #efe6ff; }
+.card-note.sombra { background: #2c1f5c; color: #d6ccff; }
+.card-note.falsa { background: #f0cf6a; color: #3a2406; }
+#hud.pife .hand-card.wet img { filter: sepia(0.75) saturate(1.7) brightness(0.86); }
+#hud.pife .hand.asking .hand-card:not(.picked) { filter: drop-shadow(0 0 7px rgba(255, 210, 90, 0.7)); }
+.btn.truco.knock { background: #c2441a; font-size: 25px; padding: 12px 18px 15px; }
+
+/* ---------------------------------------------------------- habilidades */
+.pf-abilities { display: flex; justify-content: center; gap: 8px; }
+.pf-abilities.hidden { display: none; }
+.pf-abilities .btn.ability { font-family: var(--serif); font-weight: 700; font-size: 17px; line-height: 1.05; }
+.pf-abilities .ab-name { max-width: 128px; white-space: normal; text-align: left; }
+.pf-abilities .btn.ability.idle .ab-name { color: #b8a48c; }
+.pf-abilities .btn.ability.used .ab-name { text-decoration: line-through; }
+.pf-abilities .btn.ability.used { opacity: 0.6; }
+#hud.pife .decision:not(.tall) > .pf-choose { max-height: 100%; overflow-y: auto; }
+/* cinco rivais numa fileira só */
+.target-row:has(> :nth-child(5)) { flex-wrap: nowrap; gap: 6px; }
+.pf-choose .target-row:has(> :nth-child(5)) .target-btn { padding-inline: 6px; }
+.pf-choose .target-row:has(> :nth-child(5)) img { width: 72px; height: 72px; }
+.pf-choose .dec-title { font-size: 30px; line-height: 1; }
+.pf-choose .dec-sub { line-height: 1.25; max-width: 46ch; margin-inline: auto; }
+.pf-ask { color: var(--gold-l); margin: -2px 0 10px; }
+.decision.hint { pointer-events: none; }
+#hud.pife .decision.tall { align-items: flex-start; z-index: 20; }
+.target-btn small { font-size: 15px; line-height: 1; color: #c8a88a; }
+.target-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.pf-peek { display: flex; justify-content: center; gap: 14px; padding-top: 4px; }
+.pf-peek-card { border: 0; padding: 0; background: none; cursor: pointer; line-height: 0; transition: transform 0.12s ease-out; }
+.pf-peek-card img { width: 104px; height: 147px; filter: drop-shadow(0 5px 0 rgba(0, 0, 0, 0.45)); }
+.pf-peek-card:hover, .pf-peek-card:focus-visible { transform: translateY(-6px); outline: none; }
+.pf-peek-card:hover img, .pf-peek-card:focus-visible img { filter: drop-shadow(0 0 12px var(--gold-l)); }
+/* as 52 cartas da Moldar Sombras e da Falsificação */
+.pf-kinds { display: grid; gap: 5px; margin-bottom: 14px; }
+.pf-suit { display: grid; grid-template-columns: repeat(13, 1fr); gap: 4px; }
+.pf-kind {
+  font-family: var(--serif); font-weight: 700; line-height: 1; border: 0; cursor: pointer; padding: 5px 0 6px; border-radius: 3px;
+  display: flex; flex-direction: column; align-items: center; gap: 1px; background: #f4e8cc; color: #1c1410; box-shadow: 0 0 0 2px var(--ink);
+}
+.pf-kind b { font-size: 21px; } .pf-kind i { font-style: normal; font-size: 19px; }
+.pf-kind:is(.s-c, .s-o) { color: #a81e1e; }
+.pf-kind.owned { background: #e0bf7a; }
+.pf-kind:hover:not(:disabled), .pf-kind:focus-visible { box-shadow: 0 0 0 2px var(--ink), 0 0 0 5px var(--gold-l); outline: none; }
+.pf-kind:disabled { opacity: 0.25; cursor: not-allowed; }
+.decision-box.pf-choose:has(.pf-kinds) { max-width: min(680px, 96vw); }
+
+/* efeitos nas plaquinhas e nas pilhas */
+.pf-my-fx { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.pf-my-fx:empty { display: none; }
+#hud.pife.has-abilities .plate.me { display: none; }
+#hud.pife .plate-status { flex-wrap: wrap; gap: 3px 5px; max-width: 240px; margin: 2px auto 0; }
+#hud.pife .plate-fx { font-family: var(--serif); font-size: 15px; line-height: 1.1; padding: 1px 5px 2px; }
+.plate-fx.wet { background: #6a4708; color: #ffdf9a; }
+#hud.pife .plate-vision:not(.plate-open) { gap: 0; }
+#hud.pife .plate-vision:not(.plate-open) img { width: 38px; height: 54px; }
+#hud.pife .plate-vision:not(.plate-open, .plate-shown) img + img { margin-left: -19px; }
+#hud.pife .plate-shown { gap: 4px; }
+.pile.ice .pile-tag { color: #bfeaff; } .pile.soaked .pile-tag { color: #ffcf6a; }
+.pile-tag { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
+.pile:is(.ice, .soaked, .reserved)::after { content: ''; position: absolute; inset: -3px; border-radius: 7px; pointer-events: none; }
+.pile.ice::after {
+  background: linear-gradient(150deg, rgba(240, 252, 255, 0.85), rgba(140, 215, 255, 0.55) 45%, rgba(220, 246, 255, 0.75));
+  box-shadow: inset 0 0 0 2px #e8faff, 0 0 16px rgba(140, 215, 255, 0.8);
+}
+.pile.soaked::after {
+  background: radial-gradient(ellipse 30% 20% at 30% 35%, rgba(255, 236, 170, 0.75), transparent), linear-gradient(180deg, rgba(255, 244, 214, 0.75) 0 12%, rgba(226, 150, 30, 0.5) 20%, rgba(180, 100, 10, 0.6));
+  box-shadow: inset 0 0 0 2px rgba(255, 220, 140, 0.8), 0 0 14px rgba(226, 150, 30, 0.6);
+}
+.pile.reserved::after { box-shadow: 0 0 0 3px #ffe27a, 0 0 16px rgba(255, 226, 122, 0.8); }
+
+/* ---------------------------------------------------------- fim da rodada */
+.center-panel.round { padding: 90px 12px calc(var(--hand-h, 200px) + 40px); }
+.round-box { text-align: center; max-width: 100%; animation: round-in 0.35s ease-out backwards; }
+@keyframes round-in { from { opacity: 0; transform: translateY(16px); } }
+.melds { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px 22px; margin: 14px 0; }
+.meld { display: flex; }
+.meld img { width: 76px; height: 107px; margin-left: -26px; filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.45)); }
+.meld img:first-child { margin-left: 0; }
+.meld.left-over img { opacity: 0.5; width: 58px; height: 82px; }
+.pf-scores { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 10px; }
+.pf-chip { padding: 2px 10px 4px; background: rgba(0, 0, 0, 0.35); box-shadow: 0 0 0 2px var(--ink), inset 0 -3px 0 var(--seat); color: var(--parch); white-space: nowrap; }
+.pf-chip.won { background: var(--gold); color: #2a1206; }
+
+/* ---------------------------------------------------------- cartas abertas */
+#hud.pife .plate:has(.plate-open) .plate-tags { display: none; }
+#hud.pife .plate-vision.plate-open { gap: 0; }
+#hud.pife .plate-vision.plate-open img { width: 38px; height: 54px; }
+#hud.pife .plate-open .po-card + .po-card { margin-left: -19px; }
+
+/* ---------------------------------------------------------- tamanhos de tela */
+@media (min-width: 601px) and (min-height: 521px) {
+  #hud.pife .decision:not(.tall) { padding-bottom: calc(var(--hand-h, 200px) + 24px); }
+  .pf-abilities { position: absolute; right: calc(50% + var(--hand-w) / 2 + 34px); bottom: calc(18px + var(--safe-b)); flex-direction: column; align-items: flex-end; }
+  #hud.pife .hand-area { padding-bottom: 0; }
+  #hud.pife .hand { margin-bottom: calc(var(--ch) * -0.16); }
+  #hud.pife .hand-area:not(.spectating) .actions { left: calc(50% + var(--hand-w) / 2 + 34px); bottom: calc(18px + var(--safe-b)); gap: 6px; }
+}
+@media (min-width: 601px) and (max-width: 924px) and (min-height: 521px) {
+  #hud.pife .hand-area:not(.spectating) .actions { position: static; flex-direction: row; justify-content: center; align-items: center; margin-bottom: 26px; }
+  .pf-abilities { position: static; flex-direction: row; margin-bottom: 12px; }
+  #hud.pife .decision:not(.tall) { padding-bottom: calc(var(--hand-h, 200px) + 150px); }
+  #hud.pife .plate.me { display: none; }
+}
+@media (min-width: 925px) and (max-width: 1330px) { #hud.pife .actions .btn.knock { font-size: 20px; } }
+@media (max-width: 760px) {
+  .game-card { padding: 14px 10px 12px; gap: 6px; }
+  .game-fan { height: 116px; }
+  .game-fan img { width: 76px; height: 107px; margin: 0 -18px; }
+  .game-name { font-size: 26px; }
+}
+@media (max-width: 600px) {
+  .game-grid { gap: 10px; }
+  .game-fan { height: 92px; }
+  .game-fan img { width: 60px; height: 85px; margin: 0 -15px; }
+  #hud.pife .scoreboard { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  #hud.pife .score-row { margin: 0; gap: 8px; }
+  #hud.pife .score-row:not(.mine), #hud.pife .score-row .tname, #hud.pife .score-foot .lbl { display: none; }
+  #hud.pife .score-row .pips { display: inline-flex; }
+  #hud.pife .score-foot { margin: 0; }
+  #hud.pife .hud-center { top: calc(58px + var(--safe-t)); }
+  #hud.pife .actions { align-self: center; margin: 0 8px 22px; max-width: calc(100vw - 16px); justify-content: center; }
+  #hud.pife .actions .btn { font-size: 17px; padding: 9px 11px 12px; margin: 0 1px; }
+  #hud.pife .actions .btn.knock { font-size: 22px; padding: 10px 16px 13px; }
+  .pf-abilities { gap: 5px; margin: 0 6px 9px; max-width: calc(100vw - 12px); }
+  .pf-abilities .btn.ability { padding: 4px 6px 7px 5px; margin: 0; gap: 5px; font-size: 14px; }
+  .pf-abilities .btn.ability .ab-name, .pf-abilities .btn.ability.on .ab-name { display: block; max-width: 98px; }
+  /* os três do Makoto cabem em duas linhas */
+  .pf-abilities .btn.ab-sentinela .ab-name { max-width: 62px; }
+  .pf-abilities .btn.ab-marca .ab-name { max-width: 88px; }
+  .pf-abilities .btn.ab-espelho .ab-name { max-width: 112px; }
+  #hud.pife .decision:not(.tall) { padding: 0 8px calc(var(--hand-h, 200px) + 128px); }
+  .pf-choose { padding: 12px 12px 14px; }
+  .pf-choose .dec-title { font-size: 23px; }
+  .pf-choose .dec-sub { font-size: 17px; margin-bottom: 9px; }
+  .pf-choose .ab-icon { width: 34px; height: 34px; }
+  .target-row { gap: 8px; }
+  .pf-choose .target-btn { padding: 5px 7px 7px; font-size: 17px; }
+  .pf-choose .target-row:has(> :nth-child(5)) { gap: 4px; }
+  .pf-choose .target-row:has(> :nth-child(5)) .target-btn { padding-inline: 4px; }
+  .pf-choose .target-row:has(> :nth-child(5)) img { width: 48px; height: 48px; }
+  .pf-suit { grid-template-columns: repeat(7, 1fr); }
+  .pf-kinds { gap: 9px; }
+  #hud.pife .plate-status { max-width: 128px; }
+  #hud.pife .plate-fx { font-size: 14px; }
+  #hud.pife .plate { padding: 1px 6px 3px; font-size: 17px; }
+  #hud.pife .plate-name { font-size: 17px; line-height: 1.1; max-width: 104px; overflow: hidden; text-overflow: ellipsis; }
+  #hud.pife .plate .pips { display: flex; margin-top: 1px; }
+  #hud.pife .plate .pips i { width: 8px; height: 8px; }
+  #hud.pife .plate-vision.plate-open img { width: 32px; height: 45px; }
+  #hud.pife .plate-open .po-card + .po-card { margin-left: -15px; }
+  #hud.pife .slots:is(.m3, .m5, .m6) { gap: 8px; }
+  #hud.pife .slots:is(.m3, .m5, .m6) .seat-slot { padding: 8px 4px; }
+  #hud.pife .slots:is(.m3, .m5, .m6) .slot-tag { font-size: 16px; white-space: nowrap; }
+  .pile-tag { font-size: 16px; padding: 2px 6px 4px; }
+  .center-panel.round { padding: 100px 8px calc(var(--hand-h, 200px) + 30px); }
+  .melds { gap: 8px 14px; margin: 10px 0; }
+  .meld img { width: 52px; height: 73px; margin-left: -18px; }
+  .meld.left-over img { width: 42px; height: 59px; }
+  .round-box .big-result { font-size: 21px; line-height: 1.2; }
+  .piles.watching .pile-tag { display: none; } /* as mãos abertas ficam nesse lugar */
+}
+@media (max-width: 380px) { #hud.pife .scoreboard { gap: 6px; padding: 4px 6px; } #hud.pife .value-badge { font-size: 16px; padding: 4px 6px 5px; } #hud.pife .actions { gap: 5px; } #hud.pife .actions .btn { font-size: 15px; padding: 9px 7px 12px; margin: 0; } }
+@media (max-height: 520px) and (min-width: 601px) {
+  #hud.pife .hand-area { padding-bottom: 0; }
+  /* a mão fica à esquerda e os botões numa coluna à direita */
+  #hud.pife .hand { margin-bottom: calc(var(--ch) * -0.12); }
+  #hud.pife .hand-area:not(.spectating) .hand { align-self: flex-start; margin-left: 14px; }
+  #hud.pife .hand-area:not(.spectating) .actions { right: 10px; }
+  #hud.pife .hand-area:not(.spectating) .actions .btn.knock { font-size: 24px; padding: 9px 14px 12px; }
+  .pf-abilities { position: absolute; right: 10px; bottom: 176px; }
+  .pf-abilities .btn.ability .ab-name { display: none; }
+  .pf-abilities .btn.ability { padding: 4px 6px 7px; }
+  #hud.pife .decision:not(.tall) { padding: 8px 200px 8px 12px; align-items: flex-start; }
+  #hud.pife .decision:not(.hint) { z-index: 20; } /* a janela não cabe acima da mão */
+  .pf-choose { padding: 10px 14px 12px; }
+  .pf-choose .dec-title { font-size: 22px; }
+  .pf-choose .target-btn img { width: 48px; height: 48px; }
+  .pf-choose:has(.pf-kinds) .dec-sub { display: none; }
+  .pf-kinds { gap: 6px; margin-bottom: 10px; }
+  .pf-kind { flex-direction: row; justify-content: center; padding: 8px 0 9px; }
+  .pf-peek-card img { width: 78px; height: 110px; }
+  #hud.pife .scoreboard { display: flex; align-items: center; gap: 12px; }
+  #hud.pife .score-row { margin: 0; }
+  #hud.pife .score-foot { margin: 0; padding: 0; border: 0; }
+  #hud.pife .score-row:not(.mine), #hud.pife .score-row .tname, #hud.pife .score-foot .lbl { display: none; }
+  #hud.pife .pips { display: inline-flex; }
+  #hud.pife .status-banner { font-size: 18px; }
+  #hud.pife .plate-vision.plate-open img { width: 22px; height: 31px; }
+  #hud.pife .plate-open .po-card + .po-card { margin-left: -12px; }
+  #hud.pife .plate:has(.plate-open) { padding: 0 4px 3px; }
+  #hud.pife .plate:has(.plate-open) .plate-name { font-size: 16px; line-height: 1.1; }
+  #hud.pife .plate:has(.plate-open) .pips { display: none; }
+  #hud.pife .plate.me { display: none; }
+  .center-panel.round { padding: 8px 190px 8px 12px; align-items: flex-start; }
+  .meld img { width: 48px; height: 68px; margin-left: -16px; }
+  .meld.left-over img { width: 40px; height: 56px; }
+  .pile-tag { font-size: 16px; padding: 2px 6px 4px; top: auto; bottom: calc(100% + 5px); } /* embaixo a mão cobriria */
+}
+@media (prefers-reduced-motion: reduce) { #hud.pife .hand-card, .round-box { animation: none; transition: none; } }
